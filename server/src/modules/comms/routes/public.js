@@ -6,7 +6,7 @@ import { Router } from 'express';
 import { one, q } from '../db.js';
 import express from 'express';
 import { ah } from '../../../lib/util.js';
-import { segretoWebhook, registraEventoBrevo } from '../lib/statistiche.js';
+import { segretoWebhook, registraEventoBrevo, registraEventoTwilio } from '../lib/statistiche.js';
 
 const r = Router();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -43,6 +43,14 @@ r.post('/eventi/brevo/:segreto', express.json({ limit: '1mb' }), ah(async (req, 
   let n = 0;
   for (const ev of [].concat(req.body || []).slice(0, 500)) if (ev && typeof ev === 'object' && await registraEventoBrevo(ev).catch((e) => { console.warn(`[comms] evento non registrato: ${e.message}`); return null; })) n++;
   res.json({ ok: true, registrati: n });
+}));
+
+// Stato dei messaggi SMS e WhatsApp (Twilio → Suite, StatusCallback): corpo in formato modulo. Stesso segreto nell'indirizzo.
+r.post('/eventi/twilio/:segreto', express.urlencoded({ extended: false, limit: '100kb' }), ah(async (req, res) => {
+  const atteso = await segretoWebhook(); const dato = String(req.params.segreto || '');
+  if (dato.length !== atteso.length || !crypto.timingSafeEqual(Buffer.from(dato), Buffer.from(atteso))) return res.status(404).end();
+  await registraEventoTwilio(req.body || {}).catch((e) => console.warn(`[comms] stato non registrato: ${e.message}`));
+  res.status(204).end();
 }));
 
 export default r;

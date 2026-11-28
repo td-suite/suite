@@ -182,7 +182,7 @@ describe('Comunicazione: liste, consensi, campagne, disiscrizione, Circolari', {
     assert.deepEqual([em.campagne, em.inviati, em.consegnati, em.rimbalzi, em.disiscritti], [1, inviati, 1, 1, 1]);
     assert.equal(st.campagne[0].id, id.camp);
     const v = await O.post('/api/comms/canali/SMS/verifica', {});
-    assert.deepEqual([v.s, v.j.ok], [200, false]); assert.match(v.j.passi[0].testo, /COMMS_SKEBBY_USER/);
+    assert.deepEqual([v.s, v.j.ok], [200, false]); assert.match(v.j.passi[0].testo, /COMMS_TWILIO_IE1_KEY_SID/);
     assert.match((await O.get('/api/comms/riferimenti')).j.webhook_email, /\/api\/comms\/pub\/eventi\/brevo\//);
   });
 
@@ -204,5 +204,94 @@ describe('Comunicazione: liste, consensi, campagne, disiscrizione, Circolari', {
     await O.put(`/api/comms/liste/${id.listaLp}`, { nome: 'LP della sede 1', per_circolari: false });
     const dopo = (await O.get('/api/circolari/liste')).j.find((x) => x.automatica === `COMMS:${id.listaLp}`);
     assert.equal(dopo.attiva, false, 'tolta da Circolari: disattivata, non eliminata');
+  });
+});
+
+describe('Comunicazione: SMS e WhatsApp con Twilio (fornitore finto)', { skip: SALTA }, () => {
+  let H, S, db, O, finto, chiamate = [], id = {};
+  const uno = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+  const MODELLI = { contents: [
+    { sid: 'HXapprovato', friendly_name: 'promo_prevenzione', language: 'it', variables: { 2: 'dicembre' }, types: { 'twilio/text': { body: 'Gentile {{1}}, a {{2}} la prevenzione ha un prezzo dedicato.' } }, approval_requests: { status: 'approved', category: 'MARKETING' } },
+    { sid: 'HXservizio', friendly_name: 'avviso_sede', language: 'it', types: { 'twilio/text': { body: 'Gentile {{1}}, la sede osserva un orario diverso.' } }, approval_requests: { status: 'approved', category: 'UTILITY' } },
+    { sid: 'HXattesa', friendly_name: 'in_attesa', language: 'it', types: { 'twilio/text': { body: 'Testo' } }, approval_requests: { status: 'pending', category: 'MARKETING' } }], meta: { next_page_url: null } };
+  before(async () => {
+    finto = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => {
+      const form = Object.fromEntries(new URLSearchParams(b)); chiamate.push({ method: req.method, url: req.url, auth: Buffer.from(String(req.headers.authorization || '').replace('Basic ', ''), 'base64').toString(), form });
+      const json = (st, o) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (req.url.startsWith('/v1/ContentAndApprovals')) return json(200, MODELLI);
+      if (req.url.includes('/IncomingPhoneNumbers.json')) return json(200, { incoming_phone_numbers: [{ phone_number: '+390550000001', friendly_name: 'Centralino', capabilities: { sms: true } }] });
+      if (req.method === 'POST' && req.url.endsWith('/Messages.json')) return form.To.endsWith('0009') ? json(400, { code: 21211, message: 'Invalid To number', status: 400 }) : json(201, { sid: `SM${String(chiamate.length).padStart(32, '0')}`, status: 'queued' });
+      json(404, { message: 'non previsto' }); }); });
+    await new Promise((ok) => finto.listen(0, '127.0.0.1', ok));
+    const u = `http://127.0.0.1:${finto.address().port}`;
+    H = await import('./helpers/suiteTest.mjs');
+    const pg = (await import('pg')).default;
+    S = await H.avviaSuite({ env: { COMMS_TWILIO_ACCOUNT_SID: 'AC1', COMMS_TWILIO_IE1_KEY_SID: 'SKie1', COMMS_TWILIO_IE1_KEY_SECRET: 'segretoIE1', COMMS_TWILIO_KEY_SID: 'SKus1', COMMS_TWILIO_KEY_SECRET: 'segretoUS1',
+      COMMS_TWILIO_IE1_URL: u, COMMS_TWILIO_URL: u, COMMS_TWILIO_CONTENT_URL: u, COMMS_PAUSA_MS: '0' } });
+    db = new pg.Client({ connectionString: S.url }); await db.connect();
+    O = (await H.datiProva(S.base)).o;
+    const sede = (await uno(`SELECT id FROM public.sites WHERE active ORDER BY id LIMIT 1`)).id;
+    for (const [c, t] of [['Uno', '3471110001'], ['Due', '3471110002'], ['Nove', '3471110009']]) await db.query(`INSERT INTO public.people (kind, status, last_name, first_name, phone, site_id) VALUES ('LP','ATTIVO',$1,'Prova',$2,$3)`, [c, t, sede]);
+    id.lista = (await O.post('/api/comms/liste', { nome: 'LP con cellulare', tipo: 'DINAMICA', regola: { fonte: 'PERSONALE', tipi: ['LP'], sedi: [sede] } })).j.id;
+  }, { timeout: 240000 });
+  after(async () => { await db?.end().catch(() => {}); await S?.stop(); finto?.close(); });
+
+  test('canali collegati, verifica, mittenti: numeri letti da Twilio e mittente con il nome aggiunto a mano', async () => {
+    const c = (await O.get('/api/comms/cruscotto')).j.canali;
+    assert.deepEqual([c.SMS.collegato, c.SMS.fornitore, c.WHATSAPP.collegato], [true, 'Twilio (regione Irlanda)', true]);
+    const v = await O.post('/api/comms/canali/SMS/verifica', {});
+    assert.equal(v.j.ok, true, v.text); assert.match(v.j.passi[1].testo, /\+390550000001/);
+    assert.equal((await O.post('/api/comms/canali/WHATSAPP/verifica', {})).j.ok, true);
+    assert.deepEqual((await O.post('/api/comms/mittenti/sms/aggiorna', {})).j.alias, ['+390550000001']);
+    assert.equal((await O.post('/api/comms/mittenti', { canale: 'SMS', valore: 'Nome troppo lungo per un SMS' })).s, 400);
+    id.alfa = (await O.post('/api/comms/mittenti', { canale: 'SMS', valore: 'TOSCANADIAG' })).j.id;
+    assert.equal((await O.post('/api/comms/mittenti', { canale: 'WHATSAPP', valore: 'TOSCANADIAG' })).s, 400, 'WhatsApp vuole un numero');
+    id.wa = (await O.post('/api/comms/mittenti', { canale: 'WHATSAPP', valore: '055 776511' })).j.id;
+    assert.deepEqual((await O.get('/api/comms/riferimenti')).j.mittenti.filter((m) => m.canale !== 'EMAIL').map((m) => m.valore).sort(), ['+390550000001', '+39055776511', 'TOSCANADIAG']);
+  });
+
+  test('SMS: parte dalla regione Irlanda con il mittente scelto; lo stato arriva da Twilio; il numero che non riceverà mai va in esclusione', async () => {
+    const c = (await O.post('/api/comms/campagne', { nome: 'Chiusura sede', finalita: 'ISTITUZIONALE', canale: 'SMS', liste: [id.lista], mittente_id: id.alfa, corpo: 'Toscana Diagnostica: {nome}, la sede è chiusa il 24/12.' })).j.id;
+    const pr = await O.post(`/api/comms/campagne/${c}/prova`, { telefono: '347 999 0000' });
+    assert.equal(pr.s, 200, pr.text);
+    const prova = chiamate.filter((x) => x.method === 'POST').pop();
+    assert.deepEqual([prova.url, prova.auth, prova.form.From, prova.form.To], ['/2010-04-01/Accounts/AC1/Messages.json', 'SKie1:segretoIE1', 'TOSCANADIAG', '+393479990000']);
+    assert.match(prova.form.Body, /^PROVA Toscana Diagnostica: /); assert.match(prova.form.StatusCallback, /\/api\/comms\/pub\/eventi\/twilio\//);
+    const v = (await O.get(`/api/comms/campagne/${c}`)).j.verifica;
+    assert.deepEqual([v.destinatari, v.blocchi, v.costo_stimato], [3, [], 0.27]);
+    assert.equal((await O.post(`/api/comms/campagne/${c}/invia`, { conferma_destinatari: 3 })).j.stato, 'IN_INVIO');
+    const giro = (await O.post('/api/jobs/comms:coda/run', {})).j.result;
+    if (!v.in_fascia) { assert.equal(giro.inviati, 0, 'fuori fascia oraria gli SMS non partono'); return; }
+    assert.deepEqual([giro.inviati, giro.falliti, giro.concluse], [2, 1, 1], 'il numero rifiutato da Twilio è respinto');
+    const inv = (await db.query(`SELECT indirizzo, fornitore_id, stato FROM comms.invii WHERE campagna_id=$1 ORDER BY indirizzo`, [c])).rows;
+    assert.deepEqual(inv.map((x) => [x.indirizzo, x.stato]), [['+393471110001', 'INVIATO'], ['+393471110002', 'INVIATO'], ['+393471110009', 'FALLITO']]);
+    const segreto = (await uno(`SELECT value FROM comms.impostazioni WHERE key='webhook_segreto'`)).value;
+    const stato = (corpo, sg = segreto) => fetch(`${S.base}/api/comms/pub/eventi/twilio/${sg}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(corpo).toString() });
+    assert.equal((await stato({ MessageSid: inv[0].fornitore_id, MessageStatus: 'delivered' }, 'y'.repeat(segreto.length))).status, 404);
+    assert.equal((await stato({ MessageSid: inv[0].fornitore_id, MessageStatus: 'sent' })).status, 204);
+    assert.equal((await stato({ MessageSid: inv[0].fornitore_id, MessageStatus: 'delivered' })).status, 204);
+    assert.equal((await stato({ MessageSid: inv[1].fornitore_id, MessageStatus: 'undelivered', ErrorCode: '30006' })).status, 204);
+    const e = (await O.get(`/api/comms/campagne/${c}`)).j.esito;
+    assert.deepEqual([e.inviati, e.consegnati, e.rimbalzi, e.falliti, e.tasso_consegna], [2, 1, 1, 1, 50]);
+    assert.deepEqual((await O.get('/api/comms/esclusioni')).j.map((x) => [x.canale, x.indirizzo, x.motivo]), [['SMS', '+393471110002', 'RIMBALZO']]);
+  });
+
+  test('WhatsApp: solo modelli approvati da Meta; il modello marketing obbliga la finalità promozionale; variabili compilate per destinatario', async () => {
+    const m = (await O.get('/api/comms/whatsapp/modelli')).j;
+    assert.deepEqual(m.modelli.map((x) => [x.sid, x.approvato, x.categoria, x.variabili]), [['HXapprovato', true, 'MARKETING', ['1', '2']], ['HXservizio', true, 'UTILITY', ['1']], ['HXattesa', false, 'MARKETING', []]]);
+    const base = { nome: 'Prevenzione su WhatsApp', canale: 'WHATSAPP', liste: [id.lista], mittente_id: id.wa, corpo: '' };
+    assert.equal((await O.post('/api/comms/campagne', { ...base, finalita: 'PROMOZIONALE', wa_modello_sid: 'HXattesa' })).s, 400, 'modello non approvato');
+    assert.equal((await O.post('/api/comms/campagne', { ...base, finalita: 'PROMOZIONALE', wa_modello_sid: 'HXapprovato', wa_variabili: { 1: '', 2: '' } })).s, 400, 'variabile da compilare');
+    const sbagliata = (await O.post('/api/comms/campagne', { ...base, finalita: 'ISTITUZIONALE', wa_modello_sid: 'HXapprovato', wa_variabili: { 1: '{nome}' } })).j.id;
+    assert.ok((await O.get(`/api/comms/campagne/${sbagliata}`)).j.verifica.blocchi.some((b) => /categoria marketing/.test(b)));
+    const c = (await O.post('/api/comms/campagne', { ...base, finalita: 'PROMOZIONALE', wa_modello_sid: 'HXapprovato', wa_variabili: { 1: '{nome} {cognome}' } })).j.id;
+    const d = (await O.get(`/api/comms/campagne/${c}`)).j;
+    assert.deepEqual([d.corpo, d.wa_variabili, d.wa_categoria], ['Gentile {nome} {cognome}, a dicembre la prevenzione ha un prezzo dedicato.', { 1: '{nome} {cognome}', 2: 'dicembre' }, 'MARKETING']);
+    assert.equal((await O.post(`/api/comms/campagne/${c}/prova`, { telefono: '+39 347 999 0000' })).s, 200);
+    const prova = chiamate.filter((x) => x.method === 'POST').pop();
+    assert.deepEqual([prova.auth, prova.form.From, prova.form.To, prova.form.ContentSid, prova.form.Body], ['SKus1:segretoUS1', 'whatsapp:+39055776511', 'whatsapp:+393479990000', 'HXapprovato', undefined]);
+    assert.deepEqual(JSON.parse(prova.form.ContentVariables), { 1: 'Titolare Test', 2: 'dicembre' });
+    const v = (await O.get(`/api/comms/campagne/${c}`)).j.verifica;
+    assert.deepEqual([v.blocchi, v.serve_approvazione], [[], true], 'promozionale: sempre con approvazione');
   });
 });

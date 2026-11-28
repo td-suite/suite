@@ -134,7 +134,8 @@ export default function ResourceDetail() {
           ) : (
             <Card title="Incarico professionale" actions={writer && <button className="btn sm ghost" onClick={() => setModal('lp')}>{lp ? 'Modifica' : 'Inserisci'}</button>}>
               {!lp ? <Empty>Dati dell'incarico non ancora inseriti</Empty> : <>
-                <Row k="Disciplina" v={lp.discipline} />
+                <Row k="Professione" v={lp.profession || (lp.discipline ? '–' : '')} />
+                <Row k={lp.specialty ? 'Specializzazione' : 'Disciplina'} v={lp.specialty || lp.discipline} />
                 <Row k="Oggetto" v={lp.role_description} />
                 <Row k="Durata" v={`${itDate(lp.start_date)} – ${itDate(lp.end_date)}${lp.auto_renew ? ` · rinnovo automatico, preavviso ${lp.notice_days} gg` : ''}`} />
                 <Row k="Ordine" v={[lp.order_name, lp.order_province, lp.order_number ? `n. ${lp.order_number}` : '', lp.order_since ? `dal ${itDate(lp.order_since)}` : ''].filter(Boolean).join(' ')} />
@@ -297,11 +298,11 @@ function EditPerson({ r, onClose, onSaved }) {
   const save = async () => {
     setErr(null);
     // campi di public.people e di person_ext: il server li salva in un'unica transazione con audit PERSON_UPDATED della Suite
-    const keys = ['kind', 'last_name', 'first_name', 'sex', 'title', 'birth_place', 'birth_date', 'tax_code', 'vat_number', 'phone', 'phone_office', 'phone_ext', 'mobile_company', 'email', 'address', 'zip', 'city', 'province', 'iban', 'badge_number', 'nationality', 'emergency_contact', 'site_id', 'area_id', 'manager_id', 'approver_id', 'notes', 'hired_at', 'job_title', 'extra_area_ids'];
+    const keys = [...(r.kind === 'LP' ? [] : ['job_title']), 'kind', 'last_name', 'first_name', 'sex', 'title', 'birth_place', 'birth_date', 'tax_code', 'vat_number', 'phone', 'phone_office', 'phone_ext', 'mobile_company', 'email', 'address', 'zip', 'city', 'province', 'iban', 'badge_number', 'nationality', 'emergency_contact', 'site_id', 'area_id', 'manager_id', 'approver_id', 'notes', 'hired_at', 'extra_area_ids'];
     const body = Object.fromEntries(keys.map((k) => [k, v[k] === '' ? null : v[k]]));
     try { await api.put(`/resources/${r.id}`, body); onSaved(); } catch (e) { setErr(e); }
   };
-  return <Modal title="Modifica anagrafica" onClose={onClose} wide footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" onClick={save}>Salva</button></>}><ErrorBox error={err} /><PersonForm value={v} onChange={setV} kind={r.kind} /><div className="form-grid" style={{ marginTop: 12 }}><Field label="Ruolo" help={r.kind === 'LP' ? 'Disciplina del professionista (contratto LP)' : 'Mansione indicata nel contratto di assunzione'}><input value={v.job_title || ''} onChange={(e) => setV({ ...v, job_title: e.target.value })} /></Field><Field label="Data di ingresso"><input type="date" value={v.hired_at || ''} onChange={(e) => setV({ ...v, hired_at: e.target.value })} /></Field></div></Modal>;
+  return <Modal title="Modifica anagrafica" onClose={onClose} wide footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" onClick={save}>Salva</button></>}><ErrorBox error={err} /><PersonForm value={v} onChange={setV} kind={r.kind} /><div className="form-grid" style={{ marginTop: 12 }}><Field label="Ruolo" help={r.kind === 'LP' ? 'Professione e specializzazione si scelgono in Dati dell\'incarico' : 'Mansione indicata nel contratto di assunzione'}><input value={v.job_title || ''} disabled={r.kind === 'LP'} onChange={(e) => setV({ ...v, job_title: e.target.value })} /></Field><Field label="Data di ingresso"><input type="date" value={v.hired_at || ''} onChange={(e) => setV({ ...v, hired_at: e.target.value })} /></Field></div></Modal>;
 }
 
 function EditEmployment({ id, e, onClose, onSaved }) {

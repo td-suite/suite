@@ -1,3 +1,4 @@
+import { disciplinaDa, ALTRO, PROFESSIONI, professione } from '../lib/professioni.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import multer from 'multer';
@@ -103,6 +104,9 @@ export const employmentSchema = z.object({
 
 export const lpSchema = z.object({
   discipline: opt(z.string().max(120)),
+  // v0.99.18: professione e specializzazione scelte dalle tendine (lib/professioni.js); la disciplina si ricava da qui
+  profession: opt(z.string().max(120)),
+  specialty: opt(z.string().max(160)),
   role_description: opt(z.string().max(600)),
   activities: z.array(z.string().max(300)).default([]),
   degrees: z.array(z.string().max(300)).default([]),
@@ -176,6 +180,14 @@ export async function upsertEmployment(c, id, e) {
 
 export async function upsertLp(c, id, l) {
   const data = { ...l };
+  // v0.99.18: con la professione scelta dalle tendine la disciplina non è libera: è la specialità, o la professione; "Altro" = testo a mano.
+  // Senza professione (importazione da file, dati di prima) la disciplina resta quella scritta.
+  if (data.profession) {
+    const d = disciplinaDa(data);
+    if (!d.ok) throw bad(d.errore);
+    data.discipline = d.disciplina;
+    if (data.profession === ALTRO || !data.specialty) data.specialty = null;
+  }
   data.est_monthly_cost = lpMonthlyEstimate(data);
   const cols = LP_COLS.filter((k) => k in data);
   const vals = cols.map((k) => (['degrees', 'fees', 'activities'].includes(k) ? JSON.stringify(data[k]) : data[k]));
@@ -220,7 +232,7 @@ async function enrich(rows, S) {
 const LIST_SQL = `SELECT r.*, coalesce(a.name, r.area_label) AS area_name, at.path AS area_path, at.root_name AS area_root, m.last_name || ' ' || m.first_name AS manager_name, ap.last_name || ' ' || ap.first_name AS approver_name,
     s.name AS site_name, ws.name AS work_site_name,
     e.contract_type, e.level, e.job_title, e.ral, e.ral_steps, e.monthly_payments, e.weekly_hours, e.start_date AS emp_start, e.probation_end, e.mbo_enabled, e.mbo_pct, e.mbo_amount, e.cost_coefficient, e.end_date AS emp_end, e.work_site_id,
-    l.discipline, l.start_date AS lp_start, l.end_date AS lp_end, l.est_monthly_cost, l.insurance_expiry, l.fees AS lp_fees, l.vat_regime AS lp_vat_regime,
+    l.discipline, l.profession, l.specialty, l.start_date AS lp_start, l.end_date AS lp_end, l.est_monthly_cost, l.insurance_expiry, l.fees AS lp_fees, l.vat_regime AS lp_vat_regime,
     ti.tipo AS tir_tipo, ti.indennita_mensile AS tir_indennita, ti.ente_promotore AS tir_ente, ti.start_date AS tir_start, ti.end_date AS tir_end, ti.pf_stato AS tir_pf_stato, ti.giudizio_esito AS tir_giudizio, tu.last_name || ' ' || tu.first_name AS tir_tutor_name,
     (SELECT count(*)::int FROM attachments t WHERE t.resource_id=r.id) AS attachments_count,
     (SELECT count(*)::int FROM generated_documents g WHERE g.resource_id=r.id) AS documents_count,
@@ -305,6 +317,14 @@ r.get('/', ah(async (req, res) => {
   if (req.query.site_id) w.push(`r.site_id = ${P.add(Number(req.query.site_id))}`);
   if (req.query.person_kind) w.push(`r.person_kind = ${P.add(req.query.person_kind)}`);
   if (req.query.sex) w.push(`r.sex = ${P.add(req.query.sex)}`);
+  // v0.99.18 · filtri per professione e specializzazione (liberi professionisti). Chi ha ancora la disciplina scritta a mano si trova
+  // per nome: la disciplina uguale alla professione o a una sua specialità; "Altro" = scelta Altro o disciplina fuori elenco.
+  if (req.query.profession) {
+    const nome = String(req.query.profession);
+    if (nome === ALTRO) { const tutti = PROFESSIONI.flatMap((x) => [x.professione, ...x.specialita.map((y) => y.nome)]).map((x) => x.toLowerCase()); w.push(`(l.profession = 'Altro' OR (l.profession IS NULL AND coalesce(l.discipline, '') <> '' AND NOT (lower(l.discipline) = ANY(${P.add(tutti)}::text[]))))`); }
+    else { const pr = professione(nome); const nomi = pr ? [pr.professione, ...pr.specialita.map((y) => y.nome)].map((x) => x.toLowerCase()) : [nome.toLowerCase()]; w.push(`(l.profession = ${P.add(nome)} OR (l.profession IS NULL AND lower(l.discipline) = ANY(${P.add(nomi)}::text[])))`); }
+  }
+  if (req.query.specialty) { const sp = String(req.query.specialty); w.push(`(l.specialty = ${P.add(sp)} OR (l.profession IS NULL AND lower(l.discipline) = lower(${P.add(sp)})))`); }
   if (req.query.q) w.push(`(r.last_name || ' ' || r.first_name || ' ' || coalesce(r.first_name,'') || ' ' || coalesce(r.tax_code,'') || ' ' || coalesce(e.job_title,'') || ' ' || coalesce(l.discipline,'')) ILIKE ${P.add(`%${req.query.q}%`)}`);
   const rows = await many(`${LIST_SQL} WHERE ${w.join(' AND ')} ORDER BY r.last_name, r.first_name`, P.values);
   const S = await getSettings();

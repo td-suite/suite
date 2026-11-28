@@ -8,7 +8,7 @@ import { ah, HttpError } from '../../../lib/util.js';
 import { config } from '../config.js';
 import { normEmail, normTelefono, leggiIncollati, CANALI, FINALITA, contaSms, indirizzoDi } from '../lib/regole.js';
 import { destinatariLista, descriviRegola, personale, TIPI_PERSONALE, TIPI_CONTATTO } from '../lib/destinatari.js';
-import { statoCanali, aliasSkebby, emailHtml, corpoHtml, verificaCollegamento } from '../lib/invio.js';
+import { statoCanali, aliasSkebby, emailHtml, corpoHtml, verificaCollegamento, modelliWhatsapp, numeriTwilio, fornitoreSms } from '../lib/invio.js';
 import { destinatariCampagna, riepilogo, urlWebhook } from '../lib/statistiche.js';
 import { verifica, avvia, spedisci, esitoCampagna, impostazioni, registra } from '../lib/campagne.js';
 import { personalizza } from '../lib/regole.js';
@@ -220,7 +220,37 @@ r.post('/anteprima', ah(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- mittenti
+// Mittenti aggiunti a mano: alias alfanumerico degli SMS (va registrato presso il fornitore prima dell'uso), numero WhatsApp collegato
+r.post('/mittenti', admin, ah(async (req, res) => {
+  const d = parse(z.object({ canale: z.enum(['SMS', 'WHATSAPP']), etichetta: vuoto(z.string().trim().max(60)), valore: z.string().trim().min(2).max(20) }), req.body);
+  const numero = normTelefono(d.valore);
+  if (d.canale === 'WHATSAPP' && !numero) throw bad('Il mittente WhatsApp è un numero con prefisso, per esempio +39 055 776511');
+  if (d.canale === 'SMS' && !numero && !/^(?=.*[A-Za-z])[A-Za-z0-9 ]{2,11}$/.test(d.valore)) throw bad('Il mittente SMS è un numero con prefisso oppure un nome di al massimo 11 caratteri, lettere e cifre');
+  const valore = numero || d.valore;
+  const row = await one(`INSERT INTO mittenti (canale, etichetta, valore, fornitore) VALUES ($1,$2,$3,'Twilio') ON CONFLICT (canale, valore) DO UPDATE SET attivo = TRUE, etichetta = EXCLUDED.etichetta RETURNING id`, [d.canale, d.etichetta || valore, valore]);
+  await registra(req, 'MITTENTE_AGGIUNGI', 'mittente', row.id, { canale: d.canale, valore });
+  res.status(201).json(row);
+}));
+r.delete('/mittenti/:id', admin, ah(async (req, res) => {
+  const out = await q(`UPDATE mittenti SET attivo = FALSE WHERE id=$1 AND canale <> 'EMAIL'`, [req.params.id]);
+  if (!out.rowCount) throw bad('Mittente non trovato');
+  await registra(req, 'MITTENTE_TOGLI', 'mittente', req.params.id);
+  res.json({ ok: true });
+}));
+// Modelli WhatsApp del conto Twilio, con lo stato dell'approvazione di Meta
+r.get('/whatsapp/modelli', ah(async (_req, res) => {
+  const out = await modelliWhatsapp();
+  if (!out.ok) return res.json({ collegato: false, errore: out.errore, modelli: [] });
+  res.json({ collegato: true, modelli: out.modelli });
+}));
 r.post('/mittenti/sms/aggiorna', admin, ah(async (req, res) => {
+  if (fornitoreSms() === 'TWILIO') {
+    const n = await numeriTwilio();
+    if (!n.ok) throw bad(`Numeri non letti da Twilio: ${n.errore}`);
+    for (const x of n.numeri) await q(`INSERT INTO mittenti (canale, etichetta, valore, fornitore) VALUES ('SMS', $1, $2, 'Twilio') ON CONFLICT (canale, valore) DO UPDATE SET attivo = TRUE`, [x.nome, x.numero]);
+    await registra(req, 'MITTENTI_SMS', 'mittente', null, { numeri: n.numeri.map((x) => x.numero) });
+    return res.json({ alias: n.numeri.map((x) => x.numero), tutti: [] });
+  }
   const out = await aliasSkebby();
   if (!out.ok) throw bad(`Alias non letti da Skebby: ${out.errore}`);
   for (const a of out.alias) await q(`INSERT INTO mittenti (canale, etichetta, valore, fornitore) VALUES ('SMS', $1, $1, 'Skebby') ON CONFLICT (canale, valore) DO UPDATE SET attivo = TRUE`, [a]);
@@ -238,7 +268,21 @@ r.put('/impostazioni', admin, ah(async (req, res) => {
 
 // ---------------------------------------------------------------- campagne
 const campagnaSchema = z.object({ nome: z.string().trim().min(2).max(160), finalita: z.enum(FINALITA), canale: z.enum(CANALI), liste: z.array(z.coerce.number().int()).max(30), oggetto: vuoto(z.string().trim().max(200)), corpo: z.string().max(20000),
-  mittente_id: vuoto(z.coerce.number().int()), programmata_il: vuoto(z.string().datetime({ offset: true })) });
+  mittente_id: vuoto(z.coerce.number().int()), programmata_il: vuoto(z.string().datetime({ offset: true })),
+  wa_modello_sid: vuoto(z.string().trim().max(64)), wa_variabili: z.record(z.string().max(20), z.string().max(300)).optional().nullable() });
+/** WhatsApp: il modello si rilegge da Twilio al salvataggio (deve essere approvato); testo e categoria della campagna sono i suoi. */
+async function datiWhatsapp(d) {
+  if (d.canale !== 'WHATSAPP' || !d.wa_modello_sid) return { sid: null, nome: null, categoria: null, variabili: {}, corpo: d.canale === 'WHATSAPP' ? '' : d.corpo };
+  const out = await modelliWhatsapp();
+  if (!out.ok) throw bad(`Modelli WhatsApp non letti: ${out.errore}`);
+  const m = out.modelli.find((x) => x.sid === d.wa_modello_sid);
+  if (!m) throw bad('Il modello WhatsApp scelto non esiste più sul conto Twilio');
+  if (!m.approvato) throw bad(`Il modello "${m.nome}" non è approvato da Meta (stato: ${m.stato})`);
+  const variabili = Object.fromEntries(m.variabili.map((k) => [k, String((d.wa_variabili || {})[k] ?? m.predefiniti[k] ?? '').trim()]));
+  const vuote = m.variabili.filter((k) => !variabili[k]);
+  if (vuote.length) throw bad(`Compila le variabili del modello: ${vuote.map((k) => `{{${k}}}`).join(', ')}`);
+  return { sid: m.sid, nome: m.nome, categoria: m.categoria, variabili, corpo: m.corpo.replace(/\{\{\s*(\w+)\s*\}\}/g, (_x, k) => variabili[k] || '') };
+}
 const carica = async (id) => { const c = await one(`SELECT k.*, m.valore AS mittente, cu.full_name AS creata_da_nome, ru.full_name AS richiesta_da_nome, au.full_name AS approvata_da_nome FROM campagne k LEFT JOIN mittenti m ON m.id = k.mittente_id
     LEFT JOIN users cu ON cu.id = k.created_by LEFT JOIN users ru ON ru.id = k.richiesta_da LEFT JOIN users au ON au.id = k.approvata_da WHERE k.id=$1`, [id]); if (!c) throw new HttpError(404, 'Campagna non trovata'); return c; };
 async function mittenteValido(d) {
@@ -258,8 +302,9 @@ r.get('/campagne/:id', ah(async (req, res) => {
 }));
 r.post('/campagne', scrive, ah(async (req, res) => {
   const d = parse(campagnaSchema, req.body);
-  const row = await one(`INSERT INTO campagne (nome, finalita, canale, liste, oggetto, corpo, mittente_id, programmata_il, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-    [d.nome, d.finalita, d.canale, d.liste, d.canale === 'EMAIL' ? d.oggetto : null, d.corpo, await mittenteValido(d), d.programmata_il, req.user.id]);
+  const wa = await datiWhatsapp(d);
+  const row = await one(`INSERT INTO campagne (nome, finalita, canale, liste, oggetto, corpo, mittente_id, programmata_il, created_by, wa_modello_sid, wa_modello_nome, wa_categoria, wa_variabili) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+    [d.nome, d.finalita, d.canale, d.liste, d.canale === 'EMAIL' ? d.oggetto : null, wa.corpo, await mittenteValido(d), d.programmata_il, req.user.id, wa.sid, wa.nome, wa.categoria, JSON.stringify(wa.variabili)]);
   await registra(req, 'CAMPAGNA_CREA', 'campagna', row.id, { nome: d.nome, canale: d.canale, finalita: d.finalita });
   res.status(201).json(row);
 }));
@@ -268,10 +313,11 @@ r.put('/campagne/:id', scrive, ah(async (req, res) => {
   const c = await carica(req.params.id);
   if (!['BOZZA', 'IN_APPROVAZIONE', 'APPROVATA'].includes(c.stato)) throw bad('La campagna è già partita: non si modifica');
   const d = parse(campagnaSchema, req.body);
-  const cambiato = ['finalita', 'canale', 'oggetto', 'corpo'].some((k) => (d[k] || null) !== (c[k] || null)) || JSON.stringify(d.liste) !== JSON.stringify(c.liste);
-  await q(`UPDATE campagne SET nome=$2, finalita=$3, canale=$4, liste=$5, oggetto=$6, corpo=$7, mittente_id=$8, programmata_il=$9, updated_at=now(),
+  const wa = await datiWhatsapp(d); d.corpo = wa.corpo;
+  const cambiato = ['finalita', 'canale', 'oggetto', 'corpo'].some((k) => (d[k] || null) !== (c[k] || null)) || JSON.stringify(d.liste) !== JSON.stringify(c.liste) || (wa.sid || null) !== (c.wa_modello_sid || null) || JSON.stringify(wa.variabili) !== JSON.stringify(c.wa_variabili || {});
+  await q(`UPDATE campagne SET nome=$2, finalita=$3, canale=$4, liste=$5, oggetto=$6, corpo=$7, mittente_id=$8, programmata_il=$9, updated_at=now(), wa_modello_sid=$11, wa_modello_nome=$12, wa_categoria=$13, wa_variabili=$14,
       stato = CASE WHEN $10 THEN 'BOZZA' ELSE stato END, prova_il = CASE WHEN $10 THEN NULL ELSE prova_il END, approvata_da = CASE WHEN $10 THEN NULL ELSE approvata_da END, approvata_il = CASE WHEN $10 THEN NULL ELSE approvata_il END WHERE id=$1`,
-  [c.id, d.nome, d.finalita, d.canale, d.liste, d.canale === 'EMAIL' ? d.oggetto : null, d.corpo, await mittenteValido(d), d.programmata_il, cambiato]);
+  [c.id, d.nome, d.finalita, d.canale, d.liste, d.canale === 'EMAIL' ? d.oggetto : null, d.corpo, await mittenteValido(d), d.programmata_il, cambiato, wa.sid, wa.nome, wa.categoria, JSON.stringify(wa.variabili)]);
   await registra(req, 'CAMPAGNA_MODIFICA', 'campagna', c.id, { tornata_in_bozza: cambiato && c.stato !== 'BOZZA' });
   res.json({ ok: true, tornata_in_bozza: cambiato && c.stato !== 'BOZZA' });
 }));

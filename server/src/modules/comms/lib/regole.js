@@ -52,7 +52,7 @@ const SANITARIE = /\b(referto|referti|esito|esiti|diagnosi|positiv[oaie]|negativ
 export function controllaTesto({ canale, oggetto, corpo }) {
   const avvisi = [];
   const t = `${oggetto || ''}\n${corpo || ''}`;
-  if (!String(corpo || '').trim()) avvisi.push({ bloccante: true, testo: 'Il testo è vuoto' });
+  if (canale !== 'WHATSAPP' && !String(corpo || '').trim()) avvisi.push({ bloccante: true, testo: 'Il testo è vuoto' });   // WhatsApp: il testo è quello del modello approvato
   if (canale === 'EMAIL' && !String(oggetto || '').trim()) avvisi.push({ bloccante: true, testo: 'Manca l\'oggetto dell\'email' });
   const ignoti = [...t.matchAll(/\{([^{}\s]{1,30})\}/g)].map((m) => m[1]).filter((k) => !CAMPI.includes(k));
   if (ignoti.length) avvisi.push({ bloccante: true, testo: `Campi non riconosciuti: ${[...new Set(ignoti)].map((k) => `{${k}}`).join(', ')}. Disponibili: ${CAMPI.map((k) => `{${k}}`).join(', ')}` });
@@ -91,7 +91,7 @@ export function filtraDestinatari(destinatari, { canale, finalita, esclusioni = 
   return { ok, esclusi };
 }
 
-export const PREDEFINITE = { soglia_approvazione: 100, tetto_settimanale: 2, ora_da: 9, ora_a: 20, costo_sms: 0.05, costo_whatsapp: 0.08 };
+export const PREDEFINITE = { soglia_approvazione: 100, tetto_settimanale: 2, ora_da: 9, ora_a: 20, costo_sms: 0.09, costo_whatsapp: 0.08 };
 /** Serve l'approvazione di un secondo profilo: sempre per le campagne promozionali, sopra la soglia per le altre. */
 export const serveApprovazione = (n, finalita, imp = PREDEFINITE) => finalita === 'PROMOZIONALE' || n > Number(imp.soglia_approvazione ?? PREDEFINITE.soglia_approvazione);
 /** SMS e WhatsApp partono solo nei giorni feriali e nella fascia oraria (ora italiana); l'email non ha fascia. */

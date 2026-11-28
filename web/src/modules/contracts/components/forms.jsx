@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Field, MoneyInput, useApi, Icon } from './ui.jsx';
 import { LEVELS, LEVEL_LABEL, CONTRACT, FEE_TYPE, FEE_VAT, PERSON_KIND, eur } from '../format.js';
 import { api } from '../api.js';
+import { PROFESSIONI, ALTRO, professione, sceltaDa } from '../professioni.js';
 
 const set = (v, onChange) => (k, x) => onChange({ ...v, [k]: x });
 
@@ -317,13 +318,43 @@ export function FeesEditor({ value = [], onChange }) {
   );
 }
 
+// v0.99.18 (CEO, 28/11/2026): la disciplina si sceglie da tendine annidate, non si scrive. Professione sanitaria (per area o classe
+// professionale) → specializzazione (per area e classe di specializzazione, solo per le professioni che ne hanno). "Altro" apre il campo
+// da compilare a mano. Una disciplina scritta in passato si ritrova nell'elenco per nome; se non c'è, compare come "Altro".
+export function DisciplinaPicker({ value: v, onChange }) {
+  const scelta = v.profession ? { profession: v.profession, specialty: v.specialty || '' } : sceltaDa(v.discipline);
+  const p = professione(scelta.profession);
+  const gruppi = [...new Set(PROFESSIONI.map((x) => x.gruppo))];
+  const classi = p ? [...new Set(p.specialita.map((x) => `${x.area} · ${x.classe}`))] : [];
+  const imposta = (profession, specialty, libero) => {
+    const d = profession === ALTRO ? (libero ?? '') : (specialty || profession || '');
+    onChange({ ...v, profession: profession || null, specialty: profession && profession !== ALTRO ? specialty || null : null, discipline: d });
+  };
+  return (<>
+    <Field label="Professione">
+      <select value={scelta.profession} onChange={(e) => imposta(e.target.value, '', e.target.value === ALTRO ? '' : undefined)}>
+        <option value="">Scegli…</option>
+        {gruppi.map((g) => <optgroup key={g} label={g}>{PROFESSIONI.filter((x) => x.gruppo === g).map((x) => <option key={x.professione} value={x.professione}>{x.professione}</option>)}</optgroup>)}
+        <option value={ALTRO}>Altro</option>
+      </select>
+    </Field>
+    {p && p.specialita.length > 0 && <Field label="Specializzazione">
+      <select value={scelta.specialty} onChange={(e) => imposta(p.professione, e.target.value)}>
+        <option value="">Senza specializzazione</option>
+        {classi.map((c) => <optgroup key={c} label={c}>{p.specialita.filter((x) => `${x.area} · ${x.classe}` === c).map((x) => <option key={x.nome} value={x.nome}>{x.nome}</option>)}</optgroup>)}
+      </select>
+    </Field>}
+    {scelta.profession === ALTRO && <Field label="Disciplina (da scrivere)"><input value={v.discipline || ''} placeholder="Professione o disciplina non in elenco" onChange={(e) => imposta(ALTRO, '', e.target.value)} /></Field>}
+  </>);
+}
+
 export function LpForm({ value: v, onChange }) {
   const s = set(v, onChange);
   const fixed = (v.fees || []).filter((f) => f.type === 'FISSO').reduce((a, f) => a + Number(f.amount || 0), 0);
   return (
     <>
       <div className="form-grid">
-        <Field label="Disciplina"><input value={v.discipline || ''} placeholder="es. Anatomia Patologica, Infermieristica, Medicina del Lavoro" onChange={(e) => s('discipline', e.target.value)} /></Field>
+        <DisciplinaPicker value={v} onChange={onChange} />
         <Field label="Oggetto della prestazione" className="span2" help="Compare nel contratto dopo 'Oggetto della prestazione professionale sarà …'"><input value={v.role_description || ''} placeholder="la consulenza sanitaria negli ambiti per cui il Professionista è abilitato" onChange={(e) => s('role_description', e.target.value)} /></Field>
         <Field label="Inizio incarico"><input type="date" value={v.start_date || ''} onChange={(e) => s('start_date', e.target.value)} /></Field>
         <Field label="Scadenza incarico"><input type="date" value={v.end_date || ''} onChange={(e) => s('end_date', e.target.value)} /></Field>

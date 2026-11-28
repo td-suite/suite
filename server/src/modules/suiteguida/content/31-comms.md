@@ -18,7 +18,7 @@ validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), da rece
 ===
 Serve a scrivere a gruppi di persone: medici, pazienti, clienti, imprese, personale. Le liste di distribuzione si creano qui e valgono per tutta la Suite: quelle segnate "per Circolari" compaiono nel widget Circolari. Le campagne partono da un modello, passano da un invio di prova e, quando serve, dall'approvazione di un amministratore.
 
-Le email partono da info@toscanadiagnostica.it con un servizio di invio dedicato. Gli SMS partono con il fornitore italiano scelto dalla Direzione. WhatsApp è predisposto e resta spento finché non viene collegato un fornitore con dati nell'Unione Europea.
+Le email partono da info@toscanadiagnostica.it con un servizio di invio dedicato. SMS e WhatsApp partono con il fornitore scelto dalla Direzione. Su WhatsApp una campagna parte solo da un modello approvato da Meta.
 
 ### Da ricordare
 Una comunicazione di massa non deve contenere dati sanitari di una persona. Chi si disiscrive non riceve più nulla, da nessuna lista.

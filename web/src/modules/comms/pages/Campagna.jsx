@@ -8,7 +8,7 @@ import { useAuth } from '../auth.jsx';
 import Esito from '../Esito.jsx';
 import { CANALE, FINALITA, STATO, itDateTime, n } from '../format.js';
 
-const VUOTA = { nome: '', finalita: 'ISTITUZIONALE', canale: 'EMAIL', liste: [], oggetto: '', corpo: '', mittente_id: null, programmata_il: '' };
+const VUOTA = { nome: '', finalita: 'ISTITUZIONALE', canale: 'EMAIL', liste: [], oggetto: '', corpo: '', mittente_id: null, programmata_il: '', wa_modello_sid: '', wa_variabili: {} };
 const locale = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
 export default function Campagna() {
@@ -23,6 +23,7 @@ export default function Campagna() {
   const modelli = useApi('/modelli');
   const camp = useApi(nuova ? null : `/campagne/${id}`);
   const [f, setF] = useState(VUOTA);
+  const wa = useApi(f.canale === 'WHATSAPP' ? '/whatsapp/modelli' : null);
   const [sporco, setSporco] = useState(false);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +33,7 @@ export default function Campagna() {
   const [ferma, setFerma] = useState(false);
   const [vedi, setVedi] = useState(null);
   const c = camp.data;
-  useEffect(() => { if (c) { setF({ nome: c.nome, finalita: c.finalita, canale: c.canale, liste: c.liste || [], oggetto: c.oggetto || '', corpo: c.corpo || '', mittente_id: c.mittente_id, programmata_il: locale(c.programmata_il) }); setSporco(false); } }, [c]);
+  useEffect(() => { if (c) { setF({ nome: c.nome, finalita: c.finalita, canale: c.canale, liste: c.liste || [], oggetto: c.oggetto || '', corpo: c.corpo || '', mittente_id: c.mittente_id, programmata_il: locale(c.programmata_il), wa_modello_sid: c.wa_modello_sid || '', wa_variabili: c.wa_variabili || {} }); setSporco(false); } }, [c]);
   if (!rif.data || !liste.data || !modelli.data || (!nuova && !c)) return <div className="page"><Loading /></div>;
 
   const modificabile = scrive && (nuova || ['BOZZA', 'IN_APPROVAZIONE', 'APPROVATA'].includes(c.stato));
@@ -41,11 +42,14 @@ export default function Campagna() {
   const mittenti = rif.data.mittenti.filter((m) => m.canale === f.canale);
   const v = c?.verifica;
   const fai = async (fn, msg) => { setBusy(true); setErr(null); try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { setErr(e); return null; } finally { setBusy(false); } };
-  const corpoDati = () => ({ ...f, oggetto: f.canale === 'EMAIL' ? f.oggetto : null, mittente_id: f.canale === 'EMAIL' ? null : f.mittente_id, programmata_il: f.programmata_il ? new Date(f.programmata_il).toISOString() : null });
+  const corpoDati = () => ({ ...f, wa_modello_sid: f.canale === 'WHATSAPP' ? f.wa_modello_sid || null : null, wa_variabili: f.canale === 'WHATSAPP' ? f.wa_variabili : null, oggetto: f.canale === 'EMAIL' ? f.oggetto : null, mittente_id: f.canale === 'EMAIL' ? null : f.mittente_id, programmata_il: f.programmata_il ? new Date(f.programmata_il).toISOString() : null });
   const salva = () => fai(async () => {
     if (nuova) { const r = await api.post('/campagne', corpoDati()); nav(`${base}/campagne/${r.id}`, { replace: true }); return r; }
     const r = await api.put(`/campagne/${id}`, corpoDati()); await camp.reload(); if (r.tornata_in_bozza) toast('Il contenuto è cambiato: la campagna torna in bozza, prova e approvazione vanno rifatte'); return r;
   }, 'Campagna salvata');
+  const modelliWa = (wa.data?.modelli || []).filter((m) => m.approvato);
+  const modelloWa = (wa.data?.modelli || []).find((m) => m.sid === f.wa_modello_sid) || null;
+  const scegliWa = (sid) => { const m = modelliWa.find((x) => x.sid === sid); setF((x) => ({ ...x, wa_modello_sid: sid, wa_variabili: m ? Object.fromEntries(m.variabili.map((k, i) => [k, m.predefiniti[k] || (i === 0 ? '{nome}' : '')])) : {}, finalita: m?.categoria === 'MARKETING' ? 'PROMOZIONALE' : x.finalita })); setSporco(true); };
   const usaModello = (mid) => { const m = modelli.data.find((x) => x.id === Number(mid)); if (!m) return; setF((x) => ({ ...x, oggetto: m.oggetto || x.oggetto, corpo: m.corpo, finalita: m.categoria })); setSporco(true); };
   const anteprima = () => fai(async () => setAnt(await api.post('/anteprima', { canale: f.canale, oggetto: f.oggetto, corpo: f.corpo, finalita: f.finalita })));
   const inviaProva = (telefono) => fai(async () => { const r = await api.post(`/campagne/${id}/prova`, { telefono: telefono || null }); setProva(null); await camp.reload(); return r; }, 'Prova inviata: controllala prima di chiedere l\'invio');
@@ -57,7 +61,7 @@ export default function Campagna() {
       <PageHead title={nuova ? 'Nuova campagna' : c.nome} icon="send" crumb={<Link to={`${base}/campagne`}>Campagne</Link>}
         sub={!nuova && <><Badge tone={STATO[c.stato].tone}>{STATO[c.stato].label}</Badge> <Badge tone={FINALITA[c.finalita].tone}>{FINALITA[c.finalita].label}</Badge> {CANALE[c.canale].label} · creata da {c.creata_da_nome || '–'}</>}
         actions={<>
-          {modificabile && <button className="btn ghost" disabled={busy || !f.corpo} onClick={anteprima}><Icon name="eye" />Anteprima</button>}
+          {modificabile && <button className="btn ghost" disabled={busy || !f.corpo || f.canale === 'WHATSAPP'} onClick={anteprima}><Icon name="eye" />Anteprima</button>}
           {modificabile && <button className="btn" disabled={busy || f.nome.trim().length < 2 || (!nuova && !sporco)} onClick={salva}>{nuova ? 'Crea campagna' : 'Salva'}</button>}
           {!nuova && scrive && !['INVIATA', 'ANNULLATA'].includes(c.stato) && <button className="btn ghost danger" disabled={busy} onClick={() => setFerma(true)}>{c.stato === 'IN_INVIO' ? 'Ferma l\'invio' : 'Annulla campagna'}</button>}
         </>} />
@@ -77,15 +81,22 @@ export default function Campagna() {
             <div className="row" style={{ gap: 16, flexWrap: 'wrap', margin: '10px 0' }}>
               <Field label="Canale"><Seg label="Canale" value={f.canale} onChange={(x) => { if (!modificabile) return; setF((y) => ({ ...y, canale: x, mittente_id: null })); setSporco(true); }} items={Object.entries(CANALE).map(([value, x]) => ({ value, label: x.label }))} /></Field>
               <Field label="Finalità"><Seg label="Finalità" value={f.finalita} onChange={(x) => modificabile && upd('finalita', x)} items={Object.entries(FINALITA).map(([value, x]) => ({ value, label: x.label }))} /></Field>
-              {modificabile && <Field label="Parti da un modello"><select value="" onChange={(e) => usaModello(e.target.value)}><option value="">Scegli…</option>{modelli.data.filter((m) => m.canale === f.canale).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></Field>}
+              {modificabile && f.canale !== 'WHATSAPP' && <Field label="Parti da un modello"><select value="" onChange={(e) => usaModello(e.target.value)}><option value="">Scegli…</option>{modelli.data.filter((m) => m.canale === f.canale).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></Field>}
             </div>
             {!canale.collegato && <div className="alert warn" style={{ marginBottom: 10 }}><div>Canale non collegato: {canale.manca}. La campagna si può preparare, non inviare.</div></div>}
             {f.finalita === 'PROMOZIONALE' && <div className="alert info" style={{ marginBottom: 10 }}><div>Campagna promozionale: un contatto la riceve solo con il consenso registrato per questo canale; chiede sempre l'approvazione di un amministratore.</div></div>}
             {f.canale === 'EMAIL' && <Field label="Oggetto" required><input value={f.oggetto} disabled={!modificabile} maxLength={200} onChange={(e) => upd('oggetto', e.target.value)} /></Field>}
             {f.canale !== 'EMAIL' && <Field label="Mittente" required help={f.canale === 'SMS' ? 'Alias registrati sul conto del fornitore SMS' : 'Numeri WhatsApp collegati'}>
               <select value={f.mittente_id || ''} disabled={!modificabile} onChange={(e) => upd('mittente_id', e.target.value ? Number(e.target.value) : null)}><option value="">{mittenti.length ? 'Scegli il mittente…' : 'Nessun mittente collegato'}</option>{mittenti.map((m) => <option key={m.id} value={m.id}>{m.etichetta}</option>)}</select></Field>}
-            <Field label="Testo" required help={f.canale === 'EMAIL' ? 'Riga vuota = nuovo paragrafo · "## " = titolo · **grassetto** · [Testo](https://…) da solo su una riga = pulsante · campi: {nome} {cognome} {organizzazione}' : 'Campi: {nome} {cognome} {organizzazione}. Niente dati sanitari.'}>
-              <textarea rows={f.canale === 'EMAIL' ? 16 : 5} value={f.corpo} disabled={!modificabile} onChange={(e) => upd('corpo', e.target.value)} style={{ fontFamily: 'inherit' }} /></Field>
+{f.canale === 'WHATSAPP' ? (<>
+              <Field label="Modello approvato da Meta" required help="WhatsApp consegna una campagna solo se il testo è un modello approvato. I modelli si creano in Twilio (Content Template Builder); qui compaiono quelli approvati.">
+                <select value={f.wa_modello_sid || ''} disabled={!modificabile} onChange={(e) => scegliWa(e.target.value)}><option value="">{!wa.data ? 'Lettura dei modelli…' : !wa.data.collegato ? 'WhatsApp non collegato' : modelliWa.length ? 'Scegli il modello…' : 'Nessun modello approvato'}</option>{modelliWa.map((m) => <option key={m.sid} value={m.sid}>{m.nome}{m.categoria ? ` · ${m.categoria.toLowerCase()}` : ''}{m.lingua ? ` · ${m.lingua}` : ''}</option>)}</select></Field>
+              {wa.data && !wa.data.collegato && <div className="small muted">{wa.data.errore}</div>}
+              {modelloWa && <><div style={{ whiteSpace: 'pre-wrap', background: 'var(--card-2)', borderRadius: 12, padding: 14, margin: '8px 0' }}>{modelloWa.corpo}</div>
+                {modelloWa.variabili.map((k) => <Field key={k} label={`Variabile {{${k}}}`} help="Testo fisso oppure un campo: {nome} {cognome} {organizzazione}"><input value={f.wa_variabili?.[k] || ''} disabled={!modificabile} onChange={(e) => upd('wa_variabili', { ...f.wa_variabili, [k]: e.target.value })} /></Field>)}</>}
+              {!modelloWa && f.wa_modello_sid && c?.wa_modello_nome && <div className="small muted">Modello salvato: {c.wa_modello_nome}</div>}
+            </>) :             <Field label="Testo" required help={f.canale === 'EMAIL' ? 'Riga vuota = nuovo paragrafo · "## " = titolo · **grassetto** · [Testo](https://…) da solo su una riga = pulsante · campi: {nome} {cognome} {organizzazione}' : 'Campi: {nome} {cognome} {organizzazione}. Niente dati sanitari.'}>
+              <textarea rows={f.canale === 'EMAIL' ? 16 : 5} value={f.corpo} disabled={!modificabile} onChange={(e) => upd('corpo', e.target.value)} style={{ fontFamily: 'inherit' }} /></Field>}
           </Card>
         </div>
         <div>

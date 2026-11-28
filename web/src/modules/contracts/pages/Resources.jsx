@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth, seesCosts, canWrite, soloLp } from '../auth.jsx';
+import { PROFESSIONI, ALTRO, professione } from '../professioni.js';
 import { useApi, Card, Loading, ErrorBox, Empty, Field, KindBadge, StatusBadge, Badge, Modal, useToast } from '../components/ui.jsx';
 import { qs, api, BASE, API_BASE } from '../api.js';
 import { eur, itDate, CONTRACT, LEVEL_LABEL, SEX, PERSON_KIND } from '../format.js';
@@ -9,7 +10,8 @@ export default function Resources({ kind }) {
   const { user } = useAuth();
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  const [f, setF] = useState({ q: '', area_id: sp.get('area_id') || '', status: 'ATTIVO', sex: '' });
+  const [f, setF] = useState({ q: '', area_id: sp.get('area_id') || '', status: 'ATTIVO', sex: '', profession: '', specialty: '' });
+  const prof = professione(f.profession);
   const [sort, setSort] = useState({ key: 'last_name', dir: 1 });
   const areas = useApi('/areas');
   const list = useApi(`/resources${qs({ ...f, kind })}`, [kind]);
@@ -42,6 +44,8 @@ export default function Resources({ kind }) {
         <Field label="Area"><select value={f.area_id} onChange={(e) => setF({ ...f, area_id: e.target.value })}><option value="">Tutte</option>{(areas.data || []).map((a) => <option key={a.id} value={a.id}>{'\u00a0\u00a0'.repeat(a.level - 1)}{a.name}</option>)}</select></Field>
         <Field label="Stato"><select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="ATTIVO">Attivi</option><option value="CESSATO">Cessati</option><option value="CANDIDATO">Candidati</option><option value="CANDIDATO,ATTIVO,CESSATO">Tutti</option></select></Field>
         <Field label="Sesso"><select value={f.sex} onChange={(e) => setF({ ...f, sex: e.target.value })}><option value="">Tutti</option><option value="F">Donne</option><option value="M">Uomini</option></select></Field>
+        {kind === 'LP' && <Field label="Professione"><select value={f.profession} onChange={(e) => setF({ ...f, profession: e.target.value, specialty: '' })}><option value="">Tutte</option>{[...new Set(PROFESSIONI.map((x) => x.gruppo))].map((g) => <optgroup key={g} label={g}>{PROFESSIONI.filter((x) => x.gruppo === g).map((x) => <option key={x.professione} value={x.professione}>{x.professione}</option>)}</optgroup>)}<option value={ALTRO}>Altro</option></select></Field>}
+        {kind === 'LP' && prof && prof.specialita.length > 0 && <Field label="Specializzazione"><select value={f.specialty} onChange={(e) => setF({ ...f, specialty: e.target.value })}><option value="">Tutte</option>{[...new Set(prof.specialita.map((x) => `${x.area} · ${x.classe}`))].map((c) => <optgroup key={c} label={c}>{prof.specialita.filter((x) => `${x.area} · ${x.classe}` === c).map((x) => <option key={x.nome} value={x.nome}>{x.nome}</option>)}</optgroup>)}</select></Field>}
       </div>
       <ErrorBox error={list.error} />
       <Card flush>

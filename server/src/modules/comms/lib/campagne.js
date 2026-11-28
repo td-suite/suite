@@ -4,7 +4,8 @@ import { one, many, q, tx } from '../db.js';
 import { config } from '../config.js';
 import { destinatariListe } from './destinatari.js';
 import { filtraDestinatari, personalizza, controllaTesto, serveApprovazione, costoStimato, inFascia, PREDEFINITE } from './regole.js';
-import { statoCanali, inviaEmail, inviaSms, emailHtml } from './invio.js';
+import { statoCanali, inviaEmail, inviaSms, inviaWhatsapp, emailHtml } from './invio.js';
+import { urlEsitoTwilio } from './statistiche.js';
 
 export async function impostazioni() {
   const r = Object.fromEntries((await many('SELECT key, value FROM impostazioni')).map((x) => [x.key, x.value]));
@@ -37,6 +38,11 @@ export async function verifica(c) {
   else if (!p.ok.length) blocchi.push('Nessun destinatario supera i controlli');
   if (!canale.collegato) blocchi.push(`Canale ${c.canale === 'EMAIL' ? 'email' : c.canale === 'SMS' ? 'SMS' : 'WhatsApp'} non collegato: ${canale.manca}`);
   if (c.canale !== 'EMAIL' && !c.mittente_id) blocchi.push('Scegli il mittente');
+  if (c.canale === 'WHATSAPP') {
+    if (!c.wa_modello_sid) blocchi.push('Scegli un modello WhatsApp approvato da Meta');
+    // un modello di categoria marketing è una comunicazione promozionale: deve passare dai controlli sul consenso
+    else if (c.wa_categoria === 'MARKETING' && c.finalita !== 'PROMOZIONALE') blocchi.push('Il modello scelto è di categoria marketing: la campagna va impostata come promozionale, così vale il controllo sul consenso');
+  }
   if (!c.prova_il) blocchi.push('Manca l\'invio di prova: prima di chiedere l\'invio la campagna va provata su un indirizzo tuo');
   return { destinatari: p.ok.length, esclusi: p.esclusi.length, totale: p.totale, motivi: p.motivi, avvisi: avvisi.filter((a) => !a.bloccante).map((a) => a.testo), blocchi, canale,
     serve_approvazione: serveApprovazione(p.ok.length, c.finalita, p.imp), soglia_approvazione: Number(p.imp.soglia_approvazione), costo_stimato: costoStimato(c.canale, p.ok.length, c.corpo, p.imp),
@@ -55,8 +61,10 @@ export async function spedisci(c, { indirizzo, dati = {}, token = null, mittente
     return inviaEmail({ to: indirizzo, nome: [dati.nome, dati.cognome].filter(Boolean).join(' '), oggetto, html: emailHtml({ oggetto, corpo, urlDisiscrizione: url, finalita: c.finalita }),
       testo: `${corpo}\n\n${url ? `Per non ricevere più queste comunicazioni: ${url}` : ''}`, urlDisiscrizione: url, tag: `campagna-${c.id}` });
   }
-  if (c.canale === 'SMS') return inviaSms({ to: indirizzo, testo: `${prova ? 'PROVA ' : ''}${corpo}`, mittente });
-  return { ok: false, errore: 'WhatsApp non collegato', definitivo: false };
+  if (c.canale === 'SMS') return inviaSms({ to: indirizzo, testo: `${prova ? 'PROVA ' : ''}${corpo}`, mittente, urlEsito: await urlEsitoTwilio() });
+  // WhatsApp: il testo è quello del modello approvato; qui si compilano solo le sue variabili (testo fisso o campi del destinatario)
+  const variabili = Object.fromEntries(Object.entries(c.wa_variabili || {}).map(([k, v]) => [k, personalizza(v, dati).trim() || '-']));
+  return inviaWhatsapp({ to: indirizzo, mittente, modelloSid: c.wa_modello_sid, variabili, urlEsito: await urlEsitoTwilio() });
 }
 
 /** Avvio: rifà i controlli, fotografa destinatari ed esclusi in `invii` e mette la campagna in invio (il job la porta a termine). */

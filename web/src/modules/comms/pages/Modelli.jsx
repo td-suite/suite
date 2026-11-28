@@ -12,6 +12,7 @@ export default function Modelli() {
   const scrive = user.role !== 'VIEWER';
   const { data, reload } = useApi('/modelli');
   const [canale, setCanale] = useState('EMAIL');
+  const wa = useApi(canale === 'WHATSAPP' ? '/whatsapp/modelli' : null);
   const [f, setF] = useState(null); const [ant, setAnt] = useState(null); const [del, setDel] = useState(null);
   const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
   const fai = async (fn, msg) => { setBusy(true); setErr(null); try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { setErr(e); return null; } finally { setBusy(false); } };
@@ -21,9 +22,16 @@ export default function Modelli() {
   return (
     <div className="page">
       <PageHead title="Modelli" icon="doc" sub="Testi di partenza per email, SMS e WhatsApp. Le parti tra parentesi quadre si riscrivono; i campi tra graffe si compilano da soli"
-        actions={scrive && <button className="btn" onClick={() => { setErr(null); setF({ canale, nome: '', categoria: 'ISTITUZIONALE', oggetto: '', corpo: '' }); }}><Icon name="plus" />Nuovo modello</button>} />
-      <Tabs value={canale} onChange={setCanale} items={Object.entries(CANALE).map(([value, x]) => ({ value, label: x.label, count: data ? data.filter((m) => m.canale === value).length : null }))} />
-      {!data ? <Loading /> : <div className="grid g3">{righe.map((m) => (
+        actions={scrive && canale !== 'WHATSAPP' && <button className="btn" onClick={() => { setErr(null); setF({ canale, nome: '', categoria: 'ISTITUZIONALE', oggetto: '', corpo: '' }); }}><Icon name="plus" />Nuovo modello</button>} />
+      <Tabs value={canale} onChange={setCanale} items={Object.entries(CANALE).map(([value, x]) => ({ value, label: x.label, count: data && value !== 'WHATSAPP' ? data.filter((m) => m.canale === value).length : null }))} />
+      {canale === 'WHATSAPP' ? (!wa.data ? <Loading /> : <>
+        <div className="alert info mb"><div>I modelli WhatsApp vivono nel conto Twilio e vanno approvati da Meta prima dell'uso: si creano in Twilio, Content Template Builder. Qui si vede il loro stato.{!wa.data.collegato && ` WhatsApp non collegato: ${wa.data.errore}`}</div></div>
+        <div className="grid g3">{wa.data.modelli.map((m) => (
+          <Card key={m.sid} title={m.nome} actions={<Badge tone={m.approvato ? 'green' : m.stato === 'rejected' ? 'red' : 'amber'}>{m.approvato ? 'approvato' : m.stato === 'rejected' ? 'respinto' : m.stato}</Badge>}>
+            <div className="small muted" style={{ whiteSpace: 'pre-wrap' }}>{m.corpo}</div>
+            <div className="small" style={{ marginTop: 8 }}>{[m.categoria && m.categoria.toLowerCase(), m.lingua, m.variabili.length ? `${m.variabili.length} variabili` : null].filter(Boolean).join(' · ')}{m.motivo ? ` · ${m.motivo}` : ''}</div>
+          </Card>))}</div></>)
+        : !data ? <Loading /> : <div className="grid g3">{righe.map((m) => (
         <Card key={m.id} title={m.nome} actions={<Badge tone={FINALITA[m.categoria]?.tone || 'grey'}>{FINALITA[m.categoria]?.label || m.categoria}</Badge>}>
           {m.oggetto && <div className="small strong" style={{ marginBottom: 4 }}>{m.oggetto}</div>}
           <div className="small muted" style={{ whiteSpace: 'pre-wrap', maxHeight: 130, overflow: 'hidden' }}>{m.corpo}</div>

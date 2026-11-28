@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { one, many, q } from '../db.js';
 import { config } from '../config.js';
-import { statoCanali, statoSms } from './invio.js';
+import { statoCanali, statoSms, leggiStatoTwilio } from './invio.js';
 
 /** Segreto dell'indirizzo che riceve gli eventi del fornitore email: creato una volta, sta nelle impostazioni. */
 export async function segretoWebhook() {
@@ -19,6 +19,9 @@ export async function segretoWebhook() {
   return s;
 }
 export const urlWebhook = async () => `${String(config.baseUrl || '').replace(/\/+$/, '')}/api/comms/pub/eventi/brevo/${await segretoWebhook()}`;
+
+/** Indirizzo a cui Twilio comunica lo stato di ogni messaggio (StatusCallback): viaggia con ogni invio, non va configurato in Twilio. */
+export const urlEsitoTwilio = async () => `${String(config.baseUrl || '').replace(/\/+$/, '')}/api/comms/pub/eventi/twilio/${await segretoWebhook()}`;
 
 const escludi = (canale, indirizzo, motivo, campagnaId, nota) => q(`INSERT INTO esclusioni (canale, indirizzo, motivo, campagna_id, nota) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (canale, indirizzo) DO NOTHING`, [canale, indirizzo, motivo, campagnaId, nota || null]);
 const quando = (ev) => { const s = Number(ev.ts_event || ev.ts_epoch && ev.ts_epoch / 1000 || ev.ts); return s > 1e9 ? new Date(s * 1000) : new Date(); };
@@ -56,6 +59,24 @@ export async function registraEventoBrevo(ev) {
   return e.tipo;
 }
 
+/** Applica a un invio lo stato dichiarato da Twilio (SMS o WhatsApp). canale serve per l'esclusione di un numero che non riceverà mai. */
+async function applicaStatoTwilio(i, stato, codice) {
+  const s = leggiStatoTwilio(stato, codice);
+  await q(`UPDATE invii SET verificato_il=now(), esito=$2, consegnato_il = CASE WHEN $3 THEN coalesce(consegnato_il, now()) ELSE consegnato_il END,
+      aperto_il = CASE WHEN $4 THEN coalesce(aperto_il, now()) ELSE aperto_il END, aperture = aperture + CASE WHEN $4 AND aperto_il IS NULL THEN 1 ELSE 0 END,
+      rimbalzo = CASE WHEN $3 THEN NULL ELSE coalesce($5, rimbalzo) END WHERE id=$1`, [i.id, s.esito, s.consegnato, s.letto, s.rimbalzo]);
+  if (s.rimbalzo === 'DEFINITIVO') await escludi(i.canale, i.indirizzo, 'RIMBALZO', i.campagna_id, s.esito);
+  return s;
+}
+/** Evento di stato di Twilio (corpo del StatusCallback: MessageSid, MessageStatus, ErrorCode). Ritorna l'esito oppure null. */
+export async function registraEventoTwilio(ev) {
+  const sid = String(ev?.MessageSid || ev?.SmsSid || '').trim(); const stato = String(ev?.MessageStatus || ev?.SmsStatus || '').trim();
+  if (!sid || !stato) return null;
+  const i = await one(`SELECT i.id, i.campagna_id, i.indirizzo, k.canale FROM invii i JOIN campagne k ON k.id = i.campagna_id WHERE i.fornitore_id = $1`, [sid]);
+  if (!i) return null;
+  return (await applicaStatoTwilio(i, stato, ev.ErrorCode)).esito;
+}
+
 // Stati di Skebby (nome e sigla): consegnato, definitivamente non consegnato (numero sbagliato → esclusione), non consegnato, in corso
 const SMS_OK = new Set(['DELIVERY_RECEIVED', 'DLVRD']);
 const SMS_NUMERO = new Set(['UNPARSABLE_RCPT', 'UNKNRCPT', 'UNKNOWN_PREFIX', 'UNKNPFX', 'INVALID_DESTINATION', 'INVALIDDST']);
@@ -68,7 +89,10 @@ export function leggiStatoSms(stato) {
   if (SMS_KO.has(s)) return { consegnato: false, rimbalzo: 'TEMPORANEO', definitivo: true, esito: `non consegnato (${s})` };
   return { consegnato: false, rimbalzo: null, definitivo: false, esito: s ? `in consegna (${s})` : 'in consegna' };
 }
-/** Job comms:esiti: legge da Skebby lo stato degli SMS partiti negli ultimi tre giorni e non ancora definitivi. */
+/**
+ * Job comms:esiti: legge dal fornitore lo stato degli SMS partiti negli ultimi tre giorni e non ancora definitivi. Con Twilio lo stato
+ * arriva già da solo (StatusCallback): questa lettura copre gli eventi persi.
+ */
 export async function aggiornaEsitiSms({ limite = 150 } = {}) {
   if (!statoCanali().SMS.collegato) return { skipped: 'SMS non collegati' };
   const righe = await many(`SELECT i.id, i.campagna_id, i.indirizzo, i.fornitore_id FROM invii i JOIN campagne k ON k.id = i.campagna_id AND k.canale = 'SMS'
@@ -78,10 +102,16 @@ export async function aggiornaEsitiSms({ limite = 150 } = {}) {
   for (const i of righe) {
     const r = await statoSms(i.fornitore_id);
     if (!r.ok) { if (r.fermo) break; await q('UPDATE invii SET verificato_il=now() WHERE id=$1', [i.id]); continue; }
-    const s = leggiStatoSms(r.stato); out.letti++;
-    await q(`UPDATE invii SET verificato_il=now(), esito=$2, consegnato_il = CASE WHEN $3 THEN coalesce($4::timestamptz, now()) ELSE consegnato_il END, rimbalzo=$5 WHERE id=$1`, [i.id, s.esito, s.consegnato, r.consegnato_il, s.rimbalzo]);
+    out.letti++;
+    let s;
+    if (r.fornitore === 'TWILIO') s = await applicaStatoTwilio({ ...i, canale: 'SMS' }, r.stato, r.codice);
+    else {
+      s = leggiStatoSms(r.stato);
+      await q(`UPDATE invii SET verificato_il=now(), esito=$2, consegnato_il = CASE WHEN $3 THEN coalesce($4::timestamptz, now()) ELSE consegnato_il END, rimbalzo=$5 WHERE id=$1`, [i.id, s.esito, s.consegnato, r.consegnato_il, s.rimbalzo]);
+      if (s.rimbalzo === 'DEFINITIVO') await escludi('SMS', i.indirizzo, 'RIMBALZO', i.campagna_id, s.esito);
+    }
     if (s.consegnato) out.consegnati++;
-    if (s.rimbalzo) { out.non_consegnati++; if (s.rimbalzo === 'DEFINITIVO') await escludi('SMS', i.indirizzo, 'RIMBALZO', i.campagna_id, s.esito); }
+    if (s.rimbalzo) out.non_consegnati++;
   }
   return out;
 }
@@ -95,7 +125,7 @@ const NUMERI = `count(*) FILTER (WHERE i.stato='INVIATO')::int AS inviati, count
 export function conTassi(x, canale) {
   const esiti = x.consegnati + x.rimbalzi + x.non_consegnati > 0;
   const base = esiti ? x.consegnati : 0;
-  return { ...x, esiti_ricevuti: esiti, tasso_consegna: esiti ? pct(x.consegnati, x.inviati) : null, tasso_apertura: canale === 'EMAIL' && base ? pct(x.aperti, base) : null,
+  return { ...x, esiti_ricevuti: esiti, tasso_consegna: esiti ? pct(x.consegnati, x.inviati) : null, tasso_apertura: canale !== 'SMS' && base ? pct(x.aperti, base) : null,
     tasso_clic: canale === 'EMAIL' && base ? pct(x.cliccati, base) : null, tasso_rimbalzo: esiti ? pct(x.rimbalzi + x.non_consegnati, x.inviati) : null, tasso_disiscrizione: x.inviati ? pct(x.disiscritti || 0, x.inviati) : null };
 }
 export async function numeriCampagna(id, canale) {
