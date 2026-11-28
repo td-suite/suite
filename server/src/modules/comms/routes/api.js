@@ -8,7 +8,8 @@ import { ah, HttpError } from '../../../lib/util.js';
 import { config } from '../config.js';
 import { normEmail, normTelefono, leggiIncollati, CANALI, FINALITA, contaSms, indirizzoDi } from '../lib/regole.js';
 import { destinatariLista, descriviRegola, personale, TIPI_PERSONALE, TIPI_CONTATTO } from '../lib/destinatari.js';
-import { statoCanali, aliasSkebby, emailHtml, corpoHtml } from '../lib/invio.js';
+import { statoCanali, aliasSkebby, emailHtml, corpoHtml, verificaCollegamento } from '../lib/invio.js';
+import { destinatariCampagna, riepilogo, urlWebhook } from '../lib/statistiche.js';
 import { verifica, avvia, spedisci, esitoCampagna, impostazioni, registra } from '../lib/campagne.js';
 import { personalizza } from '../lib/regole.js';
 
@@ -27,10 +28,11 @@ r.get('/cruscotto', ah(async (_req, res) => {
   const recenti = await many(`SELECT k.id, k.nome, k.canale, k.finalita, k.stato, k.destinatari_n, k.avviata_il, k.programmata_il, k.updated_at FROM campagne k ORDER BY k.updated_at DESC LIMIT 8`);
   res.json({ numeri: n, recenti, canali: statoCanali(), mittente_email: config.mittenteEmail });
 }));
-r.get('/riferimenti', ah(async (_req, res) => {
+r.get('/riferimenti', ah(async (req, res) => {
   res.json({ canali: statoCanali(), tipi_personale: TIPI_PERSONALE, tipi_contatto: TIPI_CONTATTO, impostazioni: await impostazioni(),
     sedi: await suiteMany(`SELECT id, name, kind, city FROM public.sites WHERE active ORDER BY name`),
-    mittenti: await many('SELECT * FROM mittenti WHERE attivo ORDER BY canale, predefinito DESC, etichetta') });
+    mittenti: await many('SELECT * FROM mittenti WHERE attivo ORDER BY canale, predefinito DESC, etichetta'),
+    webhook_email: req.user.role === 'ADMIN' ? await urlWebhook() : null });
 }));
 
 // ---------------------------------------------------------------- contatti e consensi
@@ -224,7 +226,7 @@ r.post('/mittenti/sms/aggiorna', admin, ah(async (req, res) => {
   for (const a of out.alias) await q(`INSERT INTO mittenti (canale, etichetta, valore, fornitore) VALUES ('SMS', $1, $1, 'Skebby') ON CONFLICT (canale, valore) DO UPDATE SET attivo = TRUE`, [a]);
   if (out.alias.length) await q(`UPDATE mittenti SET attivo = FALSE WHERE canale='SMS' AND fornitore='Skebby' AND NOT (valore = ANY($1::text[]))`, [out.alias]);
   await registra(req, 'MITTENTI_SMS', 'mittente', null, { alias: out.alias });
-  res.json({ alias: out.alias });
+  res.json({ alias: out.alias, tutti: out.tutti });
 }));
 r.put('/impostazioni', admin, ah(async (req, res) => {
   const d = parse(z.object({ soglia_approvazione: z.coerce.number().int().min(1).max(100000).optional(), tetto_settimanale: z.coerce.number().int().min(1).max(20).optional(), ora_da: z.coerce.number().int().min(7).max(12).optional(),
@@ -250,7 +252,7 @@ r.get('/campagne', ah(async (_req, res) => res.json(await many(`SELECT k.id, k.n
 r.get('/campagne/:id', ah(async (req, res) => {
   const c = await carica(req.params.id);
   const inCorso = ['IN_INVIO', 'INVIATA'].includes(c.stato);
-  res.json({ ...c, verifica: inCorso || c.stato === 'ANNULLATA' ? null : await verifica(c), esito: inCorso ? await esitoCampagna(c.id) : null,
+  res.json({ ...c, verifica: inCorso || c.stato === 'ANNULLATA' ? null : await verifica(c), esito: inCorso ? await esitoCampagna(c.id, c.canale) : null,
     esclusi: inCorso ? await many(`SELECT nome, indirizzo, motivo FROM invii WHERE campagna_id=$1 AND stato IN ('ESCLUSO','FALLITO') ORDER BY id LIMIT 500`, [c.id]) : [],
     puo_approvare: req.user.role === 'ADMIN' && (c.richiesta_da !== req.user.id || req.user.suite_level === 'OWNER') });
 }));
@@ -330,6 +332,34 @@ r.post('/campagne/:id/annulla', scrive, ah(async (req, res) => {
   });
   res.json({ ok: true });
 }));
+// ---------------------------------------------------------------- statistiche
+r.get('/statistiche', ah(async (req, res) => res.json(await riepilogo(req.query.giorni))));
+const FILTRI = ['tutti', 'consegnati', 'aperti', 'cliccati', 'non_aperti', 'non_consegnati', 'in_attesa', 'non_partiti', 'reclami'];
+r.get('/campagne/:id/destinatari', ah(async (req, res) => {
+  const c = await carica(req.params.id);
+  res.json(await destinatariCampagna(c.id, FILTRI.includes(req.query.filtro) ? req.query.filtro : 'tutti', 2000));
+}));
+// Esito per destinatario in CSV (separatore punto e virgola, per Excel)
+r.get('/campagne/:id/destinatari.csv', scrive, ah(async (req, res) => {
+  const c = await carica(req.params.id);
+  const righe = await destinatariCampagna(c.id, FILTRI.includes(req.query.filtro) ? req.query.filtro : 'tutti', 100000);
+  const it = (d) => (d ? new Date(d).toLocaleString('it-IT', { timeZone: 'Europe/Rome' }) : '');
+  const cella = (v) => { let t = String(v ?? ''); if (/^[=+\-@]/.test(t)) t = `'${t}`; return `"${t.replace(/"/g, '""')}"`; };
+  const csv = [['Nome', 'Indirizzo', 'Lista', 'Inviato', 'Consegnato', 'Aperto', 'Aperture', 'Primo clic', 'Clic', 'Esito', 'Disiscritto', 'Reclamo'].map(cella).join(';'),
+    ...righe.map((x) => [x.nome, x.indirizzo, x.lista, it(x.inviato_il), it(x.consegnato_il), it(x.aperto_il), x.aperture, it(x.clic_il), x.clic, x.rimbalzo ? `non consegnato: ${x.esito || x.rimbalzo.toLowerCase()}` : x.stato === 'ESCLUSO' ? `non partito: ${x.motivo}` : x.stato === 'FALLITO' ? `respinto: ${x.motivo}` : x.esito || '', x.disiscritto ? 'sì' : '', x.reclamo_il ? 'sì' : ''].map(cella).join(';'))].join('\r\n');
+  await registra(req, 'CAMPAGNA_ESPORTA', 'campagna', c.id, { righe: righe.length });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="campagna-${c.id}-esiti.csv"`);
+  res.send(`\ufeff${csv}`);
+}));
+// Verifica del collegamento a un fornitore (non invia nulla)
+r.post('/canali/:canale/verifica', admin, ah(async (req, res) => {
+  const canale = String(req.params.canale).toUpperCase();
+  if (!CANALI.includes(canale)) throw bad('Canale sconosciuto');
+  const out = await verificaCollegamento(canale);
+  await registra(req, 'CANALE_VERIFICA', 'canale', canale, { ok: out.ok });
+  res.json(out);
+}));
+
 r.get('/registro', admin, ah(async (_req, res) => res.json(await many('SELECT id, at, user_name, action, entity, entity_id, data FROM audit_log ORDER BY id DESC LIMIT 300'))));
 
 export default r;

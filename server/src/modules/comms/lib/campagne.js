@@ -67,8 +67,8 @@ export async function avvia(c, userId) {
     const agg = await k.query(`UPDATE campagne SET stato='IN_INVIO', avviata_da=$2, avviata_il=now(), destinatari_n=$3, esclusi_n=$4, costo_stimato=$5, updated_at=now() WHERE id=$1 AND stato IN ('BOZZA','APPROVATA')`,
       [c.id, userId, p.ok.length, p.esclusi.length, costoStimato(c.canale, p.ok.length, c.corpo, p.imp)]);
     if (!agg.rowCount) throw Object.assign(new Error('La campagna è già partita o non è più inviabile'), { status: 400 });
-    for (const d of p.ok) await k.query(`INSERT INTO invii (campagna_id, indirizzo, nome, dati, stato, token) VALUES ($1,$2,$3,$4,'IN_CODA',$5) ON CONFLICT (campagna_id, indirizzo) DO NOTHING`,
-      [c.id, d.indirizzo, [d.nome, d.cognome].filter(Boolean).join(' ') || null, JSON.stringify({ nome: d.nome || '', cognome: d.cognome || '', organizzazione: d.organizzazione || '', origine: d.origine, ref: d.ref }), crypto.randomBytes(18).toString('base64url')]);
+    for (const d of p.ok) await k.query(`INSERT INTO invii (campagna_id, indirizzo, nome, dati, stato, token, lista) VALUES ($1,$2,$3,$4,'IN_CODA',$5,$6) ON CONFLICT (campagna_id, indirizzo) DO NOTHING`,
+      [c.id, d.indirizzo, [d.nome, d.cognome].filter(Boolean).join(' ') || null, JSON.stringify({ nome: d.nome || '', cognome: d.cognome || '', organizzazione: d.organizzazione || '', origine: d.origine, ref: d.ref }), crypto.randomBytes(18).toString('base64url'), d.lista || null]);
     for (const d of p.esclusi.filter((x) => x.indirizzo)) await k.query(`INSERT INTO invii (campagna_id, indirizzo, nome, stato, motivo) VALUES ($1,$2,$3,'ESCLUSO',$4) ON CONFLICT (campagna_id, indirizzo) DO NOTHING`, [c.id, d.indirizzo, [d.nome, d.cognome].filter(Boolean).join(' ') || null, d.motivo]);
   });
   return { destinatari: p.ok.length, esclusi: p.esclusi.length };
@@ -102,7 +102,4 @@ export async function eseguiCoda() {
   return out;
 }
 
-export async function esitoCampagna(id) {
-  return one(`SELECT count(*) FILTER (WHERE stato='INVIATO')::int AS inviati, count(*) FILTER (WHERE stato='IN_CODA')::int AS in_coda, count(*) FILTER (WHERE stato='FALLITO')::int AS falliti,
-      count(*) FILTER (WHERE stato='ESCLUSO')::int AS esclusi, (SELECT count(*)::int FROM esclusioni e WHERE e.campagna_id=$1) AS disiscritti FROM invii WHERE campagna_id=$1`, [id]);
-}
+export { numeriCampagna as esitoCampagna } from './statistiche.js';

@@ -15,13 +15,13 @@ export default function Cruscotto() {
     <div className="page">
       <PageHead title="Comunicazione" icon="megaphone" sub="Liste di distribuzione uniche per la Suite e campagne email, SMS e WhatsApp, con i controlli prima di ogni invio"
         actions={scrive && <Link className="btn" to={`${base}/campagne/nuova`}><Icon name="plus" />Nuova campagna</Link>} />
-      <div className="grid cols-4 mb">
+      <div className="grid g4 mb">
         <Kpi label="Inviati nel mese" value={n(x.inviati_mese)} accent />
         <Kpi label="Liste di distribuzione" value={n(x.liste)} foot={`${n(x.contatti)} contatti esterni`} />
         <Kpi label="Da approvare" value={n(x.da_approvare)} foot={x.in_invio ? `${x.in_invio} in invio adesso` : 'nessuna campagna in invio'} />
         <Kpi label="Indirizzi esclusi" value={n(x.esclusioni)} foot="non ricevono più nulla" />
       </div>
-      <div className="grid cols-3 mb">
+      <div className="grid g3 mb">
         {Object.entries(data.canali).map(([k, c]) => (
           <Card key={k} title={CANALE[k].label} icon={CANALE[k].icon}>
             <div><Badge tone={c.collegato ? 'green' : 'amber'}>{c.collegato ? 'collegato' : 'non collegato'}</Badge> {c.fornitore && <span className="small muted">{c.fornitore}</span>}</div>

@@ -9,6 +9,7 @@ import Cruscotto from './pages/Cruscotto.jsx';
 import Campagne from './pages/Campagne.jsx';
 import Campagna from './pages/Campagna.jsx';
 import Modelli from './pages/Modelli.jsx';
+import Statistiche from './pages/Statistiche.jsx';
 import Liste from './pages/Liste.jsx';
 import Contatti from './pages/Contatti.jsx';
 import Esclusioni from './pages/Esclusioni.jsx';
@@ -26,6 +27,7 @@ export default function Module({ moduleUser }) {
         <Route path="campagne" element={<Campagne />} />
         <Route path="campagne/:id" element={<Campagna />} />
         <Route path="modelli" element={<Modelli />} />
+        <Route path="statistiche" element={<Statistiche />} />
         <Route path="liste" element={<Liste />} />
         <Route path="contatti" element={<Contatti />} />
         <Route path="esclusioni" element={<Esclusioni />} />

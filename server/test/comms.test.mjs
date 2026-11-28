@@ -34,6 +34,22 @@ describe('Comunicazione: regole pure', () => {
   });
 });
 
+describe('Comunicazione: statistiche, regole pure', () => {
+  let S, I;
+  before(async () => { S = await import('../src/modules/comms/lib/statistiche.js'); I = await import('../src/modules/comms/lib/invio.js'); });
+  test('eventi del fornitore email, stati degli SMS, alias, tassi', () => {
+    const e = S.leggiEventoBrevo({ event: 'click', email: 'A@x.it', 'message-id': '<1@b>', tags: ['campagna-7'], link: 'https://x.it', ts_event: 1764300000 });
+    assert.deepEqual([e.tipo, e.email, e.messageId, e.campagnaId, e.link], ['CLIC', 'a@x.it', '<1@b>', 7, 'https://x.it']);
+    assert.deepEqual(['delivered', 'unique_opened', 'proxy_open', 'hard_bounce', 'invalid_email', 'soft_bounce', 'spam', 'unsubscribed', 'request'].map((t) => S.leggiEventoBrevo({ event: t, email: 'a@x.it' })?.tipo || null),
+      ['CONSEGNATO', 'APERTO', 'APERTO', 'RIMBALZO_DEFINITIVO', 'RIMBALZO_DEFINITIVO', 'RIMBALZO_TEMPORANEO', 'RECLAMO', 'DISISCRITTO', null]);
+    assert.deepEqual([S.leggiStatoSms('DLVRD').consegnato, S.leggiStatoSms('DELIVERY_RECEIVED').consegnato, S.leggiStatoSms('UNKNRCPT').rimbalzo, S.leggiStatoSms('KO').rimbalzo, S.leggiStatoSms('WAITING').definitivo], [true, true, 'DEFINITIVO', 'TEMPORANEO', false]);
+    assert.deepEqual(I.leggiAlias({ alias: [{ alias: 'TD', 'alias-state': 2 }, { alias: 'Prova', 'alias-state': 7 }, { alias: 'Vecchio', 'alias-state': 3 }], result: 'OK' }).map((a) => [a.alias, a.utilizzabile]), [['TD', true], ['Prova', false], ['Vecchio', false]]);
+    const t = S.conTassi({ inviati: 200, consegnati: 190, aperti: 95, cliccati: 19, rimbalzi: 6, non_consegnati: 4, disiscritti: 2 }, 'EMAIL');
+    assert.deepEqual([t.tasso_consegna, t.tasso_apertura, t.tasso_clic, t.tasso_rimbalzo, t.tasso_disiscrizione], [95, 50, 10, 5, 1]);
+    assert.equal(S.conTassi({ inviati: 10, consegnati: 0, aperti: 0, cliccati: 0, rimbalzi: 0, non_consegnati: 0 }, 'EMAIL').tasso_consegna, null, 'senza esiti dal fornitore i tassi non si dichiarano');
+  });
+});
+
 describe('Comunicazione: liste, consensi, campagne, disiscrizione, Circolari', { skip: SALTA }, () => {
   let H, S, db, O, D, finto, spedite = [], id = {};
   const uno = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -137,6 +153,37 @@ describe('Comunicazione: liste, consensi, campagne, disiscrizione, Circolari', {
     const c2 = (await O.post('/api/comms/campagne', { nome: 'Avviso', finalita: 'ISTITUZIONALE', canale: 'EMAIL', liste: [id.listaMed], oggetto: 'Avviso', corpo: 'Testo' })).j.id;
     const v2 = (await O.get(`/api/comms/campagne/${c2}`)).j.verifica;
     assert.deepEqual([v2.destinatari, v2.motivi['in lista di esclusione'], v2.serve_approvazione], [2, 1, false]);
+  });
+
+  test('statistiche: gli eventi del fornitore diventano consegne, aperture, clic, rimbalzi; il rimbalzo definitivo esclude da solo', async () => {
+    const segreto = (await uno(`SELECT value FROM comms.impostazioni WHERE key='webhook_segreto'`)).value;
+    const manda = (corpo, s = segreto) => fetch(`${S.base}/api/comms/pub/eventi/brevo/${s}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+    assert.equal((await manda({ event: 'delivered', email: 'anna@medici.it' }, 'x'.repeat(segreto.length))).status, 404, 'segreto sbagliato');
+    const anna = spedite.find((x) => x.body.to[0].email === 'anna@medici.it'); const alfa = spedite.find((x) => x.body.to[0].email === 'alfa@prova.it');
+    const idAnna = `<m${spedite.indexOf(anna) + 1}@finto>`; const tag = [`campagna-${id.camp}`];
+    const r = await manda([{ event: 'delivered', email: 'anna@medici.it', 'message-id': idAnna, tags: tag }, { event: 'unique_opened', email: 'anna@medici.it', 'message-id': idAnna, tags: tag }, { event: 'opened', email: 'anna@medici.it', 'message-id': idAnna, tags: tag },
+      { event: 'click', email: 'Anna@Medici.it', 'message-id': idAnna, tags: tag, link: 'https://www.toscanadiagnostica.it' }, { event: 'click', email: 'anna@medici.it', 'message-id': idAnna, tags: tag, link: 'https://www.toscanadiagnostica.it' },
+      { event: 'hard_bounce', email: 'alfa@prova.it', tags: tag, reason: 'mailbox does not exist' }, { event: 'delivered', email: 'sconosciuto@altrove.it', tags: tag }, { event: 'request', email: 'anna@medici.it', tags: tag }]);
+    assert.equal(r.status, 200); assert.equal((await r.json()).registrati, 6, 'gli eventi di indirizzi non della campagna e quelli che non interessano si saltano');
+    assert.ok(alfa, 'Alfa era tra i destinatari');
+    const e = (await O.get(`/api/comms/campagne/${id.camp}`)).j.esito;
+    const inviati = e.inviati;
+    assert.deepEqual([e.consegnati, e.aperti, e.cliccati, e.rimbalzi, e.esiti_ricevuti, e.tasso_apertura, e.tasso_clic], [1, 1, 1, 1, true, 100, 100]);
+    assert.deepEqual(e.link, [{ link: 'https://www.toscanadiagnostica.it', persone: 1, clic: 2 }]);
+    assert.deepEqual(e.liste.map((l) => [l.lista, l.inviati]).sort(), [['LP della sede 1', inviati - 1], ['Medici invianti', 1]]);
+    assert.ok((await O.get('/api/comms/esclusioni')).j.some((x) => x.indirizzo === 'alfa@prova.it' && x.motivo === 'RIMBALZO'), 'rimbalzo definitivo in esclusione');
+    const cl = (await O.get(`/api/comms/campagne/${id.camp}/destinatari?filtro=cliccati`)).j;
+    assert.deepEqual(cl.map((x) => [x.indirizzo, x.aperture, x.clic, x.disiscritto]), [['anna@medici.it', 2, 2, true]]);
+    assert.deepEqual((await O.get(`/api/comms/campagne/${id.camp}/destinatari?filtro=non_consegnati`)).j.map((x) => x.indirizzo), ['alfa@prova.it']);
+    const csv = await O.get(`/api/comms/campagne/${id.camp}/destinatari.csv`);
+    assert.equal(csv.s, 200); assert.match(csv.text, /"Nome";"Indirizzo"/); assert.match(csv.text, /anna@medici\.it/);
+    const st = (await O.get('/api/comms/statistiche?giorni=30')).j;
+    const em = st.canali.find((c) => c.canale === 'EMAIL');
+    assert.deepEqual([em.campagne, em.inviati, em.consegnati, em.rimbalzi, em.disiscritti], [1, inviati, 1, 1, 1]);
+    assert.equal(st.campagne[0].id, id.camp);
+    const v = await O.post('/api/comms/canali/SMS/verifica', {});
+    assert.deepEqual([v.s, v.j.ok], [200, false]); assert.match(v.j.passi[0].testo, /COMMS_SKEBBY_USER/);
+    assert.match((await O.get('/api/comms/riferimenti')).j.webhook_email, /\/api\/comms\/pub\/eventi\/brevo\//);
   });
 
   test('canale non collegato: la campagna SMS si prepara ma non parte', async () => {

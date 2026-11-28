@@ -80,13 +80,64 @@ export async function inviaSms({ to, testo, mittente }) {
     return { ok: false, errore: `Skebby ${r.status}: ${String(r.j.result || r.j.message || 'invio rifiutato').slice(0, 200)}`, definitivo: r.status === 400 };
   } catch (e) { return { ok: false, errore: `Skebby non raggiungibile: ${e.message}`, definitivo: false }; }
 }
-/** Alias mittente approvati sul conto Skebby (registrati presso AGCOM): sono i mittenti SMS selezionabili. */
+// Stato di un alias sul conto Skebby (campo alias-state della documentazione): utilizzabili 1, 2 e 9
+export const STATO_ALIAS = { 0: 'non confermato', 1: 'confermato da Skebby', 2: 'confermato da AGCOM', 3: 'bloccato da Skebby', 4: 'bloccato da AGCOM', 7: 'in attesa', 9: 'pre-confermato da Skebby' };
+const ALIAS_OK = new Set([1, 2, 9]);
+/** Regola pura: risposta di GET /alias → [{ alias, stato, stato_testo, utilizzabile }]. */
+export function leggiAlias(j) {
+  return (Array.isArray(j?.alias) ? j.alias : []).map((a) => { const st = Number(a['alias-state']); return { alias: String(a.alias || '').trim(), stato: st, stato_testo: STATO_ALIAS[st] || `stato ${a['alias-state']}`, utilizzabile: ALIAS_OK.has(st) }; }).filter((a) => a.alias);
+}
+/** Alias mittente del conto Skebby (registrati presso AGCOM): i mittenti SMS selezionabili sono quelli utilizzabili. */
 export async function aliasSkebby() {
-  if (!statoCanali().SMS.collegato) return { ok: false, errore: statoCanali().SMS.manca, alias: [] };
+  if (!statoCanali().SMS.collegato) return { ok: false, errore: statoCanali().SMS.manca, alias: [], tutti: [] };
   try {
-    const r = await skebby('GET', '/alias?pageNumber=1&pageSize=50&hide-not-approved=true');
-    if (!r.ok) return { ok: false, errore: `Skebby ${r.status}`, alias: [] };
-    const lista = Array.isArray(r.j.alias) ? r.j.alias : Array.isArray(r.j.result) ? r.j.result : [];
-    return { ok: true, alias: lista.map((a) => String(a.alias || a.name || '').trim()).filter(Boolean) };
-  } catch (e) { return { ok: false, errore: e.message, alias: [] }; }
+    const r = await skebby('GET', '/alias?pageNumber=1&pageSize=100');
+    if (!r.ok) return { ok: false, errore: `Skebby ${r.status}: ${String(r.j.result || 'elenco degli alias non letto').slice(0, 160)}`, alias: [], tutti: [] };
+    const tutti = leggiAlias(r.j);
+    return { ok: true, alias: tutti.filter((a) => a.utilizzabile).map((a) => a.alias), tutti };
+  } catch (e) { return { ok: false, errore: e.message, alias: [], tutti: [] }; }
+}
+/** Stato di consegna di un SMS (GET /sms/{order_id}). fermo = il fornitore non risponde: inutile insistere in questo giro. */
+export async function statoSms(orderId) {
+  try {
+    const r = await skebby('GET', `/sms/${encodeURIComponent(orderId)}`);
+    if (!r.ok) return { ok: false, fermo: r.status >= 500 || r.status === 401, errore: `Skebby ${r.status}` };
+    const d = (r.j.recipients || [])[0] || {};
+    const t = String(d.delivery_date || ''); const m = t.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
+    return { ok: true, stato: d.status || null, consegnato_il: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : null };
+  } catch (e) { return { ok: false, fermo: true, errore: e.message }; }
+}
+
+/**
+ * Verifica del collegamento di un canale, da fare alla prima attivazione: dice che cosa risponde il fornitore, senza inviare nulla.
+ * EMAIL: lettura del conto Brevo (GET /account) e dei mittenti autenticati. SMS: accesso, crediti (GET /status) e alias.
+ */
+export async function verificaCollegamento(canale) {
+  const st = statoCanali()[canale];
+  if (!st.collegato) return { ok: false, passi: [{ ok: false, testo: st.manca }] };
+  const passi = [];
+  try {
+    if (canale === 'EMAIL') {
+      const res = await fetch(`${config.brevoUrl}/account`, { signal: scaduto(15000), headers: { 'api-key': config.brevoKey, accept: 'application/json' } });
+      const j = await res.json().catch(() => ({}));
+      passi.push({ ok: res.ok, testo: res.ok ? `Chiave accettata: conto ${j.companyName || j.email || 'Brevo'}` : `Chiave rifiutata (${res.status}): ${String(j.message || '').slice(0, 160)}` });
+      if (res.ok) {
+        const piani = (j.plan || []).map((p) => `${p.type}${p.credits != null ? ` (${p.credits} crediti)` : ''}`).join(', ');
+        if (piani) passi.push({ ok: true, testo: `Piano: ${piani}` });
+        const m = await fetch(`${config.brevoUrl}/senders`, { signal: scaduto(15000), headers: { 'api-key': config.brevoKey, accept: 'application/json' } });
+        const mj = await m.json().catch(() => ({}));
+        const mio = (mj.senders || []).find((x) => String(x.email).toLowerCase() === config.mittenteEmail.toLowerCase());
+        passi.push({ ok: Boolean(mio?.active), testo: mio ? (mio.active ? `Mittente ${config.mittenteEmail} attivo` : `Mittente ${config.mittenteEmail} presente ma non attivo: va confermato in Brevo`) : `Mittente ${config.mittenteEmail} non registrato in Brevo: aggiungilo e autentica il dominio` });
+      }
+    } else if (canale === 'SMS') {
+      sessione = { chiavi: null, fino: 0 };
+      await skebbyChiavi(); passi.push({ ok: true, testo: 'Accesso a Skebby riuscito' });
+      const c = await skebby('GET', '/status');
+      const gp = (c.j.sms || []).find((x) => x.type === 'GP');
+      passi.push({ ok: c.ok && Boolean(gp?.quantity), testo: c.ok ? `Crediti SMS Classic+: ${gp ? gp.quantity : 0}${gp?.quantity ? '' : ': senza crediti gli SMS non partono'}` : `Crediti non letti (${c.status})` });
+      const a = await aliasSkebby();
+      passi.push({ ok: a.ok && a.alias.length > 0, testo: a.ok ? (a.tutti.length ? `Alias: ${a.tutti.map((x) => `${x.alias} (${x.stato_testo})`).join(', ')}` : 'Nessun alias sul conto: va registrato in Skebby prima di inviare con un mittente personalizzato') : `Alias non letti: ${a.errore}` });
+    }
+  } catch (e) { passi.push({ ok: false, testo: e.message }); }
+  return { ok: passi.every((p) => p.ok), passi };
 }

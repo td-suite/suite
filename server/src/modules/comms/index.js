@@ -15,6 +15,7 @@ import apiRoutes from './routes/api.js';
 import publicRoutes from './routes/public.js';
 import { eseguiCoda } from './lib/campagne.js';
 import { caricaSeme } from './lib/modelli.js';
+import { aggiornaEsitiSms, segretoWebhook } from './lib/statistiche.js';
 
 export const OPZIONI_UTENTE = { roleColumn: 'role', extraColumns: { defaultAdminRole: 'ADMIN' } };
 
@@ -43,6 +44,12 @@ export default function mount(app) {
     if (st.mode !== 'LIVE') return { skipped: true, reason: 'modulo non LIVE' };
     return eseguiCoda();
   });
+  // Esiti di consegna degli SMS: ogni 10 minuti, finché ogni messaggio non ha uno stato definitivo (solo modulo LIVE)
+  registerJob(`${KEY}:esiti`, 10, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: true, reason: 'modulo non LIVE' };
+    return aggiornaEsitiSms();
+  });
 }
 
 // Primo avvio e ogni rilascio: attivazione (nativo, schema vuoto) e seme di modelli e mittente email
@@ -51,4 +58,5 @@ export async function afterStart() {
   if (st.mode !== 'LIVE') { await startFresh(KEY, null); console.log('[comms] modulo Comunicazione attivato (nativo)'); }
   const n = await caricaSeme(config.mittenteEmail);
   if (n) console.log(`[comms] modelli di partenza caricati: ${n}`);
+  await segretoWebhook();
 }

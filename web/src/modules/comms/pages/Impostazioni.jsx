@@ -1,14 +1,15 @@
 // Canali, mittenti e controlli (solo amministratore del widget), con il registro delle operazioni.
 import React, { useEffect, useState } from 'react';
 import { api, useApi } from '../api.js';
-import { Card, Field, Loading, Badge, ErrorBox, useToast, PageHead } from '../../../components/ui.jsx';
+import { Card, Field, Loading, Badge, ErrorBox, useToast, PageHead, CopyButton } from '../../../components/ui.jsx';
 import { CANALE, itDateTime } from '../format.js';
 
 export default function Impostazioni() {
   const toast = useToast();
   const rif = useApi('/riferimenti');
   const reg = useApi('/registro');
-  const [imp, setImp] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  const [imp, setImp] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [ver, setVer] = useState({});
+  const verifica = async (k) => { setBusy(true); setErr(null); try { const r = await api.post(`/canali/${k}/verifica`, {}); setVer((v) => ({ ...v, [k]: r })); } catch (e) { setErr(e); } finally { setBusy(false); } };
   useEffect(() => { if (rif.data) setImp(rif.data.impostazioni); }, [rif.data]);
   if (!rif.data || !imp) return <div className="page"><Loading /></div>;
   const fai = async (fn, msg) => { setBusy(true); setErr(null); try { await fn(); toast(msg); rif.reload(); } catch (e) { setErr(e); } finally { setBusy(false); } };
@@ -17,12 +18,18 @@ export default function Impostazioni() {
     <div className="page">
       <PageHead title="Canali e controlli" icon="gear" sub="Fornitori di invio, mittenti e regole che ogni campagna deve rispettare" />
       <ErrorBox error={err} />
-      <div className="grid cols-3 mb">{Object.entries(rif.data.canali).map(([k, c]) => (
+      <div className="grid g3 mb">{Object.entries(rif.data.canali).map(([k, c]) => (
         <Card key={k} title={CANALE[k].label}>
           <div><Badge tone={c.collegato ? 'green' : 'amber'}>{c.collegato ? 'collegato' : 'non collegato'}</Badge> {c.fornitore && <span className="small muted">{c.fornitore}</span>}</div>
           {!c.collegato && <div className="small muted" style={{ marginTop: 6 }}>{c.manca}</div>}
           <div className="small" style={{ marginTop: 8 }}>{rif.data.mittenti.filter((m) => m.canale === k).map((m) => <div key={m.id} className="mono">{m.valore}</div>)}{!rif.data.mittenti.some((m) => m.canale === k) && <span className="muted">Nessun mittente</span>}</div>
-          {k === 'SMS' && <button className="btn sm ghost" style={{ marginTop: 8 }} disabled={busy || !c.collegato} onClick={() => fai(() => api.post('/mittenti/sms/aggiorna', {}), 'Mittenti SMS aggiornati dal fornitore')}>Leggi gli alias dal fornitore</button>}
+          <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            {k !== 'WHATSAPP' && <button className="btn sm ghost" disabled={busy || !c.collegato} onClick={() => verifica(k)}>Verifica il collegamento</button>}
+            {k === 'SMS' && <button className="btn sm ghost" disabled={busy || !c.collegato} onClick={() => fai(() => api.post('/mittenti/sms/aggiorna', {}), 'Mittenti SMS aggiornati dal fornitore')}>Leggi gli alias dal fornitore</button>}
+          </div>
+          {ver[k] && <div style={{ marginTop: 8 }}>{ver[k].passi.map((p, i) => <div key={i} className="small" style={{ color: p.ok ? 'var(--green)' : 'var(--red)' }}>{p.ok ? '✓' : '✕'} {p.testo}</div>)}</div>}
+          {k === 'EMAIL' && rif.data.webhook_email && <div style={{ marginTop: 10 }}><div className="small strong">Indirizzo degli eventi (statistiche)</div><div className="small muted">Da inserire in Brevo, Transazionali › Impostazioni › Webhook, con tutti gli eventi attivi: senza, consegne, aperture, clic e rimbalzi non arrivano.</div>
+            <div className="row" style={{ gap: 6, marginTop: 4 }}><code className="small" style={{ wordBreak: 'break-all' }}>{rif.data.webhook_email}</code><CopyButton text={rif.data.webhook_email} /></div></div>}
         </Card>))}</div>
       <Card title="Controlli" className="mb">
         <div className="row" style={{ gap: 24, flexWrap: 'wrap' }}>

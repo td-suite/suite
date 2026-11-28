@@ -23,7 +23,7 @@ export default function Modelli() {
       <PageHead title="Modelli" icon="doc" sub="Testi di partenza per email, SMS e WhatsApp. Le parti tra parentesi quadre si riscrivono; i campi tra graffe si compilano da soli"
         actions={scrive && <button className="btn" onClick={() => { setErr(null); setF({ canale, nome: '', categoria: 'ISTITUZIONALE', oggetto: '', corpo: '' }); }}><Icon name="plus" />Nuovo modello</button>} />
       <Tabs value={canale} onChange={setCanale} items={Object.entries(CANALE).map(([value, x]) => ({ value, label: x.label, count: data ? data.filter((m) => m.canale === value).length : null }))} />
-      {!data ? <Loading /> : <div className="grid cols-3">{righe.map((m) => (
+      {!data ? <Loading /> : <div className="grid g3">{righe.map((m) => (
         <Card key={m.id} title={m.nome} actions={<Badge tone={FINALITA[m.categoria]?.tone || 'grey'}>{FINALITA[m.categoria]?.label || m.categoria}</Badge>}>
           {m.oggetto && <div className="small strong" style={{ marginBottom: 4 }}>{m.oggetto}</div>}
           <div className="small muted" style={{ whiteSpace: 'pre-wrap', maxHeight: 130, overflow: 'hidden' }}>{m.corpo}</div>

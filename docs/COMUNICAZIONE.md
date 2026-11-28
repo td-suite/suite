@@ -1,4 +1,4 @@
-# Comunicazione (chiave `comms`, area Direzione) · v0.99.15, 28/11/2026
+# Comunicazione (chiave `comms`, area Direzione) · v0.99.16, 28/11/2026
 
 Richiesta del CEO del 28/11/2026. Un solo luogo in cui nascono le liste di distribuzione della Suite e da cui partono le comunicazioni di massa per email, SMS e WhatsApp, istituzionali e promozionali. Il widget di Retail and Flow che si chiamava Comunicazione ora si chiama Community (chiave `comunicazione` invariata).
 
@@ -35,8 +35,16 @@ Richiesta del CEO del 28/11/2026. Un solo luogo in cui nascono le liste di distr
 ## Profili
 ADMIN (approva, canali e controlli, registro), EDITOR (contatti, liste, modelli, campagne), VIEWER. Widget riservato: nessun accesso senza profilo.
 
+## Statistiche (v0.99.16)
+- Email: Brevo chiama la Suite a ogni evento (`POST /api/comms/pub/eventi/brevo/<segreto>`, indirizzo in Canali e controlli, da inserire in Brevo tra i webhook transazionali con tutti gli eventi). Si registrano consegna, apertura, clic (con il collegamento), rimbalzo definitivo e temporaneo, reclamo, disiscrizione dal programma di posta.
+- Un rimbalzo definitivo, un indirizzo non valido o bloccato, un reclamo e una disiscrizione mettono l'indirizzo in lista di esclusione da soli.
+- SMS: il job `comms:esiti` legge da Skebby ogni 10 minuti lo stato dei messaggi partiti negli ultimi tre giorni, finché non è definitivo. Un numero non valido va in esclusione.
+- Dove si leggono: nella campagna (tassi di consegna, apertura e clic, collegamenti seguiti, risultato per lista, esito per destinatario con filtri ed esportazione CSV) e nella pagina Statistiche (totali per canale nel periodo, messaggi per mese, una riga per campagna).
+- Aperture e clic si calcolano sui consegnati. Le aperture sono indicative; i clic sono il dato affidabile. Finché il fornitore non comunica nessun esito i tassi non si dichiarano.
+- "Verifica il collegamento" (Canali e controlli) interroga il fornitore senza inviare nulla: chiave, piano e mittente per l'email; accesso, crediti e alias con il loro stato per gli SMS.
+- Alias Skebby: si leggono da `GET /alias`; utilizzabili quelli con stato 1 (confermato da Skebby), 2 (confermato da AGCOM), 9 (pre-confermato).
+
 ## Non ancora fatto
 - Lettura automatica dei contatti e dei consensi da StudioLab, TuoTempo e GIPO: la copia StudioLab non contiene telefono, email né consenso dei pazienti; TuoTempo e GIPO non hanno ancora un connettore. Oggi i contatti esterni entrano a mano o da elenco incollato, con la fonte del consenso dichiarata.
-- WhatsApp: fornitore da scegliere; i modelli WhatsApp vanno approvati da Meta.
-- Statistiche di apertura e clic, esiti di consegna dal fornitore (rimbalzi in esclusione automatica).
-- Forma della risposta di Skebby per l'elenco degli alias da verificare al primo collegamento.
+- WhatsApp: fornitore da confermare (proposta: 360dialog con archiviazione locale nell'Unione Europea); i modelli WhatsApp vanno approvati da Meta.
+- Nessuna prova su conti veri di Brevo e Skebby: le chiamate seguono la documentazione dei fornitori e sono provate contro un fornitore finto. La prima verifica reale è il pulsante "Verifica il collegamento".

@@ -2,9 +2,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { api, base, useApi } from '../api.js';
-import { Card, Field, Loading, Badge, Modal, ConfirmModal, ErrorBox, useToast, PageHead, Seg, Kpi } from '../../../components/ui.jsx';
+import { Card, Field, Loading, Badge, Modal, ConfirmModal, ErrorBox, useToast, PageHead, Seg } from '../../../components/ui.jsx';
 import { Icon } from '../../../components/Icons.jsx';
 import { useAuth } from '../auth.jsx';
+import Esito from '../Esito.jsx';
 import { CANALE, FINALITA, STATO, itDateTime, n } from '../format.js';
 
 const VUOTA = { nome: '', finalita: 'ISTITUZIONALE', canale: 'EMAIL', liste: [], oggetto: '', corpo: '', mittente_id: null, programmata_il: '' };
@@ -67,15 +68,7 @@ export default function Campagna() {
           {c.puo_approvare ? <div className="row" style={{ marginTop: 8 }}><button className="btn" disabled={busy || sporco} onClick={() => approva(true)}>Approva</button><button className="btn ghost" disabled={busy} onClick={() => approva(false)}>Respingi</button></div>
             : <div className="small">{user.role === 'ADMIN' ? 'Chi chiede l\'invio non può approvarlo: serve un secondo amministratore.' : 'Approva un amministratore del widget.'}</div>}</div></div>
       )}
-      {!nuova && ['IN_INVIO', 'INVIATA'].includes(c.stato) && c.esito && (<>
-        <div className="grid cols-4 mb">
-          <Kpi label="Inviati" value={n(c.esito.inviati)} accent foot={c.stato === 'IN_INVIO' ? `${n(c.esito.in_coda)} ancora in coda` : `conclusa il ${itDateTime(c.conclusa_il)}`} />
-          <Kpi label="Non partiti" value={n(c.esito.esclusi)} foot="esclusi dai controlli" />
-          <Kpi label="Respinti" value={n(c.esito.falliti)} foot="indirizzo rifiutato" />
-          <Kpi label="Disiscritti" value={n(c.esito.disiscritti)} foot="dopo questa campagna" />
-        </div>
-        {c.esclusi.length > 0 && <Card title={`Non partiti e respinti (${c.esclusi.length})`} flush className="mb"><div className="table-wrap" style={{ maxHeight: 280, overflow: 'auto' }}><table className="t"><tbody>{c.esclusi.map((e, i) => <tr key={i}><td>{e.nome || <span className="muted">–</span>}</td><td className="mono small">{e.indirizzo}</td><td className="small">{e.motivo}</td></tr>)}</tbody></table></div></Card>}
-      </>)}
+      {!nuova && ['IN_INVIO', 'INVIATA'].includes(c.stato) && c.esito && <Esito c={c} />}
 
       <div className="comms-due" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, alignItems: 'start' }}>
         <div style={{ gridColumn: 'span 2', minWidth: 0 }}>

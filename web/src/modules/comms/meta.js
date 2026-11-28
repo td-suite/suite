@@ -11,6 +11,7 @@ export default {
     { group: 'Campagne' },
     { to: 'campagne', icon: 'send', label: 'Campagne', badge: 'da_approvare' },
     { to: 'modelli', icon: 'doc', label: 'Modelli' },
+    { to: 'statistiche', icon: 'stats', label: 'Statistiche' },
     { group: 'Destinatari' },
     { to: 'liste', icon: 'list', label: 'Liste di distribuzione' },
     { to: 'contatti', icon: 'users', label: 'Contatti e consensi' },

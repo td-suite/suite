@@ -1,9 +1,12 @@
 // Disiscrizione dalle comunicazioni: collegamento personale in calce a ogni email, raggiungibile senza sessione (montato dalla Suite
 // prima di sessione e CSRF). GET mostra la conferma; POST registra l'esclusione permanente dell'indirizzo (anche la disiscrizione con
 // un clic dei programmi di posta, List-Unsubscribe-Post). Nessun dato personale nella pagina oltre all'indirizzo oscurato.
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { one, q } from '../db.js';
+import express from 'express';
 import { ah } from '../../../lib/util.js';
+import { segretoWebhook, registraEventoBrevo } from '../lib/statistiche.js';
 
 const r = Router();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -29,6 +32,17 @@ r.post('/d/:token', ah(async (req, res) => {
   if (!i) return res.status(404).send(pagina('Collegamento non valido', '<p>Il collegamento non è più valido.</p>'));
   await escludi(i);
   res.send(pagina('Fatto', `<p>L'indirizzo ${esc(oscura(i.indirizzo))} non riceverà più comunicazioni da Toscana Diagnostica.</p>`));
+}));
+
+// Eventi del fornitore email (Brevo → Suite): consegna, apertura, clic, rimbalzo, reclamo, disiscrizione. L'indirizzo contiene un
+// segreto lungo, noto solo a chi lo configura in Brevo; un segreto sbagliato riceve 404. Risponde sempre in fretta: il fornitore ritenta
+// solo sugli errori, e un evento che non riguarda una campagna della Suite non è un errore.
+r.post('/eventi/brevo/:segreto', express.json({ limit: '1mb' }), ah(async (req, res) => {
+  const atteso = await segretoWebhook(); const dato = String(req.params.segreto || '');
+  if (dato.length !== atteso.length || !crypto.timingSafeEqual(Buffer.from(dato), Buffer.from(atteso))) return res.status(404).end();
+  let n = 0;
+  for (const ev of [].concat(req.body || []).slice(0, 500)) if (ev && typeof ev === 'object' && await registraEventoBrevo(ev).catch((e) => { console.warn(`[comms] evento non registrato: ${e.message}`); return null; })) n++;
+  res.json({ ok: true, registrati: n });
 }));
 
 export default r;
