@@ -30,6 +30,10 @@ export const MODULES = [
       P('COMMERCIALE', 'Referente commerciale (solo i suoi clienti: chiamata ed esito)'), P('LEGALE', 'Area legale (solo le pratiche autorizzate)'), P('VIEWER', 'Sola lettura')] },
   { key: 'integration', area: 'DIREZIONE', name: 'Integration M&A', tagline: 'Post closing, GANTT', icon: 'integration-plan', kind: 'LEGACY', legacy_url: 'https://integration.toscanadiagnostica.it', sort_order: 30,
     profiles: [P('ADMIN', 'Amministratore'), P('EDITOR', 'Editor'), P('VIEWER', 'Sola lettura')] },
+  // Comunicazione (v0.99.15, CEO 28/11/2026): liste di distribuzione uniche per la Suite e campagne email, SMS e WhatsApp con controlli
+  // e approvazione (docs/COMUNICAZIONE.md). Riservato: si entra solo con un profilo assegnato.
+  { key: 'comms', area: 'DIREZIONE', name: 'Comunicazione', tagline: 'Liste, campagne email, SMS, WhatsApp', icon: 'comunicazione', kind: 'NATIVE', legacy_url: null, route: '/comms', sort_order: 25, restricted: true,
+    profiles: [P('ADMIN', 'Amministratore (approva gli invii, impostazioni)'), P('EDITOR', 'Redazione (contatti, liste, modelli, campagne)'), P('VIEWER', 'Sola lettura')] },
   { key: 'cockpit', area: 'DIREZIONE', name: 'Cockpit direzionale', tagline: 'Indicatori e scadenzario', icon: 'cockpit', kind: 'NATIVE', route: '/cockpit', sort_order: 10,
     profiles: [P('DIREZIONE', 'Direzione'), P('VIEWER', 'Sola lettura')] },
 
@@ -80,7 +84,8 @@ export const MODULES = [
   // ---- Retail e Comunicazione
   { key: 'retail', area: 'RETAIL_FLOW', name: 'Retail Assistant', tagline: 'Clienti, campagne, esposizione', icon: 'retail', kind: 'LEGACY', legacy_url: 'https://retail.toscanadiagnostica.it', sort_order: 30, scope_type: 'SITE',
     profiles: [P('ADMIN', 'Amministratore'), P('RETAIL', 'Retail'), P('SEDE', 'Sede', true), P('VIEWER', 'Sola lettura')] },
-  { key: 'comunicazione', area: 'RETAIL_FLOW', name: 'Comunicazione', tagline: 'News, circolari, blog, avvisi', icon: 'comunicazione', kind: 'NATIVE', route: '/community/manage', sort_order: 40,
+  // v0.99.15 (CEO, 28/11/2026): il widget di Retail e Flow si chiama Community; "Comunicazione" è il nuovo widget dell'area Direzione (chiave comms)
+  { key: 'comunicazione', area: 'RETAIL_FLOW', name: 'Community', tagline: 'News, circolari, blog, avvisi', icon: 'community', kind: 'NATIVE', route: '/community/manage', sort_order: 40,
     profiles: [P('EDITOR', 'Redazione'), P('PUBLISHER', 'Pubblicazione e circolari')] },
 
   { key: 'circolari', area: 'HQS', name: 'Circolari', tagline: 'Protocollo, impaginazione, invio', icon: 'doc', kind: 'LEGACY', legacy_url: null, sort_order: 40, open_to_all: true,

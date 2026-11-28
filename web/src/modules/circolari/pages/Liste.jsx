@@ -22,7 +22,7 @@ export default function Liste() {
           <div className="table-wrap"><table className="t">
             <thead><tr><th>Lista</th><th>Segmento</th><th className="num">Destinatari</th><th className="num">Invii</th><th>Aggiornata</th><th></th></tr></thead>
             <tbody>{data.map((l) => <tr key={l.id} className="click" onClick={() => apri(l)}>
-              <td><div className="strong">{l.nome} {l.automatica && <Badge tone="teal">{l.automatica === 'INTERNI' ? 'a scelta' : 'automatica'}</Badge>} {!l.attiva && <Badge tone="grey">disattivata</Badge>}</div><div className="small muted">{l.descrizione}</div></td>
+              <td><div className="strong">{l.nome} {l.automatica && <Badge tone="teal">{l.automatica === 'INTERNI' ? 'a scelta' : String(l.automatica).startsWith('COMMS:') ? 'da Comunicazione' : 'automatica'}</Badge>} {!l.attiva && <Badge tone="grey">disattivata</Badge>}</div><div className="small muted">{l.descrizione}</div></td>
               <td className="small">{SEGMENTO[l.segmento] || l.segmento}</td><td className="num">{l.n_destinatari}{l.automatica && l.n_manuali > 0 && <div className="small muted">{l.n_manuali} aggiunti a mano</div>}</td><td className="num">{l.n_invii}</td><td className="small">{itDateTime(l.updated_at)}</td>
               <td className="actions">{!l.automatica && <button className="iconbtn" aria-label="Elimina" onClick={(e) => { e.stopPropagation(); setDel(l); }}><Icon name="trash" /></button>}</td>
             </tr>)}</tbody>

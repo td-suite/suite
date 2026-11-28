@@ -78,7 +78,7 @@
  },
  "comunicazione": {
   "capitolo": 13,
-  "nome": "Comunicazione",
+  "nome": "Community",
   "estratto": "12",
   "slug": "comunicazione-serve",
   "route": "/community/manage"
@@ -201,5 +201,12 @@
   "estratto": null,
   "slug": "affari-serve",
   "route": "/affari"
+ },
+ "comms": {
+  "capitolo": 31,
+  "nome": "Comunicazione",
+  "estratto": null,
+  "slug": "comms-serve",
+  "route": "/comms"
  }
 }

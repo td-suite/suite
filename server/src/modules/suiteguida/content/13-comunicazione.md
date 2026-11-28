@@ -1,13 +1,13 @@
 ---
 capitolo: 13
-titolo: Comunicazione
+titolo: Community
 intro: È la redazione dei contenuti che tutti leggono in Community: news, articoli del blog, circolari al personale con presa visione, avvisi e frase del giorno.
 ---
 
 === sezione
 ordine: 1
 slug: comunicazione-serve
-titolo: Comunicazione: a cosa serve
+titolo: Community: a cosa serve
 percorso_gipo: /community/manage
 parole_chiave: comunicazione, retail and flow management, a cosa serve, cos'è
 sintesi: È la redazione dei contenuti che tutti leggono in Community: news, articoli del blog, circolari al personale con presa visione, avvisi e frase del giorno.
@@ -21,9 +21,9 @@ validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 === sezione
 ordine: 2
 slug: comunicazione-accesso
-titolo: Comunicazione: a chi è destinato e come si apre
+titolo: Community: a chi è destinato e come si apre
 parole_chiave: comunicazione, retail and flow management, accesso, aprire, dove si trova, destinatari, chi lo usa
-sintesi: Chi usa Comunicazione e da dove si apre.
+sintesi: Chi usa Community e da dove si apre.
 fonte: MANUALE_TD
 livello: OPERATIVO
 stato: VALIDATA
@@ -33,14 +33,14 @@ validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 Chi scrive e pubblica i contenuti aziendali. La lettura è di tutti.
 
 ### Come si apre
-La lettura è nella Home e in Community. La redazione entra dalla tessera Comunicazione, area Retail and Flow Management.
+La lettura è nella Home e in Community. La redazione entra dalla tessera Community, area Retail and Flow Management.
 
 === sezione
 ordine: 3
 slug: comunicazione-profili
-titolo: Comunicazione: profili
+titolo: Community: profili
 parole_chiave: comunicazione, retail and flow management, profili, permessi, ruoli, redazione, pubblicazione e circolari
-sintesi: I profili di Comunicazione e che cosa può fare ciascuno.
+sintesi: I profili di Community e che cosa può fare ciascuno.
 fonte: MANUALE_TD
 livello: OPERATIVO
 stato: VALIDATA
@@ -54,7 +54,7 @@ Il profilo stabilisce che cosa ciascuno vede e può fare nel widget. Lo assegna 
 === sezione
 ordine: 4
 slug: comunicazione-uso
-titolo: Comunicazione: come si usa
+titolo: Community: come si usa
 parole_chiave: comunicazione, retail and flow management, come si fa, uso, bacheca, circolari con presa visione, nuovo contenuto
 sintesi: Le operazioni principali di Comunicazione.
 fonte: MANUALE_TD

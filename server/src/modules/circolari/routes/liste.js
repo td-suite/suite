@@ -6,7 +6,7 @@ import { q, one, many } from '../db.js';
 import { many as suiteMany } from '../../../db.js';
 import { clientiAttivi } from '../../../lib/clienti.js';
 import { ah, parse, audit, notFound, forbidden, bad } from '../../../lib/util.js';
-import { AUTOMATICHE, destinatariAutomatici, destinatariLista, personaleInterno, testoEmail, salvaTestoEmail, SEGNAPOSTO, EMAIL_PREDEFINITA } from '../lib/distribuzione.js';
+import { AUTOMATICHE, allineaListeComunicazione, destinatariAutomatici, destinatariLista, personaleInterno, testoEmail, salvaTestoEmail, SEGNAPOSTO, EMAIL_PREDEFINITA } from '../lib/distribuzione.js';
 
 const r = Router();
 const KEY = 'circolari';
@@ -34,6 +34,7 @@ async function conLegalEntity(dest) {
 const dedupe = (arr) => { const seen = new Set(); return arr.filter((d) => (seen.has(d.email) ? false : (seen.add(d.email), true))); };
 
 r.get('/liste', ah(async (_req, res) => {
+  await allineaListeComunicazione().catch((e) => console.warn(`[circolari] liste di Comunicazione non allineate: ${e.message}`));   // v0.99.15
   const rows = await many(`SELECT id, nome, descrizione, segmento, attiva, automatica, destinatari, persone, updated_at, (SELECT count(*)::int FROM invii i WHERE i.lista_id=l.id) AS n_invii FROM liste l ORDER BY (automatica IS NULL), lower(nome)`);
   // v0.99.4: per le liste automatiche il numero è quello calcolato adesso dall'anagrafica, più gli indirizzi aggiunti a mano
   const out = [];

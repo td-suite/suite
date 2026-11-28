@@ -32,7 +32,32 @@ export async function personaleInterno() {
     suggerito: r.site_kind === 'LABORATORIO' || r.site_kind === 'PUNTO_PRELIEVI' || RUOLI_INTERNI.test(String(r.ruoli || '')) }));
 }
 
+/**
+ * v0.99.15 · Liste di Comunicazione: le liste del widget Comunicazione segnate "per Circolari" si specchiano qui (una riga per lista,
+ * automatica = 'COMMS:<id>'). Chiamata a ogni lettura dell'elenco: crea le nuove, riallinea nome e descrizione, disattiva quelle che in
+ * Comunicazione non ci sono più o non sono più "per Circolari". Se Comunicazione non è attivo non fa nulla.
+ */
+export async function listeComunicazione() {
+  try { return await (await import('../../comms/lib/destinatari.js')).listePerCircolari(); } catch { return null; }
+}
+export async function allineaListeComunicazione() {
+  const comms = await listeComunicazione();
+  if (!comms) return;
+  const chiavi = comms.map((l) => `COMMS:${l.id}`);
+  for (const l of comms) {
+    const chiave = `COMMS:${l.id}`; const nome = `${l.nome} (Comunicazione)`;
+    const gia = await one('SELECT id, nome, descrizione, attiva FROM liste WHERE automatica=$1', [chiave]);
+    if (!gia) await one(`INSERT INTO liste (nome, descrizione, segmento, automatica) VALUES ($1,$2,'ALTRO',$3) RETURNING id`, [nome, l.descrizione || 'Lista del widget Comunicazione', chiave]);
+    else if (gia.nome !== nome || !gia.attiva) await one('UPDATE liste SET nome=$2, attiva=TRUE, updated_at=now() WHERE id=$1 RETURNING id', [gia.id, nome]);
+  }
+  await many(`UPDATE liste SET attiva=FALSE, updated_at=now() WHERE automatica LIKE 'COMMS:%' AND attiva AND NOT (automatica = ANY($1::text[])) RETURNING id`, [chiavi]);
+}
+
 export async function destinatariAutomatici(tipo, lista = null) {
+  if (String(tipo).startsWith('COMMS:')) {
+    const l = ((await listeComunicazione()) || []).find((x) => `COMMS:${x.id}` === tipo);
+    return senzaDoppioni((l?.destinatari || []).map((d) => ({ email: d.email, nome: d.nome, organizzazione: d.organizzazione, perche: d.perche || 'lista di Comunicazione' })));
+  }
   if (tipo === 'SERVICE') {
     const ids = [...new Set((await clientiAttivi({ linea: 'SRV' }).catch(() => [])).map((c) => c.org_id))];
     const orgs = ids.length ? await suiteMany(`SELECT lower(o.email) AS email, o.name AS nome, o.name AS organizzazione, 'cliente service attivo' AS perche FROM public.organizations o WHERE o.id = ANY($1::int[]) AND coalesce(o.email, '') <> '' ORDER BY lower(o.name)`, [ids]) : [];

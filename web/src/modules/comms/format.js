@@ -1,0 +1,10 @@
+export const CANALE = { EMAIL: { label: 'Email', icon: 'mail' }, SMS: { label: 'SMS', icon: 'phone' }, WHATSAPP: { label: 'WhatsApp', icon: 'phone' } };
+export const FINALITA = { ISTITUZIONALE: { label: 'Istituzionale', tone: 'teal' }, PROMOZIONALE: { label: 'Promozionale', tone: 'mauve' } };
+export const STATO = { BOZZA: { label: 'Bozza', tone: 'grey' }, IN_APPROVAZIONE: { label: 'Da approvare', tone: 'amber' }, APPROVATA: { label: 'Approvata', tone: 'blue' }, IN_INVIO: { label: 'In invio', tone: 'blue' }, INVIATA: { label: 'Inviata', tone: 'green' }, ANNULLATA: { label: 'Annullata', tone: 'grey' } };
+export const TIPO_CONTATTO = { MEDICO: 'Medico', PAZIENTE: 'Paziente', CLIENTE: 'Cliente', IMPRESA: 'Impresa', ALTRO: 'Altro' };
+export const TIPO_PERSONALE = { DIPENDENTE: 'Dipendenti', LP: 'Liberi professionisti', MEDICO: 'Medici', SANITARIO: 'Sanitari', DIRIGENTE: 'Dirigenti' };
+export const CONSENSO = { CONCESSO: { label: 'concesso', tone: 'green' }, NEGATO: { label: 'negato', tone: 'red' }, REVOCATO: { label: 'revocato', tone: 'red' } };
+export const MOTIVO = { DISISCRIZIONE: 'Disiscrizione', RIMBALZO: 'Indirizzo respinto', RECLAMO: 'Reclamo', MANUALE: 'Aggiunta a mano' };
+export const itDateTime = (d) => (d ? new Date(d).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+export const itDate = (iso) => { if (!iso) return ''; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}/${m}/${y}`; };
+export const n = (v) => Number(v || 0).toLocaleString('it-IT');

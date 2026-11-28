@@ -42,7 +42,7 @@ function ContentTable() {
   const publish = async (n) => { try { const r = await api.post(`/community/manage/news/${n.id}/publish`); const e = esitoPubblicazione(r, n.title); toast(e.testo, e.tono); reload(); } catch (e) { toast(e, 'err'); } };
   return (
     <div className="page">
-      <PageHead title="Gestione Comunicazione" icon="megaphone" sub="News, circolari, blog, avvisi e frase del giorno" actions={<Link to="/community/manage/news/new" className="btn"><Icon name="plus" />Nuovo contenuto</Link>} />
+      <PageHead title="Gestione Community" icon="megaphone" sub="News, circolari, blog, avvisi e frase del giorno" actions={<Link to="/community/manage/news/new" className="btn"><Icon name="plus" />Nuovo contenuto</Link>} />
       <SubNav />
       <Tabs value={kind} onChange={setKind} items={[{ value: '', label: 'Tutti' }, { value: 'NEWS', label: 'News' }, { value: 'CIRCOLARE', label: 'Circolari' }, { value: 'BLOG', label: 'Blog' }]} />
       <Card flush>
