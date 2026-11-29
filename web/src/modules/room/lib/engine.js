@@ -211,6 +211,15 @@ const deskLabel = d => 'minimo ' + d.am + ' mattina · ' + d.pm + ' pomeriggio/s
 function computePlan(str) {
   const open = {};
   for (let d = 0; d < 7; d++) open[d] = str.hours[d].closed ? null : [t2m(str.hours[d].open), t2m(str.hours[d].close)];
+  // v0.99.32 (CEO): chiusure a metà giornata della sede (Amministrazione > Sedi, più fasce al giorno). Nella chiusura il desk non serve
+  // e chi è di turno a cavallo fa lì la pausa: non si colloca una seconda pausa a sede aperta.
+  const gaps = {};
+  for (let d = 0; d < 7; d++) {
+    gaps[d] = [];
+    const f = (!str.hours[d].closed && Array.isArray(str.hours[d].fasce) ? str.hours[d].fasce : []).map(x => [t2m(x.from), t2m(x.to)]).sort((x, y) => x[0] - y[0]);
+    for (let i = 1; i < f.length; i++) if (f[i][0] - f[i - 1][1] >= 30) gaps[d].push([f[i - 1][1], f[i][0]]);
+  }
+  const chiusa = (d, m) => gaps[d].some(g => g[0] <= m && m < g[1]);
   // v0.99.24: chi è sospeso in Gestione del Personale (maternità, malattia, aspettativa) non entra nella pianificazione
   const staff = t => str.personale.filter(p => p.tipo === t && p.nome.trim() && !p.sospeso);
   const acc = staff('accettazione'),
@@ -417,7 +426,7 @@ function computePlan(str) {
   const req = desk.am;
   const minAt = m => m < desk.split ? desk.am : desk.pm;
   const activity = (d, m) => assigns.filter(a => a.d === d && a.s <= m && a.e > m).length + prelievi.filter(x => x.d === d && x.s <= m && x.e > m).length;
-  const needAtD = (d, m) => Math.max(minAt(m), Math.min(desk.max, Math.ceil(activity(d, m) / desk.ratio)));
+  const needAtD = (d, m) => chiusa(d, m) ? 0 : Math.max(minAt(m), Math.min(desk.max, Math.ceil(activity(d, m) / desk.ratio)));
   const openDays = [];
   for (let d = 0; d < 7; d++) if (open[d]) openDays.push(d);
   const reqAt = m => minAt(m);
@@ -607,6 +616,39 @@ function computePlan(str) {
         }
       }
     });
+    // chiusure della sede: pausa nella chiusura per i turni a cavallo, turni che iniziano o finiscono dentro la chiusura portati al bordo;
+    // la presenza si allunga per conservare le ore di lavoro, entro l'orario di apertura (il resto va nelle ore non collocate)
+    for (const sh of shifts) {
+      const [o, c] = open[sh.d];
+      const allunga = (min, primaFine) => {
+        let r = min;
+        const fine = () => { const k = Math.min(r, c - sh.e); if (k > 0 && !gaps[sh.d].some(g => sh.e < g[1] && sh.e + k > g[0])) { sh.e += k; r -= k; } };
+        const inizio = () => { const k = Math.min(r, sh.s - o); if (k > 0 && !gaps[sh.d].some(g => sh.s > g[0] && sh.s - k < g[1])) { sh.s -= k; r -= k; } };
+        if (primaFine) { fine(); inizio(); } else { inizio(); fine(); }
+        return r;
+      };
+      for (const [a, b] of gaps[sh.d]) {
+        if (!(sh.s < b && sh.e > a)) continue;
+        if (sh.s < a && sh.e > b) {
+          if (sh.pausa) continue;
+          const resto = allunga(Math.max(0, b - a - (sh.lunch || 0)), side[sh.personId] === 'mattina');
+          sh.work = Math.max(0, sh.work - resto);
+          sh.pausa = [a, b];
+          sh.lunch = b - a;
+          sh.presenza = true;
+          sh.pausaChiusura = true;
+        } else if (sh.s >= a && sh.e > b) {
+          const perso = b - sh.s;
+          sh.s = b;
+          sh.work = Math.max(0, sh.work - allunga(perso, true));
+        } else if (sh.s < a && sh.e <= b) {
+          const perso = sh.e - a;
+          sh.e = a;
+          sh.work = Math.max(0, sh.work - allunga(perso, false));
+        } else sh.work = 0;
+      }
+    }
+    for (let i = shifts.length - 1; i >= 0; i--) if (shifts[i].work < 30) shifts.splice(i, 1);
     shifts.forEach(x => {
       minutesBy[x.personId] += x.work;
     });
@@ -615,7 +657,7 @@ function computePlan(str) {
       const onDesk = (m, skip) => shifts.filter(x => x.d === d && x !== skip && x.s <= m && x.e > m && !(x.pausa && x.pausa[0] <= m && x.pausa[1] > m)).length;
       const daily = shifts.filter(x => x.d === d).sort((a, b) => (side[a.personId] === 'mattina' ? 1 : 0) - (side[b.personId] === 'mattina' ? 1 : 0));
       for (const sh of daily) {
-        if (!sh.lunch) continue;
+        if (!sh.lunch || sh.pausa) continue;
         let best = null;
         for (let m = sh.s + 60; m + LUNCH <= sh.e - 60; m += 30) {
           const od = onDesk(m, sh);
@@ -641,9 +683,10 @@ function computePlan(str) {
         const need = needAtD(d, m);
         deskGrid[d].push({
           m,
+          chiusa: chiusa(d, m),
           ids,
           missing: Math.max(0, need - ids.length),
-          missingMin: Math.max(0, minAt(m) - ids.length),
+          missingMin: chiusa(d, m) ? 0 : Math.max(0, minAt(m) - ids.length),
           need,
           activity: activity(d, m),
           min: minAt(m)
