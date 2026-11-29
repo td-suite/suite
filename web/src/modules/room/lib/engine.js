@@ -3,6 +3,17 @@ const DAYS = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Saba
 const DAYS_S = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 const EQUIP = ['Ecografo', 'RX', 'RM 1.5T', 'RM 0.4T', 'TC', 'EMG', 'OPT', 'MOC', 'ECG', 'Holter', 'Spirometro', 'Mammografo'];
 const DISC = ['Cardiologia', 'Radiologia', 'Ortopedia', 'Neurologia', 'Dermatologia', 'Ginecologia', 'Oculistica', 'Fisiatria', 'Endocrinologia', 'Urologia', 'Otorinolaringoiatria', 'Chirurgia vascolare', 'Medicina dello sport', 'Pneumologia', 'Gastroenterologia', 'Medicina del Lavoro', 'Punto Prelievi'];
+// Specialità: Room Planning (ambulatori) e Gestione del Personale (professione e specializzazione del professionista) usano nomi diversi
+// per la stessa cosa. discKey porta entrambi alla stessa chiave, così un oculista ("Oftalmologia" in HR) trova l'ambulatorio di
+// "Oculistica" (v0.99.24). Il primo nome di ogni gruppo è quello storico di Room.
+const DISC_SINONIMI = [['Oculistica', 'Oftalmologia'], ['Radiologia', 'Radiodiagnostica'], ['Cardiologia', "Malattie dell'apparato cardiovascolare"], ['Ortopedia', 'Ortopedia e traumatologia'],
+  ['Dermatologia', 'Dermatologia e venereologia'], ['Ginecologia', 'Ginecologia ed ostetricia'], ['Fisiatria', 'Medicina fisica e riabilitativa'], ['Endocrinologia', 'Endocrinologia e malattie del metabolismo'],
+  ['Medicina dello sport', "Medicina dello sport e dell'esercizio fisico"], ['Pneumologia', "Malattie dell'apparato respiratorio"], ['Gastroenterologia', "Malattie dell'apparato digerente"],
+  ['Psicologia', 'Psicologo'], ['Odontoiatria', 'Odontoiatra'], ['Biologia', 'Biologo'], ['Fisioterapia', 'Fisioterapista'], ['Nutrizionistica', "Scienza dell'alimentazione", 'Dietista', 'Nutrizionista'],
+  ['Logopedia', 'Logopedista'], ['Osteopatia', 'Osteopata'], ['Podologia', 'Podologo']];
+const _discMap = new Map(DISC_SINONIMI.flatMap(g => g.map(x => [x.toLowerCase(), g[0].toLowerCase()])));
+const discKey = x => { const t = String(x || '').trim().toLowerCase(); return _discMap.get(t) || t; };
+const discComuni = (a, b) => (a || []).some(x => (b || []).some(y => discKey(x) === discKey(y)));
 const uid = () => Math.random().toString(36).slice(2, 10);
 const t2m = s => {
   if (!s) return 0;
@@ -200,7 +211,8 @@ const deskLabel = d => 'minimo ' + d.am + ' mattina · ' + d.pm + ' pomeriggio/s
 function computePlan(str) {
   const open = {};
   for (let d = 0; d < 7; d++) open[d] = str.hours[d].closed ? null : [t2m(str.hours[d].open), t2m(str.hours[d].close)];
-  const staff = t => str.personale.filter(p => p.tipo === t && p.nome.trim());
+  // v0.99.24: chi è sospeso in Gestione del Personale (maternità, malattia, aspettativa) non entra nella pianificazione
+  const staff = t => str.personale.filter(p => p.tipo === t && p.nome.trim() && !p.sospeso);
   const acc = staff('accettazione'),
     san = staff('sanitario'),
     med = staff('medico');
@@ -219,7 +231,7 @@ function computePlan(str) {
   const eqOK = (m, r) => m.attrezzature.every(e => r.attrezzature.includes(e));
   const dOK = (m, r) => {
     const md = medDisc(m);
-    return !md.length || r.discipline.length === 0 || isPrelievi(r) || md.some(x => r.discipline.includes(x));
+    return !md.length || r.discipline.length === 0 || isPrelievi(r) || discComuni(md, r.discipline);
   };
   const reqRoom = m => m.roomMode === 'req' && m.roomId ? str.ambulatori.find(r => r.id === m.roomId) : null;
   const prefRoom = m => m.roomMode !== 'req' && m.roomId ? m.roomId : null;
@@ -819,4 +831,4 @@ function cmp(a, b) {
   return 0;
 }
 
-export { DAYS, DAYS_S, DISC, EQUIP, LUNCH, LUNCH_MIN_SHIFT, PRELIEVI, PROFILI_SAN, SHARED_EQUIP, clone, cmp, computePlan, contractMin, coverM, defaultHours, deskLabel, deskReq, dispFromHours, durTxt, emptyDisp, hasLunch, hexRgb, intersectM, isMedP, isPrelievi, m2t, maxDayMin, medDisc, medDiscTxt, mergeM, newPerson, newRoom, newStruttura, prelieviRanges, rangesM, roomExclusive, roomNum, sanRanges, slotsOf, subtractM, sumM, t2m, uid };
+export { discKey, discComuni, DAYS, DAYS_S, DISC, EQUIP, LUNCH, LUNCH_MIN_SHIFT, PRELIEVI, PROFILI_SAN, SHARED_EQUIP, clone, cmp, computePlan, contractMin, coverM, defaultHours, deskLabel, deskReq, dispFromHours, durTxt, emptyDisp, hasLunch, hexRgb, intersectM, isMedP, isPrelievi, m2t, maxDayMin, medDisc, medDiscTxt, mergeM, newPerson, newRoom, newStruttura, prelieviRanges, rangesM, roomExclusive, roomNum, sanRanges, slotsOf, subtractM, sumM, t2m, uid };

@@ -52,7 +52,7 @@ export const anagrafica = (u) => u?.role === 'ANAG';
 /** Profili che dei costi e dei compensi vedono solo quelli dei liberi professionisti (elenchi, scadenze, estratto) */
 export const limitatoLp = (u) => soloLp(u) || anagrafica(u);
 const DIP_PERSONA = /^\/resources\/(\d+)$/;
-const ECONOMICI = ['ral', 'ral_current', 'cost_annual', 'cost_monthly', 'cost_mbo_max', 'cost_year', 'est_monthly_cost', 'iban', 'level', 'contract_type', 'monthly_payments', 'mbo_pct', 'mbo_amount', 'mbo_enabled', 'ral_steps', 'probation_end', 'weekly_hours', 'cost_coefficient', 'cost_coefficient_used', 'emp_end', 'tir_indennita', 'termination_reason', 'termination_notes', 'interview_notes', 'notes'];
+const ECONOMICI = ['ral', 'ral_current', 'cost_annual', 'cost_monthly', 'cost_mbo_max', 'cost_year', 'est_monthly_cost', 'iban', 'level', 'contract_type', 'monthly_payments', 'mbo_pct', 'mbo_amount', 'mbo_enabled', 'ral_steps', 'probation_end', 'weekly_hours', 'cost_coefficient', 'cost_coefficient_used', 'emp_end', 'tir_indennita', 'termination_reason', 'termination_notes', 'interview_notes', 'notes', 'suspension_reason', 'suspension_note'];
 /** Toglie da una riga di elenco o da una scheda di un NON libero professionista tutto ciò che è retributivo o contrattuale */
 export function senzaEconomici(x) { for (const k of ECONOMICI) delete x[k]; return x; }
 const LP_LIBERE = [/^\/badges$/, /^\/state$/, /^\/auth\/(me|config)$/, /^\/areas$/, /^\/work-sites$/, /^\/job-roles$/, /^\/resources\/?$/, /^\/stats\/(deadlines|costs\.xlsx)$/];

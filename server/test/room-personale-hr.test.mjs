@@ -37,12 +37,25 @@ describe('Regole pure', () => {
     const { personale: p, cambiato } = R.allinea(room, hr);
     assert.equal(cambiato, true); assert.equal(p.length, 5);
     const a = p.find((x) => x.id === 'a'); assert.equal(a.profilo, 'Infermiere'); assert.equal(a.contratto, 'lp', 'il rapporto di lavoro è quello di HR'); assert.equal(a.email, undefined); assert.equal(a.oreSettimana, 36); assert.equal(a.daHr, true);
-    const b = p.find((x) => x.id === 'b'); assert.equal(b.nome, 'Verdi Ugo Maria'); assert.deepEqual(b.discipline, ['Oculistica'], 'la specialità di Room abbina gli ambulatori: non si sovrascrive'); assert.equal(b.specialitaHr, 'Oftalmologia'); assert.equal(b.roomId, 'r1');
+    const b = p.find((x) => x.id === 'b'); assert.equal(b.nome, 'Verdi Ugo Maria'); assert.deepEqual(b.discipline, ['Oftalmologia'], 'la specialità è quella di HR'); assert.deepEqual(b.disciplineExtra, [], 'Oculistica è la stessa cosa: non diventa un\'integrazione'); assert.equal(b.specialitaHr, 'Oftalmologia'); assert.equal(b.roomId, 'r1');
     assert.equal(p.find((x) => x.id === 'c').fuoriHr, true, 'non risulta più in HR: resta, segnalato');
     assert.equal(p.find((x) => x.id === 'd').fuoriHr, undefined);
     const n = p.find((x) => x.person_id === 9); assert.equal(n.tipo, 'medico'); assert.deepEqual(n.discipline, ['Psicologo']); assert.equal(n.contratto, 'lp');
     assert.equal(R.allinea(p, hr).cambiato, false, 'idempotente');
   });
+  test('specialità: quella di HR più le integrazioni di Room; i nomi di Room e di HR si riconoscono per abbinare gli ambulatori', async () => {
+    const E = await import('../src/modules/room/lib/engine.js');
+    assert.equal(E.discKey('Oftalmologia'), E.discKey('Oculistica')); assert.equal(E.discKey('Radiodiagnostica'), E.discKey('radiologia')); assert.notEqual(E.discKey('Cardiologia'), E.discKey('Neurologia'));
+    assert.equal(E.discComuni(['Oftalmologia'], ['Oculistica', 'Ortopedia']), true); assert.equal(E.discComuni(['Psicologo'], ['Cardiologia']), false);
+    const hr = [{ person_id: 2, nome: 'Verdi Ugo', tipo: 'medico', contratto: 'lp', specialita: 'Oftalmologia' }];
+    // in Room aveva due specialità: quella che coincide con HR sparisce, l'altra resta come integrazione
+    const uno = R.allinea([{ id: 'b', nome: 'Verdi Ugo', tipo: 'medico', person_id: 2, discipline: ['Oculistica', 'Medicina dello sport'] }], hr).personale[0];
+    assert.deepEqual([uno.discipline, uno.disciplineExtra], [['Oftalmologia', 'Medicina dello sport'], ['Medicina dello sport']]);
+    // un'integrazione aggiunta con "Altro" resta agli allineamenti successivi; se HR cambia specialità, cambia solo quella
+    const due = R.allinea([{ ...uno, disciplineExtra: ['Medicina dello sport', 'Ecografia'], discipline: ['Oftalmologia', 'Medicina dello sport', 'Ecografia'] }], [{ ...hr[0], specialita: 'Radiodiagnostica' }]).personale[0];
+    assert.deepEqual(due.discipline, ['Radiodiagnostica', 'Medicina dello sport', 'Ecografia']);
+  });
+
   test('da Room a HR: il profilo scritto in Room diventa professione dell\'elenco', () => {
     const f = R.professioneDaRoom;
     assert.deepEqual(f({ tipo: 'sanitario', profilo: 'Infermiere' }), { profession: 'Infermiere', specialty: null });
@@ -159,6 +172,33 @@ describe('Dal database: HR decide, Room segue', { skip: SALTA }, () => {
     let riga = null;
     for (let i = 0; i < 30 && !riga; i++) { await new Promise((ok) => setTimeout(ok, 200)); riga = (await db.query('SELECT data FROM room.site_ext WHERE site_id=$1', [d.site.pp1])).rows[0].data.personale.find((x) => x.nome === 'Subito Sara'); }
     assert.ok(riga, 'riga creata in Room dal salvataggio in HR'); assert.equal(riga.tipo, 'medico');
+  });
+
+  test('sospensione (maternità, malattia): HR la registra, Room non pianifica la persona e non riceve il motivo; al rientro torna da sola', async () => {
+    const oggi = new Date().toISOString().slice(0, 10); const tra = (g) => new Date(Date.now() + g * 86400000).toISOString().slice(0, 10);
+    assert.equal((await O.put(`/api/contracts/resources/${id.med}/suspend`, { reason: 'MATERNITA', from: oggi, until: tra(-1) })).s, 400, 'rientro prima dell\'inizio');
+    assert.equal((await O.put(`/api/contracts/resources/${id.med}/suspend`, { reason: 'MATERNITA', from: oggi, until: tra(90), note: 'rientro da confermare' })).s, 200);
+    const r = (await O.get(`/api/contracts/resources/${id.med}`)).j.resource;
+    assert.deepEqual([r.sospeso, r.suspension_reason], [true, 'MATERNITA']);
+    assert.equal((await O.get('/api/contracts/resources?kind=LP')).j.find((x) => x.id === id.med).sospeso, true);
+    const riga = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale.find((x) => x.nome === 'Medico Prova');
+    assert.deepEqual([riga.sospeso, riga.sospesoFino], [true, tra(90)]);
+    assert.ok(!JSON.stringify(riga).includes('MATERNITA') && !JSON.stringify(riga).includes('rientro da confermare'), 'a Room non arriva il motivo');
+    const E = await import('../src/modules/room/lib/engine.js');
+    const doc = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura;
+    doc.personale = doc.personale.filter((x) => Array.isArray(x.attrezzature) && x.disp && Array.isArray(x.disp[0]));   // le righe di prova scritte a mano non hanno la forma completa
+    const piano = E.computePlan(doc);
+    assert.ok(!JSON.stringify([piano.assigns, piano.unassigned, piano.deskShifts]).includes(riga.id), 'la persona sospesa non entra nel piano');
+    // controprova: senza sospensione, con una disponibilità, il piano la considera (assegnata o non allocata)
+    const doc2 = JSON.parse(JSON.stringify(doc)); const m2 = doc2.personale.find((x) => x.id === riga.id); delete m2.sospeso; m2.disp[0] = [{ from: '09:00', to: '12:00' }];
+    assert.ok(JSON.stringify([E.computePlan(doc2).assigns, E.computePlan(doc2).unassigned]).includes(riga.id), 'attiva: entra nel piano');
+    m2.sospeso = true; assert.ok(!JSON.stringify([E.computePlan(doc2).assigns, E.computePlan(doc2).unassigned]).includes(riga.id));
+    // sospensione già finita: di nuovo attiva senza interventi
+    await db.query('UPDATE contracts.person_ext SET suspended_from=$2, suspended_until=$3 WHERE person_id=$1', [id.med, tra(-30), tra(-1)]);
+    assert.equal((await O.get(`/api/contracts/resources/${id.med}`)).j.resource.sospeso, false);
+    assert.equal((await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale.find((x) => x.nome === 'Medico Prova').sospeso, undefined);
+    assert.equal((await O.put(`/api/contracts/resources/${id.med}/resume`, {})).s, 200);
+    assert.equal((await O.put(`/api/contracts/resources/${id.med}/resume`, {})).s, 400);
   });
 
   test('rubriche Outlook e Gmail: aperte a chi gestisce il personale, chiuse ai profili ristretti', async () => {

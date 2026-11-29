@@ -68,7 +68,7 @@ describe('Profilo ANAG', { skip: SALTA }, () => {
     const dopo = (await O.get(`/api/contracts/resources/${id.dip}`)).j.resource;
     assert.equal(dopo.iban, 'IT60X0542811101000000123456'); assert.equal(dopo.notes, 'nota riservata HR'); assert.equal(dopo.phone, '3331112222');
     for (const [m, p, b] of [['put', `/resources/${id.dip}/employment`, { ral: 99000 }], ['put', `/resources/${id.dip}/terminate`, { date: '2026-12-31', reason: 'DIMISSIONI' }], ['del', `/resources/${id.dip}`], ['put', `/resources/${id.dip}`, { kind: 'LP' }],
-      ['post', `/resources/${id.dip}/documents/generate`, { kind: 'CONTRATTO' }], ['post', `/resources/${id.dip}/deadlines`, { title: 'x', due_date: '2027-01-01' }], ['post', '/ccnl/simulate', { ral: 30000 }], ['post', '/scouting/letters', {}]])
+      ['post', `/resources/${id.dip}/documents/generate`, { kind: 'CONTRATTO' }], ['post', `/resources/${id.dip}/deadlines`, { title: 'x', due_date: '2027-01-01' }], ['post', '/ccnl/simulate', { ral: 30000 }], ['put', `/resources/${id.dip}/suspend`, { reason: 'MALATTIA', from: '2026-12-01' }], ['put', `/resources/${id.lp}/suspend`, { reason: 'MALATTIA', from: '2026-12-01' }], ['post', '/scouting/letters', {}]])
       assert.equal((await A[m](`/api/contracts${p}`, b)).s, 403, `${m} ${p}`);
     for (const p of [`/resources/${id.dip}/attachments`, '/stats/dashboard', '/stats/costs.xlsx?kind=DIPENDENTE', '/ccnl/levels', '/scouting/cv', '/scouting/letters', '/settings', '/audit', '/people-inbox', '/benefit', '/formazione/ecm', '/mdl'])
       { const r = await A.get(`/api/contracts${p}`); assert.ok(r.s === 403 || (p.startsWith('/stats/costs') && r.s === 200), `${p}: ${r.s}`); }

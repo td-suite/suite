@@ -74,7 +74,7 @@ export default function ResourceDetail() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="row" style={{ gap: 8 }}><KindBadge kind={r.kind} />{r.person_kind && r.person_kind !== r.kind && <Badge tone="blue">{PERSON_KIND[r.person_kind] || r.person_kind}</Badge>}<StatusBadge status={r.status} />{r.area_name && <Badge tone="grey" title={r.area_path}>{r.area_name}</Badge>}{(r.extra_areas || []).map((x) => <Badge key={x.id} tone="grey" title={x.path}>{x.name}</Badge>)}</div>
+          <div className="row" style={{ gap: 8 }}><KindBadge kind={r.kind} />{r.sospeso && <Badge tone="amber">Sospeso{r.suspended_until ? ` fino al ${itDate(String(r.suspended_until).slice(0, 10))}` : ''}</Badge>}{r.person_kind && r.person_kind !== r.kind && <Badge tone="blue">{PERSON_KIND[r.person_kind] || r.person_kind}</Badge>}<StatusBadge status={r.status} />{r.area_name && <Badge tone="grey" title={r.area_path}>{r.area_name}</Badge>}{(r.extra_areas || []).map((x) => <Badge key={x.id} tone="grey" title={x.path}>{x.name}</Badge>)}</div>
           <h1 style={{ marginTop: 6 }}>{r.title ? `${r.title} ` : ''}{r.first_name} {r.last_name}</h1>
           <div className="sub">{isEmp ? `${r.job_title || 'Mansione n.d.'}${r.level ? ` · ${LEVEL_LABEL[r.level] || r.level}` : ''}${r.contract_type ? ` · ${CONTRACT[r.contract_type]}` : ''}` : isTir ? `Tirocinante${d.data.tirocinio?.ente_promotore ? ` · ${d.data.tirocinio.ente_promotore}` : ''}` : `${r.discipline || 'Disciplina n.d.'} · libero professionista`}{r.manager_name ? ` · riporta a ${r.manager_name}` : ''}</div>
         </div>
@@ -116,10 +116,14 @@ export default function ResourceDetail() {
             <Row k="Approva ferie e permessi" v={<span>{r.manager_id ? `${r.manager_name} ` : ''}<span className="small muted">il superiore diretto in anagrafica (Dipende da in Amministrazione &gt; Persone), come nel Piano Ferie</span></span>} />
             {(d.data.org_units || []).length > 0 && <Row k="Referente di" v={<Link to={`${BASE}/organigramma`}>{d.data.org_units.map((u) => u.path).join('; ')}</Link>} />}
             <Row k="Ingresso" v={itDate(r.hired_at)} />
+            {r.suspended_from && <Row k="Sospensione" v={`${MOTIVI_SOSP[r.suspension_reason] ? `${MOTIVI_SOSP[r.suspension_reason]} · ` : ''}dal ${itDate(String(r.suspended_from).slice(0, 10))}${r.suspended_until ? ` al ${itDate(String(r.suspended_until).slice(0, 10))}` : ', rientro da definire'}${r.suspension_note ? ` · ${r.suspension_note}` : ''}`} />}
             <Row k="Cessazione" v={r.terminated_at ? `${r.status === 'CESSATO' ? 'dal' : 'programmata dal'} ${itDate(r.terminated_at)}${r.termination_reason ? ` · ${TERMINATION_LABEL[r.termination_reason] || r.termination_reason}` : ''}${r.termination_notes ? ` · ${r.termination_notes}` : ''}` : null} />
             {r.cv_attachment_id && <Row k="CV" v={<a href={`${API_BASE}/resources/${id}/attachments/${r.cv_attachment_id}/download?inline=1`} target="_blank" rel="noreferrer">Apri CV</a>} />}
             {r.notes && <p className="small muted" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{r.notes}</p>}
             {writer && <div className="row" style={{ marginTop: 12 }}>
+              {['ADMIN', 'HR'].includes(user?.role) && r.status !== 'CESSATO' && (r.suspended_from
+                ? <button className="btn sm" onClick={async () => { try { await api.put(`/resources/${id}/resume`, {}); toast('Sospensione chiusa: la persona è di nuovo attiva'); d.reload(); } catch (x) { toast(x.message, 'err'); } }}>Riattiva ora</button>
+                : <button className="btn sm ghost" onClick={() => setModal('sospendi')} title="Maternità, malattia, infortunio, aspettativa: la persona resta in organico ma non è attiva fino alla data di rientro">Sospendi</button>)}
               {r.status !== 'CESSATO' && !r.terminated_at && <button className="btn sm danger" onClick={() => setModal('cessa')}>Registra cessazione</button>}
               {r.terminated_at && <button className="btn sm ghost" onClick={async () => { await api.put(`/resources/${id}/reactivate`, {}); toast('Cessazione annullata'); d.reload(); }}>Annulla cessazione</button>}
               {r.status === 'CESSATO' && <button className="btn sm ghost" onClick={() => setStatus('ATTIVO')}>Riattiva</button>}
@@ -295,6 +299,7 @@ export default function ResourceDetail() {
       {modal?.delDoc && <ConfirmModal danger title="Elimina documento generato" text={`Eliminare "${modal.delDoc.title}" v${modal.delDoc.version}?`} confirmText="Elimina" onClose={() => setModal(null)} onConfirm={async () => { await api.del(`/documents/${modal.delDoc.id}`); d.reload(); }} />}
       {modal === 'deadline' && <DeadlineModal id={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); }} />}
       {modal === 'cessa' && <TerminateModal r={r} onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); }} />}
+      {modal === 'sospendi' && <Sospendi id={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); toast('Sospensione registrata'); }} />}
       {modal === 'delete' && <PromptModal danger title="Elimina risorsa" label="Motivazione (tracciata nel registro)" confirmText="Elimina definitivamente" onClose={() => setModal(null)} onConfirm={async (reason) => { await api.del(`/resources/${id}`, { reason }); nav(`${BASE}/risorse`); }} />}
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)} wide>
@@ -307,6 +312,7 @@ export default function ResourceDetail() {
 
 const PERSON_KIND_LABEL = (r) => (r.person_kind === 'DIRIGENTE' ? 'Dirigente' : 'Dipendente');
 function EditPerson({ r, onClose, onSaved, ristretto = false }) {
+  const ruoli = useApi('/job-roles');
   const [v, setV] = useState({ ...r, kind: r.person_kind || r.kind, extra_area_ids: (r.extra_areas || []).map((x) => x.id), job_title: r.kind === 'LP' ? (r.discipline || '') : (r.job_title || ''), birth_date: r.birth_date ? String(r.birth_date).slice(0, 10) : '', hired_at: r.hired_at ? String(r.hired_at).slice(0, 10) : '' });
   const [err, setErr] = useState(null);
   const save = async () => {
@@ -316,7 +322,33 @@ function EditPerson({ r, onClose, onSaved, ristretto = false }) {
     const body = Object.fromEntries(keys.map((k) => [k, v[k] === '' ? null : v[k]]));
     try { await api.put(`/resources/${r.id}`, body); onSaved(); } catch (e) { setErr(e); }
   };
-  return <Modal title="Modifica anagrafica" onClose={onClose} wide footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" onClick={save}>Salva</button></>}><ErrorBox error={err} /><PersonForm value={v} onChange={setV} kind={r.kind} ristretto={ristretto} /><div className="form-grid" style={{ marginTop: 12 }}><Field label="Ruolo" help={r.kind === 'LP' ? 'Professione e specializzazione si scelgono in Dati dell\'incarico' : 'Mansione indicata nel contratto di assunzione'}><input value={v.job_title || ''} disabled={r.kind === 'LP'} onChange={(e) => setV({ ...v, job_title: e.target.value })} /></Field><Field label="Data di ingresso"><input type="date" value={v.hired_at || ''} onChange={(e) => setV({ ...v, hired_at: e.target.value })} /></Field></div></Modal>;
+  return <Modal title="Modifica anagrafica" onClose={onClose} wide footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" onClick={save}>Salva</button></>}><ErrorBox error={err} /><PersonForm value={v} onChange={setV} kind={r.kind} ristretto={ristretto} dopoSede={<>
+      {/* v0.99.24: il ruolo sta accanto alla sede, non più in fondo alla finestra; per i dipendenti si sceglie dal catalogo Ruoli */}
+      <Field label="Ruolo" help={r.kind === 'LP' ? 'Professione e specializzazione si scelgono in Dati dell\'incarico' : 'Dal catalogo Ruoli di Amministrazione'}>
+        {r.kind === 'LP' ? <input value={v.job_title || ''} disabled /> : <select value={v.job_title || ''} onChange={(e) => setV({ ...v, job_title: e.target.value })}><option value="">–</option>{(ruoli.data || []).map((x) => <option key={x.id || x.name} value={x.name}>{x.name}</option>)}{v.job_title && !(ruoli.data || []).some((x) => x.name === v.job_title) && <option value={v.job_title}>{v.job_title} (non in catalogo)</option>}</select>}
+      </Field>
+      <Field label="Data di ingresso"><input type="date" value={v.hired_at || ''} onChange={(e) => setV({ ...v, hired_at: e.target.value })} /></Field>
+    </>} /></Modal>;
+}
+
+// Sospensione temporanea (v0.99.24): motivo, inizio e rientro previsto. Il motivo lo vedono solo Amministratore e Risorse umane
+const MOTIVI_SOSP = { MATERNITA: 'Maternità o paternità', MALATTIA: 'Malattia', INFORTUNIO: 'Infortunio', ASPETTATIVA: 'Aspettativa', ALTRO: 'Altro' };
+function Sospendi({ id, onClose, onSaved }) {
+  const oggi = new Date().toISOString().slice(0, 10);
+  const [f, setF] = useState({ reason: '', from: oggi, until: '', note: '' }); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  const save = async () => { setBusy(true); setErr(null); try { await api.put(`/resources/${id}/suspend`, { reason: f.reason, from: f.from, until: f.until || null, note: f.note || null }); onSaved(); } catch (e) { setErr(e); } setBusy(false); };
+  return (
+    <Modal title="Sospendi temporaneamente" onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" disabled={busy || !f.reason || !f.from} onClick={save}>Sospendi</button></>}>
+      <ErrorBox error={err} />
+      <p className="small muted" style={{ marginTop: 0 }}>La persona resta in organico ma non è attiva: Room Planning non la pianifica fino al rientro. Alla data di rientro torna attiva da sola.</p>
+      <div className="form-grid">
+        <Field label="Motivo *" help="Lo vedono solo Amministratore e Risorse umane"><select value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}><option value="">Scegli…</option>{Object.entries(MOTIVI_SOSP).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="Dal *"><input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
+        <Field label="Rientro previsto" help="Ultimo giorno di assenza. Vuoto = fino a riattivazione"><input type="date" value={f.until} min={f.from} onChange={(e) => setF({ ...f, until: e.target.value })} /></Field>
+        <Field label="Note" className="span2"><input value={f.note} maxLength={1000} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      </div>
+    </Modal>
+  );
 }
 
 function EditEmployment({ id, e, onClose, onSaved }) {

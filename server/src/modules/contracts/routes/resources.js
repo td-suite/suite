@@ -357,6 +357,9 @@ r.get('/', ah(async (req, res) => {
   const rows = await many(`${LIST_SQL} WHERE ${w.join(' AND ')} ORDER BY r.last_name, r.first_name`, P.values);
   const S = await getSettings();
   const out = await enrich(rows, S);
+  // sospensioni in corso (maternità, malattia, aspettativa): nell'elenco solo le date, mai il motivo
+  const sosp = new Map((await many(`SELECT person_id, suspended_from, suspended_until FROM person_ext WHERE suspended_from IS NOT NULL AND suspended_from <= CURRENT_DATE AND (suspended_until IS NULL OR suspended_until >= CURRENT_DATE)`)).map((x) => [x.person_id, x]));
+  for (const x of out) { const z = sosp.get(x.id); if (z) { x.sospeso = true; x.suspended_until = z.suspended_until; } }
   if (req.user.role === 'VIEWER') for (const x of out) { delete x.ral; delete x.ral_current; delete x.cost_annual; delete x.cost_monthly; delete x.cost_mbo_max; delete x.cost_year; delete x.est_monthly_cost; delete x.iban; }
   // profilo ANAG: dei dipendenti e dei tirocinanti nessun dato economico o contrattuale (dei liberi professionisti sì, come il profilo LP)
   if (anagrafica(req.user)) for (const x of out) if (x.kind !== 'LP') senzaEconomici(x);
@@ -369,7 +372,9 @@ r.get('/:id', ah(async (req, res) => {
   if (!row) throw notFound('Risorsa non trovata');
   const S = await getSettings();
   const [res_] = await enrich([row], S);
-  Object.assign(res_, (await one('SELECT staff_category, profession, specialty, work_site_ids FROM person_ext WHERE person_id=$1', [id])) || { staff_category: null, profession: null, specialty: null, work_site_ids: [] });
+  Object.assign(res_, (await one(`SELECT staff_category, profession, specialty, work_site_ids, suspended_from, suspended_until, suspension_reason, suspension_note,
+      (suspended_from IS NOT NULL AND suspended_from <= CURRENT_DATE AND (suspended_until IS NULL OR suspended_until >= CURRENT_DATE)) AS sospeso FROM person_ext WHERE person_id=$1`, [id])) || { staff_category: null, profession: null, specialty: null, work_site_ids: [], sospeso: false });
+  if (!['ADMIN', 'HR'].includes(req.user.role)) { delete res_.suspension_reason; delete res_.suspension_note; }   // il motivo è un dato particolare
   const employment = await one('SELECT e.*, ws.name AS work_site_name FROM employments e LEFT JOIN public.sites ws ON ws.id=e.work_site_id WHERE e.resource_id=$1', [id]);
   if (employment) employment.work_site = await siteLabel(employment.work_site_id);
   const lp = await one('SELECT * FROM lp_contracts WHERE resource_id=$1', [id]);
@@ -503,6 +508,29 @@ r.put('/:id/lp', requireWrite, ah(async (req, res) => {
   await applyDueHires(req.user);
   reindexPerson(id);
   await audit(req, 'LP_UPDATE', 'resource', id, { discipline: l.discipline, start_date: l.start_date });
+  res.json({ ok: true });
+}));
+
+// Sospensione temporanea (v0.99.24): maternità, malattia, infortunio, aspettativa. La persona resta attiva in organico ma risulta
+// "sospesa" dal giorno indicato fino alla data di rientro (vuota = fino a riattivazione): Room Planning non la pianifica. Solo i
+// profili Amministratore e Risorse umane: il motivo è un dato particolare.
+const SOSPENSIONI = ['MATERNITA', 'MALATTIA', 'INFORTUNIO', 'ASPETTATIVA', 'ALTRO'];
+r.put('/:id/suspend', requireRole('ADMIN', 'HR'), ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const b = parse(z.object({ reason: z.enum(SOSPENSIONI), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), until: optDate(), note: opt(z.string().max(1000)) }), req.body);
+  if (b.until && b.until < b.from) throw bad('La data di rientro viene dopo l\'inizio della sospensione');
+  if (!await one('SELECT 1 FROM resources_v WHERE id=$1', [id])) throw notFound('Risorsa non trovata');
+  await q(`INSERT INTO person_ext (person_id, suspended_from, suspended_until, suspension_reason, suspension_note) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (person_id) DO UPDATE SET suspended_from=EXCLUDED.suspended_from, suspended_until=EXCLUDED.suspended_until, suspension_reason=EXCLUDED.suspension_reason, suspension_note=EXCLUDED.suspension_note`, [id, b.from, b.until || null, b.reason, b.note || null]);
+  await audit(req, 'RESOURCE_SUSPEND', 'resource', id, { from: b.from, until: b.until || null, reason: b.reason });
+  res.json({ ok: true });
+}));
+r.put('/:id/resume', requireRole('ADMIN', 'HR'), ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const prima = await one('SELECT suspended_from, suspended_until, suspension_reason FROM person_ext WHERE person_id=$1', [id]);
+  if (!prima?.suspended_from) throw bad('La persona non è sospesa');
+  await q('UPDATE person_ext SET suspended_from=NULL, suspended_until=NULL, suspension_reason=NULL, suspension_note=NULL WHERE person_id=$1', [id]);
+  await audit(req, 'RESOURCE_RESUME', 'resource', id, prima);
   res.json({ ok: true });
 }));
 

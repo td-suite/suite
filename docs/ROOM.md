@@ -90,3 +90,9 @@ In Gestione del Personale la scheda persona ha: "Altre sedi in cui opera", "Cate
 - Una volta sola (registro `ROOM_ORARI_IN_HR`): email e orario scritti in Room passano in HR dove mancano; con un contratto già presente ore e giorni di HR non si toccano e le differenze finiscono nel rapporto.
 - Ogni salvataggio in Gestione del Personale riallinea subito tutte le sedi di Room.
 - Finestra della persona più larga, su più colonne.
+
+### v0.99.24
+
+- Specialità del professionista: è quella di Gestione del Personale, in sola lettura. "Altro" apre le integrazioni proprie di Room (`disciplineExtra`), che si sommano alla specialità per l'abbinamento agli ambulatori. Al primo allineamento ciò che era stato scelto in Room e non coincide con HR diventa integrazione.
+- I nomi delle specialità di Room e di HR si riconoscono fra loro (`discKey` in `lib/engine.js`: Oculistica = Oftalmologia, Radiologia = Radiodiagnostica, Cardiologia = Malattie dell'apparato cardiovascolare...), così gli ambulatori già configurati continuano ad abbinarsi.
+- Chi è sospeso in Gestione del Personale resta nell'elenco con l'avviso "sospeso fino al" e non entra nella pianificazione.

@@ -14,6 +14,7 @@
 import { many, one, q } from '../db.js';
 import { personKey } from './personale.js';
 import { mutateStruttura } from './strutture.js';
+import { discKey } from './engine.js';
 import { professione, gruppoRoom, sceltaDa, ALTRO } from '../../contracts/lib/professioni.js';
 
 const DIPENDENTI = ['DIPENDENTE', 'DIRIGENTE'];
@@ -28,7 +29,8 @@ export function rigaDaHr(p) {
   if (!nome) return null;
   const dip = DIPENDENTI.includes(p.kind);
   if (!dip && !PROFESSIONISTI.includes(p.kind)) return null;
-  const base = { person_id: p.id, nome, contratto: dip ? 'dipendente' : 'lp', email: p.email || null };
+  // sospensione in corso (maternità, malattia, aspettativa): a Room arriva solo il fatto e la data di rientro, mai il motivo
+  const base = { person_id: p.id, nome, contratto: dip ? 'dipendente' : 'lp', email: p.email || null, sospeso: Boolean(p.sospeso), sospesoFino: p.sospeso ? (p.sospeso_fino || null) : null };
   // orario del contratto di lavoro (solo se il contratto è registrato in HR): ore e giorni a settimana, massimo di ore al giorno
   if (dip && p.ha_contratto) base.orario = { ore: p.weekly_hours != null ? Number(p.weekly_hours) : null, giorni: p.weekly_days != null ? Number(p.weekly_days) : null, max: p.max_daily_hours != null ? Number(p.max_daily_hours) : null };
   if (dip) {
@@ -47,7 +49,8 @@ export async function personaleDaHr(sedeId) {
   if (!(await hrPronto())) return null;   // Gestione del Personale non ancora travasata: Room resta com'è
   const rows = await many(`SELECT p.id, p.kind, p.last_name, p.first_name, p.email, x.staff_category, x.profession, x.specialty,
         l.profession AS lp_profession, l.specialty AS lp_specialty, l.discipline AS lp_discipline,
-        (e.resource_id IS NOT NULL) AS ha_contratto, e.weekly_hours, e.weekly_days, e.max_daily_hours
+        (e.resource_id IS NOT NULL) AS ha_contratto, e.weekly_hours, e.weekly_days, e.max_daily_hours,
+        (x.suspended_from IS NOT NULL AND x.suspended_from <= CURRENT_DATE AND (x.suspended_until IS NULL OR x.suspended_until >= CURRENT_DATE)) AS sospeso, to_char(x.suspended_until, 'YYYY-MM-DD') AS sospeso_fino
       FROM public.people p LEFT JOIN contracts.person_ext x ON x.person_id = p.id
       LEFT JOIN contracts.lp_contracts l ON l.resource_id = p.id LEFT JOIN contracts.employments e ON e.resource_id = p.id
      WHERE p.status IN ('ATTIVO','IMPEGNO') AND (p.site_id = $1 OR $1 = ANY(coalesce(x.work_site_ids, '{}')) OR e.work_site_id = $1)
@@ -75,11 +78,18 @@ export function allinea(personale, hr) {
     set(r, 'contratto', h.contratto); set(r, 'contrattoHr', null); set(r, 'email', h.email || null);
     if (h.tipo === 'sanitario') set(r, 'profilo', h.profilo);
     set(r, 'specialitaHr', h.specialita);
+    set(r, 'sospeso', h.sospeso ? true : null); set(r, 'sospesoFino', h.sospeso ? h.sospesoFino : null);
     // orario contrattuale: con il contratto registrato in HR vale quello (in Room non si modifica più); senza contratto resta quello di Room
     if (h.orario) { set(r, 'orarioDaHr', true); if (h.orario.ore != null) set(r, 'oreContratto', h.orario.ore); if (h.orario.giorni != null) set(r, 'giorniSett', h.orario.giorni); if (h.orario.max != null) set(r, 'maxOreGiorno', h.orario.max); }
     else set(r, 'orarioDaHr', null);
-    // la specialità di Room serve ad abbinare gli ambulatori: si propone da HR solo se in Room non c'è ancora nulla
-    if (h.tipo === 'medico' && h.specialita && !r.disciplina && !(Array.isArray(r.discipline) && r.discipline.length)) { r.disciplina = h.specialita; r.discipline = [h.specialita]; cambiato = true; }
+    // specialità (v0.99.24, CEO: "c'è già in gestione del personale"): quella di HR più le eventuali integrazioni di Room (Altro).
+    // Ciò che era stato scelto in Room e non coincide con HR diventa integrazione, una volta sola: nessun abbinamento si perde.
+    if (h.tipo === 'medico') {
+      if (!Array.isArray(r.disciplineExtra)) { const prima = Array.isArray(r.discipline) && r.discipline.length ? r.discipline : (r.disciplina ? [r.disciplina] : []); r.disciplineExtra = prima.filter((x) => !h.specialita || discKey(x) !== discKey(h.specialita)); cambiato = true; }
+      const tutte = [h.specialita, ...r.disciplineExtra].filter(Boolean);
+      if (JSON.stringify(r.discipline || []) !== JSON.stringify(tutte)) { r.discipline = tutte; cambiato = true; }
+      set(r, 'disciplina', tutte[0] || '');
+    }
   }
   for (const r of out) if (!visti.has(r.id) && r.person_id != null && ['medico', 'sanitario', 'accettazione'].includes(r.tipo)) { set(r, 'fuoriHr', true); set(r, 'daHr', null); }
   return { personale: out, cambiato };

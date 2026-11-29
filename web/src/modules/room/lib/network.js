@@ -1,5 +1,5 @@
 // Vista di rete: specialisti su tutte le sedi, simulatore di proposta, calendario reale. Codice puro (nessun DOM).
-import { computePlan, medDisc, rangesM, intersectM, subtractM, sumM, t2m, m2t, roomExclusive, isPrelievi, DAYS, DAYS_S } from './engine.js';
+import { computePlan, medDisc, rangesM, intersectM, subtractM, sumM, t2m, m2t, roomExclusive, isPrelievi, DAYS, DAYS_S, discKey, discComuni } from './engine.js';
 import { impegniSettimana, impegniDelGiorno } from './impegni.js';
 
 export { DAYS, DAYS_S, m2t, t2m };
@@ -87,7 +87,7 @@ export function simulate(net, key, windows, opts = {}) {
     for (const r of s.ambulatori) {
       if (r.soloVincolati) continue;
       if (!eq.every((e) => (r.attrezzature || []).includes(e))) continue;
-      const dOK = !disc.length || !r.discipline.length || isPrelievi(r) || disc.some((q) => r.discipline.includes(q));
+      const dOK = !disc.length || !r.discipline.length || isPrelievi(r) || discComuni(disc, r.discipline);
       if (!dOK && roomExclusive(r)) continue;
       for (let d = 0; d < 7; d++) {
         const win = windows === 'tutto' ? [[0, 1440]] : rangesM(windows[d]); if (!win.length) continue;
@@ -174,7 +174,7 @@ export function suggestSubstitutes(net, sess) {
   const want = new Set((sess.disciplina || '').split(', ').filter(Boolean));
   for (const x of net.specialisti) {
     if (x.key === sess.key || x.tipo !== 'medico' || x.attivita) continue;
-    if (want.size && !x.discipline.some((q) => want.has(q))) continue;
+    if (want.size && !x.discipline.some((q) => [...want].some((w) => discKey(w) === discKey(q)))) continue;
     const busy = busyOn(x, sess.d);
     if (busy.some(([a, b]) => a < sess.e && b > sess.s)) continue;
     const inSede = x.sedi.find((z) => z.sedeId === sess.sedeId);

@@ -22,7 +22,7 @@ async function caricaPdf() {
 function dl(name, wb) { XLSX.writeFile(wb, name); }
 function savePdf(doc, name) { doc.save(name); }
 
-import { DAYS, DAYS_S, DISC, EQUIP, LUNCH, LUNCH_MIN_SHIFT, PRELIEVI, PROFILI_SAN, SHARED_EQUIP, clone, cmp, computePlan, contractMin, coverM, defaultHours, deskLabel, deskReq, dispFromHours, durTxt, emptyDisp, hasLunch, hexRgb, intersectM, isMedP, isPrelievi, m2t, maxDayMin, medDisc, medDiscTxt, mergeM, newPerson, newRoom, newStruttura, prelieviRanges, rangesM, roomExclusive, roomNum, sanRanges, slotsOf, subtractM, sumM, t2m, uid } from '../lib/engine.js';
+import { discKey, DAYS, DAYS_S, DISC, EQUIP, LUNCH, LUNCH_MIN_SHIFT, PRELIEVI, PROFILI_SAN, SHARED_EQUIP, clone, cmp, computePlan, contractMin, coverM, defaultHours, deskLabel, deskReq, dispFromHours, durTxt, emptyDisp, hasLunch, hexRgb, intersectM, isMedP, isPrelievi, m2t, maxDayMin, medDisc, medDiscTxt, mergeM, newPerson, newRoom, newStruttura, prelieviRanges, rangesM, roomExclusive, roomNum, sanRanges, slotsOf, subtractM, sumM, t2m, uid } from '../lib/engine.js';
 function aoaSheet(wb, name, aoa, widths) {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   if (widths) ws['!cols'] = widths.map(w => ({
@@ -1362,6 +1362,21 @@ function PersonaPicker({ p, onPick }) {
         !filtrate.length && React.createElement("div", { className: "note" }, lista.length ? 'Nessuna persona trovata fra i professionisti pianificabili.' : 'Elenco non disponibile.')),
       React.createElement("div", { className: "note", style: { marginTop: 4 } }, "Chi manca si crea in Amministrazione > Persone e, se escluso, si riporta tra i pianificabili in Personale sanitario > Professionisti. Chi scegli qui riceve da solo la scheda Room e compare subito in Turni, Presenze e Calendario.")));
 }
+// Specialità di chi arriva da Gestione del Personale (v0.99.24): quella di HR, in sola lettura; "Altro" apre le integrazioni proprie di
+// Room (altre attività svolte in sede), che si sommano alla specialità di HR per l'abbinamento agli ambulatori
+function SpecialitaHr({ p, set, suggerite }) {
+  const extra = Array.isArray(p.disciplineExtra) ? p.disciplineExtra : [];
+  const [aperto, setAperto] = useState(extra.length > 0);
+  const salva = v => set(x => { x.disciplineExtra = v; x.discipline = [x.specialitaHr, ...v].filter(Boolean); x.disciplina = x.discipline[0] || ''; });
+  return React.createElement("div", null,
+    React.createElement("div", { className: "rowline", style: { flexWrap: 'wrap', gap: 8 } },
+      React.createElement("span", { className: "pill", style: { fontSize: 14, padding: '6px 12px' } }, p.specialitaHr || 'da indicare in Gestione del Personale'),
+      React.createElement("span", { className: "note" }, "da Gestione del Personale"),
+      React.createElement("button", { type: "button", className: 'btn sm' + (aperto ? ' pri' : ''), onClick: () => setAperto(!aperto) }, "Altro")),
+    aperto && React.createElement("div", { style: { marginTop: 8 } },
+      React.createElement(TagInput, { value: extra, onChange: salva, suggestions: suggerite, placeholder: "Altra attività svolta in sede, Invio" }),
+      React.createElement("div", { className: "note", style: { marginTop: 4 } }, "Integrazioni valide solo per Room Planning: si sommano alla specialità per l'abbinamento agli ambulatori.")));
+}
 function PersonEditor({
   person,
   str,
@@ -1439,7 +1454,7 @@ function PersonEditor({
     style: {
       marginTop: 10
     }
-  }, React.createElement(ChipPicker, {
+  }, p.daHr ? React.createElement(SpecialitaHr, { p, set, suggerite: [...DISC, ...(str.extraDisc || [])] }) : React.createElement(ChipPicker, {
     value: medDisc(p),
     onChange: v => set(x => {
       x.discipline = v;
@@ -1837,7 +1852,10 @@ function PersonaleTab({
       background: '#EEF2F4',
       color: 'var(--mut)'
     }
-  }, p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.fuoriHr && React.createElement("span", {
+  }, p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.sospeso && React.createElement("span", {
+    className: "pill red",
+    title: "Sospeso in Gestione del Personale: non entra nella pianificazione finché non rientra"
+  }, p.sospesoFino ? "sospeso fino al " + p.sospesoFino.split('-').reverse().join('/') : "sospeso"), p.fuoriHr && React.createElement("span", {
     className: "pill red",
     title: "In Gestione del Personale questa persona non risulta più in questa sede, oppure non ha categoria o non è attiva. Sistemala lì, oppure eliminala da qui"
   }, "non risulta in Gestione del Personale"), p.tipo === 'sanitario' && p.profilo && React.createElement("span", {
@@ -2372,7 +2390,7 @@ function FreeView({
       e = t2m(q.to);
     if (e <= s) return [];
     return str.ambulatori.filter(r => {
-      if (q.disc && r.discipline.length && roomExclusive(r) && !r.discipline.includes(q.disc)) return false;
+      if (q.disc && r.discipline.length && roomExclusive(r) && !r.discipline.some(y => discKey(y) === discKey(q.disc))) return false;
       if (!q.eq.every(x => r.attrezzature.includes(x))) return false;
       return plan.free.some(f => f.roomId === r.id && f.d === +q.d && f.s <= s && f.e >= e);
     });

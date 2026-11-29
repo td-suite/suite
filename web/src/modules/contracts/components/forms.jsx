@@ -107,7 +107,7 @@ function AltreSedi({ sites, primary, value = [], onChange }) {
   );
 }
 
-export function PersonForm({ value: v, onChange, kind, ristretto = false }) {
+export function PersonForm({ value: v, onChange, kind, ristretto = false, dopoSede = null }) {
   const s = set(v, onChange);
   const areas = useApi('/areas');
   const people = useApi('/resources?status=ATTIVO,IMPEGNO');
@@ -137,6 +137,7 @@ export function PersonForm({ value: v, onChange, kind, ristretto = false }) {
       <Field label="Telefono fisso"><input value={v.phone_office || ''} placeholder="numero diretto" onChange={(e) => s('phone_office', e.target.value)} /></Field>
       <Field label="Interno"><input value={v.phone_ext || ''} maxLength={10} placeholder="centralino" onChange={(e) => s('phone_ext', e.target.value)} /></Field>
       <Field label="Sede" help="Sede di appartenenza (Amministrazione > Sedi)"><SiteSelect sites={sites.data || []} value={v.site_id} onChange={(id) => s('site_id', id)} /></Field>
+      {dopoSede}
       {kind !== 'TIROCINANTE' && <AltreSedi sites={sites.data || []} primary={v.site_id} value={v.work_site_ids || []} onChange={(ids) => s('work_site_ids', ids)} />}
       {!kind || kind === 'DIPENDENTE' ? <>
         <Field label="Categoria per Room Planning" help="Accettazione e Personale sanitario compaiono nel personale delle loro sedi in Room Planning; senza categoria la persona non entra in Room">

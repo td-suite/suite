@@ -129,3 +129,9 @@ Richiesta del CEO del 29/11/2026. Elenco chiuso in `lib/access.js` (come LP): tu
 - Lo assegna solo il titolare (modulo riservato), in Amministrazione > Utenti.
 
 Elenco delle risorse: nuovo filtro **Sede** (sede di appartenenza, altre sedi in cui opera, sede di lavoro del contratto).
+
+## Sospensione temporanea (v0.99.24)
+
+Pulsante "Sospendi" nella scheda persona (profili Amministratore e Risorse umane): motivo (maternità o paternità, malattia, infortunio, aspettativa, altro), dal, rientro previsto (vuoto = fino a riattivazione), note. Colonne `person_ext.suspended_from`, `suspended_until`, `suspension_reason`, `suspension_note`. La persona resta ATTIVA in organico; è "sospesa" dal giorno d'inizio all'ultimo giorno di assenza, poi torna attiva da sola; "Riattiva ora" chiude prima. Il motivo è un dato particolare: lo leggono solo ADMIN e HR; elenco e Room Planning ricevono solo "sospeso fino al". In Room la persona resta nell'elenco con l'avviso e non entra nella pianificazione settimanale. Registro `RESOURCE_SUSPEND` e `RESOURCE_RESUME`.
+
+Nella finestra "Modifica anagrafica" il Ruolo e la Data di ingresso stanno subito dopo la Sede; per i dipendenti il ruolo si sceglie dal catalogo Ruoli.
