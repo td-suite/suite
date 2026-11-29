@@ -5,7 +5,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { one, many, q, tx } from '../db.js';
 import { ah, bad, notFound, audit, parse, HttpError } from '../lib/util.js';
-import { requireWrite, requireRole, Params, readLog, soloLp } from '../lib/access.js';
+import { requireWrite, requireRole, Params, readLog, soloLp, anagrafica, senzaEconomici } from '../lib/access.js';
 import { config } from '../config.js';
 import { parseDocument, ocrAvailable } from '../lib/contractParse.js';
 import { buildTemplate, readBulk } from '../lib/bulkImport.js';
@@ -341,7 +341,8 @@ r.get('/', ah(async (req, res) => {
   // chi è in fase "Lettera di impegno" non figura nell'elenco del personale (CEO, 20/11/2026): sta in Scouting > Lettere di impegno
   if (req.query.status !== 'IMPEGNO') w.push(`r.status <> 'IMPEGNO'`);
   if (req.query.area_id) { const pid = P.add(Number(req.query.area_id)); w.push(`EXISTS (WITH RECURSIVE d AS (SELECT id FROM areas WHERE id = ${pid} UNION ALL SELECT a.id FROM areas a JOIN d ON a.parent_id = d.id) SELECT 1 FROM d WHERE d.id = r.area_id OR d.id IN (SELECT area_id FROM person_areas WHERE person_id = r.id))`); }
-  if (req.query.site_id) w.push(`r.site_id = ${P.add(Number(req.query.site_id))}`);
+  // v0.99.23: filtro Sede = sede di appartenenza, altre sedi in cui opera, sede di lavoro del contratto
+  if (req.query.site_id) { const sid = P.add(Number(req.query.site_id)); w.push(`(r.site_id = ${sid} OR EXISTS (SELECT 1 FROM person_ext x WHERE x.person_id = r.id AND ${sid} = ANY(x.work_site_ids)) OR EXISTS (SELECT 1 FROM employments e2 WHERE e2.resource_id = r.id AND e2.work_site_id = ${sid}))`); }
   if (req.query.person_kind) w.push(`r.person_kind = ${P.add(req.query.person_kind)}`);
   if (req.query.sex) w.push(`r.sex = ${P.add(req.query.sex)}`);
   // v0.99.18 · filtri per professione e specializzazione (liberi professionisti). Chi ha ancora la disciplina scritta a mano si trova
@@ -357,6 +358,8 @@ r.get('/', ah(async (req, res) => {
   const S = await getSettings();
   const out = await enrich(rows, S);
   if (req.user.role === 'VIEWER') for (const x of out) { delete x.ral; delete x.ral_current; delete x.cost_annual; delete x.cost_monthly; delete x.cost_mbo_max; delete x.cost_year; delete x.est_monthly_cost; delete x.iban; }
+  // profilo ANAG: dei dipendenti e dei tirocinanti nessun dato economico o contrattuale (dei liberi professionisti sì, come il profilo LP)
+  if (anagrafica(req.user)) for (const x of out) if (x.kind !== 'LP') senzaEconomici(x);
   res.json(out);
 }));
 
@@ -388,6 +391,12 @@ r.get('/:id', ah(async (req, res) => {
   }
   if (req.user.role === 'VIEWER' && employment) { for (const k of ['ral', 'base_pay', 'superminimo', 'function_allowance', 'ral_steps', 'mbo_pct']) delete employment[k]; }
   if (req.user.role === 'VIEWER') delete res_.iban;
+  if (anagrafica(req.user) && row.kind !== 'LP') {
+    senzaEconomici(res_);
+    const e = employment ? { job_title: employment.job_title, work_site_id: employment.work_site_id, work_site_name: employment.work_site_name, work_site: employment.work_site, start_date: employment.start_date } : null;
+    await readLog(req, 'resource', id);
+    return res.json({ resource: res_, employment: e, lp: null, tirocinio: null, letters: [], documents: [], attachments: [], deadlines: [], checklist: [], payroll: null, org_units: [], reminders: [], category_labels: CATEGORY_LABELS, solo_anagrafica: true });
+  }
   // Aree di cui la persona è referente (Impostazioni > Modifica area): è il dato che alimenta l'organigramma
   const org_units = await many(`SELECT t.id, t.name, t.path, a.kind, t.level FROM areas a JOIN areas_tree t ON t.id=a.id WHERE a.head_person_id=$1 ORDER BY t.sort_path`, [id]);
   await readLog(req, 'resource', id);   // audit di lettura della Suite: dati contrattuali riservati

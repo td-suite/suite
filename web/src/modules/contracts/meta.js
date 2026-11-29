@@ -11,8 +11,14 @@ const nonMdl = (u) => !soloMdl(u);
 // altri profili, perché un responsabile di funzione può avere già un profilo diverso (es. LP); chi non è responsabile trova la pagina vuota.
 const soloCv = (u) => u?.grants?.contracts?.profile === 'CV';
 const nonCv = (u) => !soloCv(u);
+// Profilo ANAG (v0.99.23): le voci del profilo LP più elenco persone, elenco dipendenti e nuovo dipendente (solo anagrafica)
+const soloAnag = (u) => u?.grants?.contracts?.profile === 'ANAG';
+const PER_ANAG = ['risorse', 'dipendenti', 'dipendenti/nuovo'];
 const conLp = (nav) => [{ to: 'scadenze-mdl', icon: 'shield', label: 'Scadenze medicina del lavoro', badge: 'mdl_in_scadenza', when: soloMdl },
-  ...nav.map((i) => (i.sempre ? i : (i.group ? i.group === 'Liberi professionisti' : PER_LP.includes(i.to)) ? { ...i, when: (u) => nonMdl(u) && nonCv(u) } : { ...i, when: (u) => nonLp(u) && nonMdl(u) && nonCv(u) }))];
+  ...nav.map((i) => (i.sempre ? i
+    : (i.group ? i.group === 'Liberi professionisti' : PER_LP.includes(i.to)) ? { ...i, when: (u) => nonMdl(u) && nonCv(u) }
+      : (i.group ? i.group === 'Dipendenti' : PER_ANAG.includes(i.to)) ? { ...i, when: (u) => nonLp(u) && nonMdl(u) && nonCv(u) }
+        : { ...i, when: (u) => nonLp(u) && nonMdl(u) && nonCv(u) && !soloAnag(u) }))];
 
 export default {
   key: 'contracts',
@@ -31,12 +37,12 @@ export default {
     { to: 'scouting/lettere/nuova', icon: 'mail', label: 'Lettere di impegno', profiles: ['ADMIN', 'HR'] },
     { to: 'scouting/lettere', icon: 'list', label: 'Elenco lettere di impegno', end: true, badge: 'lettere_aperte' },
     { group: 'Dipendenti' },
-    { to: 'dipendenti/nuovo', icon: 'plus', label: 'Nuovo dipendente', profiles: ['ADMIN', 'HR'] },
+    { to: 'dipendenti/nuovo', icon: 'plus', label: 'Nuovo dipendente', profiles: ['ADMIN', 'HR', 'ANAG'] },
     { to: 'dipendenti', icon: 'doc', label: 'Elenco dipendenti', end: true },
     { to: 'ccnl', icon: 'file', label: 'CCNL di riferimento' },
     { to: 'busta-paga', icon: 'stats', label: 'Simulatore busta paga' },
     { group: 'Liberi professionisti' },
-    { to: 'lp/nuovo', icon: 'plus', label: 'Nuovo professionista', profiles: ['ADMIN', 'HR', 'LP'] },
+    { to: 'lp/nuovo', icon: 'plus', label: 'Nuovo professionista', profiles: ['ADMIN', 'HR', 'LP', 'ANAG'] },
     { to: 'lp', icon: 'user', label: 'Elenco LP', end: true },
     { group: 'Tirocinanti' },
     { to: 'tirocinanti/nuovo', icon: 'plus', label: 'Nuovo tirocinante', profiles: ['ADMIN', 'HR'] },

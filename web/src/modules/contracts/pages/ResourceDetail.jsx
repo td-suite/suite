@@ -30,6 +30,19 @@ export default function ResourceDetail() {
   if (d.error) return <div className="page"><ErrorBox error={d.error} /></div>;
   if (!d.data) return <div className="page"><Loading /></div>;
   const { resource: r, employment: e, lp, letters, documents, attachments, deadlines, checklist, payroll, reminders = [], category_labels: CL } = d.data;
+  // profilo ANAG su un dipendente: solo l'anagrafica, senza contratto, retribuzione, dossier e scadenze (il server non li manda)
+  if (d.data.solo_anagrafica) return (
+    <div className="page">
+      <div className="page-head"><div><h1>{r.last_name} {r.first_name}</h1><div className="sub">{PERSON_KIND_LABEL(r)} · {r.site_name || 'sede da indicare'}{e?.job_title ? ` · ${e.job_title}` : ''}</div></div>
+        <div className="row"><Link className="btn ghost" to={`${BASE}/dipendenti`}>Elenco dipendenti</Link><button className="btn" onClick={() => setModal('person')}>Modifica anagrafica</button></div></div>
+      <div className="alert info small" style={{ marginBottom: 12 }}>Con il tuo profilo vedi e modifichi anagrafica, sede, categoria e ruolo. Contratto di lavoro, retribuzione e dossier sono riservati a chi gestisce le Risorse umane.</div>
+      <Card title="Anagrafica">
+        <Row k="Sede" v={r.site_name} /><Row k="Area" v={r.area_path || r.area_name} /><Row k="Ruolo" v={e?.job_title} /><Row k="Categoria per Room Planning" v={r.staff_category === 'ACCETTAZIONE' ? 'Accettazione' : r.staff_category === 'SANITARIO' ? `Personale sanitario · ${[r.profession, r.specialty].filter(Boolean).join(' · ')}` : 'Nessuna'} />
+        <Row k="Email" v={r.email} /><Row k="Cellulare" v={r.phone} /><Row k="Telefono" v={r.phone_office} /><Row k="Codice fiscale" v={r.tax_code} /><Row k="Riporta a" v={r.manager_name} /><Row k="Ingresso" v={itDate(r.hired_at)} />
+      </Card>
+      {modal === 'person' && <EditPerson r={{ ...r, job_title: e?.job_title || '' }} ristretto onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); toast('Anagrafica aggiornata'); }} />}
+    </div>
+  );
   const isEmp = r.kind === 'DIPENDENTE';
   const isTir = r.kind === 'TIROCINANTE';
   // medicina del lavoro: dipendenti e tirocinanti, visibile a chi scrive (profili Amministratore e Risorse umane) e al titolare
@@ -292,7 +305,8 @@ export default function ResourceDetail() {
   );
 }
 
-function EditPerson({ r, onClose, onSaved }) {
+const PERSON_KIND_LABEL = (r) => (r.person_kind === 'DIRIGENTE' ? 'Dirigente' : 'Dipendente');
+function EditPerson({ r, onClose, onSaved, ristretto = false }) {
   const [v, setV] = useState({ ...r, kind: r.person_kind || r.kind, extra_area_ids: (r.extra_areas || []).map((x) => x.id), job_title: r.kind === 'LP' ? (r.discipline || '') : (r.job_title || ''), birth_date: r.birth_date ? String(r.birth_date).slice(0, 10) : '', hired_at: r.hired_at ? String(r.hired_at).slice(0, 10) : '' });
   const [err, setErr] = useState(null);
   const save = async () => {
@@ -302,7 +316,7 @@ function EditPerson({ r, onClose, onSaved }) {
     const body = Object.fromEntries(keys.map((k) => [k, v[k] === '' ? null : v[k]]));
     try { await api.put(`/resources/${r.id}`, body); onSaved(); } catch (e) { setErr(e); }
   };
-  return <Modal title="Modifica anagrafica" onClose={onClose} wide footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" onClick={save}>Salva</button></>}><ErrorBox error={err} /><PersonForm value={v} onChange={setV} kind={r.kind} /><div className="form-grid" style={{ marginTop: 12 }}><Field label="Ruolo" help={r.kind === 'LP' ? 'Professione e specializzazione si scelgono in Dati dell\'incarico' : 'Mansione indicata nel contratto di assunzione'}><input value={v.job_title || ''} disabled={r.kind === 'LP'} onChange={(e) => setV({ ...v, job_title: e.target.value })} /></Field><Field label="Data di ingresso"><input type="date" value={v.hired_at || ''} onChange={(e) => setV({ ...v, hired_at: e.target.value })} /></Field></div></Modal>;
+  return <Modal title="Modifica anagrafica" onClose={onClose} wide footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" onClick={save}>Salva</button></>}><ErrorBox error={err} /><PersonForm value={v} onChange={setV} kind={r.kind} ristretto={ristretto} /><div className="form-grid" style={{ marginTop: 12 }}><Field label="Ruolo" help={r.kind === 'LP' ? 'Professione e specializzazione si scelgono in Dati dell\'incarico' : 'Mansione indicata nel contratto di assunzione'}><input value={v.job_title || ''} disabled={r.kind === 'LP'} onChange={(e) => setV({ ...v, job_title: e.target.value })} /></Field><Field label="Data di ingresso"><input type="date" value={v.hired_at || ''} onChange={(e) => setV({ ...v, hired_at: e.target.value })} /></Field></div></Modal>;
 }
 
 function EditEmployment({ id, e, onClose, onSaved }) {

@@ -107,7 +107,7 @@ function AltreSedi({ sites, primary, value = [], onChange }) {
   );
 }
 
-export function PersonForm({ value: v, onChange, kind }) {
+export function PersonForm({ value: v, onChange, kind, ristretto = false }) {
   const s = set(v, onChange);
   const areas = useApi('/areas');
   const people = useApi('/resources?status=ATTIVO,IMPEGNO');
@@ -167,10 +167,10 @@ export function PersonForm({ value: v, onChange, kind }) {
     <div className="form-grid">
       <Field label="Nazionalità"><input value={v.nationality || ''} placeholder="italiana" onChange={(e) => s('nationality', e.target.value)} /></Field>
       <Field label="Cellulare aziendale"><input value={v.mobile_company || ''} onChange={(e) => s('mobile_company', e.target.value)} /></Field>
-      <Field label="IBAN"><input value={v.iban || ''} maxLength={34} onChange={(e) => s('iban', e.target.value.toUpperCase())} className="mono" /></Field>
+      {!ristretto && <Field label="IBAN"><input value={v.iban || ''} maxLength={34} onChange={(e) => s('iban', e.target.value.toUpperCase())} className="mono" /></Field>}
       <Field label={kind === 'LP' ? 'Codice interno' : 'Matricola'}><input value={v.badge_number || ''} onChange={(e) => s('badge_number', e.target.value)} /></Field>
       <Field label="Contatto per emergenze" className="span2"><input value={v.emergency_contact || ''} placeholder="nome, legame, telefono" onChange={(e) => s('emergency_contact', e.target.value)} /></Field>
-      <Field label="Note HR" className="span2"><textarea value={v.notes || ''} onChange={(e) => s('notes', e.target.value)} /></Field>
+      {!ristretto && <Field label="Note HR" className="span2"><textarea value={v.notes || ''} onChange={(e) => s('notes', e.target.value)} /></Field>}
     </div>
     </>
   );

@@ -117,3 +117,15 @@ Richiesta del CEO del 29/11/2026. Codice: `server/src/modules/contracts/lib/cand
 **Punto zero.** Dal CV Box, pulsante "Punto zero": anteprima di chi riceve che cosa, poi invio di un messaggio per responsabile con le candidature aperte non ancora valutate. Non parte da solo alla pubblicazione.
 
 **Scadenzario.** Le scadenze del personale nello Scadenzario della Suite si vedono solo con il livello titolare o con un profilo ADMIN, HR o VIEWER del modulo. Prima della v0.99.19 le vedeva anche un amministratore della Suite senza profilo.
+
+## Profilo ANAG: liberi professionisti e anagrafica dei dipendenti, senza retribuzioni (v0.99.23)
+
+Richiesta del CEO del 29/11/2026. Elenco chiuso in `lib/access.js` (come LP): tutto ciò che non è previsto risponde 403.
+
+- **Liberi professionisti**: tutto ciò che fa il profilo LP, compensi compresi.
+- **Dipendenti**: elenco e scheda senza dati economici o contrattuali (RAL, costi, livello, tipo di contratto, ore, MBO, IBAN, note HR, motivo di cessazione); nuova persona con anagrafica, sede, categoria e ruolo, senza contratto di lavoro; modifica degli stessi dati. Mai contratto, busta paga, lettere di impegno, dossier, scadenze, cessazione, eliminazione, CCNL, importazioni, impostazioni.
+- IBAN e note HR non si leggono e non si scrivono da questo profilo (il server li scarta dal corpo della richiesta).
+- Scadenze ed estratto dei costi: solo liberi professionisti. Scadenzario della Suite: nessuna riga del personale.
+- Lo assegna solo il titolare (modulo riservato), in Amministrazione > Utenti.
+
+Elenco delle risorse: nuovo filtro **Sede** (sede di appartenenza, altre sedi in cui opera, sede di lavoro del contratto).

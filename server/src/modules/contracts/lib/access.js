@@ -19,7 +19,7 @@ export function publicUser(u) {
 export const requireRole = (...roles) => (req, _res, next) => (roles.includes(req.user?.role) ? next() : next(forbidden()));
 // ADMIN e HR possono scrivere; VIEWER è in sola lettura. Il profilo LP scrive SOLO sui liberi professionisti (v0.99.12): il perimetro
 // lo decide lpGuard, che gira prima di ogni route del modulo, quindi qui basta lasciarlo passare.
-export const canWrite = (u) => ['ADMIN', 'HR', 'LP'].includes(u?.role);
+export const canWrite = (u) => ['ADMIN', 'HR', 'LP', 'ANAG'].includes(u?.role);
 export const requireWrite = (req, _res, next) => (canWrite(req.user) ? next() : next(forbidden('Profilo in sola lettura')));
 export const isAdmin = (u) => u?.role === 'ADMIN';
 // Casella People: approvano l'upload nel dossier e la chiusura della scadenza il CEO (titolare della Suite, OWNER) e l'HR Manager
@@ -42,6 +42,19 @@ export async function readLog(req, entity, entityId) {
 // e tirocinanti. Le route con una persona o un documento nell'indirizzo passano solo se la persona è un LP (kind della vista
 // resources_v); una persona nuova o modificata deve essere, e restare, un LP; elenchi ed estratto sono filtrati dalle route (soloLp).
 export const soloLp = (u) => u?.role === 'LP';
+// ---------------------------------------------------------------- profilo ANAG: liberi professionisti + anagrafica dei dipendenti
+// Richiesta del CEO (29/11/2026): chi amministra le sedi (es. per Room Planning) deve poter INSERIRE i dipendenti, ma "NON vedere e
+// non poter decidere le politiche retributive: solo anagrafica, sede, ruolo". Il profilo ANAG fa tutto ciò che fa il profilo LP sui
+// liberi professionisti e in più, sui dipendenti: elenco e scheda senza alcun dato economico o contrattuale, nuova persona (senza
+// contratto di lavoro) e modifica di anagrafica, sede, categoria e ruolo. Mai contratto, RAL, costi, busta paga, MBO, benefit,
+// lettere di impegno, dossier, scadenze, cessazione, eliminazione. Elenco chiuso come per LP: ciò che non è previsto risponde 403.
+export const anagrafica = (u) => u?.role === 'ANAG';
+/** Profili che dei costi e dei compensi vedono solo quelli dei liberi professionisti (elenchi, scadenze, estratto) */
+export const limitatoLp = (u) => soloLp(u) || anagrafica(u);
+const DIP_PERSONA = /^\/resources\/(\d+)$/;
+const ECONOMICI = ['ral', 'ral_current', 'cost_annual', 'cost_monthly', 'cost_mbo_max', 'cost_year', 'est_monthly_cost', 'iban', 'level', 'contract_type', 'monthly_payments', 'mbo_pct', 'mbo_amount', 'mbo_enabled', 'ral_steps', 'probation_end', 'weekly_hours', 'cost_coefficient', 'cost_coefficient_used', 'emp_end', 'tir_indennita', 'termination_reason', 'termination_notes', 'interview_notes', 'notes'];
+/** Toglie da una riga di elenco o da una scheda di un NON libero professionista tutto ciò che è retributivo o contrattuale */
+export function senzaEconomici(x) { for (const k of ECONOMICI) delete x[k]; return x; }
 const LP_LIBERE = [/^\/badges$/, /^\/state$/, /^\/auth\/(me|config)$/, /^\/areas$/, /^\/work-sites$/, /^\/job-roles$/, /^\/resources\/?$/, /^\/stats\/(deadlines|costs\.xlsx)$/];
 // letture e scritture sulla scheda di una persona: anagrafica, incarico, cessazione e riattivazione, dossier, scadenze, contratto di incarico
 const LP_PERSONA = [/^\/resources\/(\d+)$/, /^\/resources\/(\d+)\/(lp|terminate|reactivate)$/, /^\/resources\/(\d+)\/attachments(?:\/analyze|\/analyze-all|\/\d+(?:\/download|\/analyze)?)?$/,
@@ -78,8 +91,24 @@ export async function lpGuard(req, _res, next) {
       const path = req.path.replace(/\/+$/, '') || '/';
       return next(req.method === 'GET' && MDL_LIBERE.some((re) => re.test(path)) ? undefined : forbidden(NIENTE_MDL));
     }
-    if (!soloLp(req.user)) return next();
+    if (!soloLp(req.user) && !anagrafica(req.user)) return next();
     const path = req.path.replace(/\/+$/, '') || '/';
+    if (anagrafica(req.user)) {
+      // dipendenti: scheda (lettura senza dati economici, la filtra la route) e modifica dell'anagrafica; nuova persona senza contratto
+      const m = path.match(DIP_PERSONA);
+      if (m && ['GET', 'PUT'].includes(req.method)) {
+        const r = await one('SELECT kind FROM resources_v WHERE id=$1', [Number(m[1])]);
+        if (r && r.kind === 'DIPENDENTE') {
+          if (req.method === 'PUT') { if (req.body?.kind && tipoHr(req.body.kind) !== 'DIPENDENTE') return next(forbidden('Con questo profilo un dipendente resta un dipendente')); delete req.body.iban; delete req.body.notes; delete req.body.status; delete req.body.terminated_at; }
+          return next();
+        }
+      }
+      if (req.method === 'POST' && path === '/resources' && tipoHr(req.body?.person?.kind) === 'DIPENDENTE') {
+        if (req.body.employment || req.body.tirocinio || req.body.lp) return next(forbidden('Con questo profilo il dipendente si inserisce con anagrafica, sede e ruolo: il contratto di lavoro lo registra chi gestisce le retribuzioni'));
+        delete req.body.person.iban; delete req.body.person.notes;
+        return next();
+      }
+    }
     if (req.method === 'GET' && LP_LIBERE.some((re) => re.test(path))) return next();
     // nuova persona: deve essere un libero professionista, senza rapporto di lavoro dipendente né tirocinio
     if (req.method === 'POST' && LP_NUOVA.some((re) => re.test(path))) {

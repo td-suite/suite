@@ -164,6 +164,6 @@ describe('Dal database: HR decide, Room segue', { skip: SALTA }, () => {
   test('rubriche Outlook e Gmail: aperte a chi gestisce il personale, chiuse ai profili ristretti', async () => {
     const R = await import('../src/routes/rubriche.js'); assert.ok(R.default);
     const src = (await import('node:fs')).readFileSync(new URL('../src/routes/rubriche.js', import.meta.url), 'utf8');
-    assert.match(src, /conPersonale = \(u\) => \['ADMIN', 'HR', 'LP'\]/);
+    assert.match(src, /conPersonale = \(u\) => \['ADMIN', 'HR', 'LP', 'ANAG'\]/);
   });
 });

@@ -3,7 +3,8 @@
 import React from 'react';
 import { Forbidden } from '../../pages/Misc.jsx';   // pagina riservata aperta da URL: "Sezione non abilitata" (debug M2)
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, canWrite, isAdmin, soloLp, soloMdl, soloCv } from './auth.jsx';
+import { AuthProvider, canWrite, isAdmin, soloLp, soloMdl, soloCv, anagrafica } from './auth.jsx';
+import NuovoDipendente from './pages/NuovoDipendente.jsx';
 import Valutazioni from './pages/Valutazioni.jsx';
 import MdlScadenze from './pages/MdlScadenze.jsx';
 import { ToastProvider } from './components/ui.jsx';
@@ -46,6 +47,20 @@ export default function Module({ moduleKey, mode, moduleUser }) {
               <Route path="scadenze-mdl" element={<MdlScadenze />} />
               <Route path="scouting/valutazioni" element={<Valutazioni />} />
               <Route path="*" element={<Navigate to={`/${moduleKey}/scadenze-mdl`} replace />} />
+            </Routes>
+          ) : anagrafica(user) ? (
+            // profilo ANAG: liberi professionisti come il profilo LP, più elenco, scheda e inserimento dei dipendenti senza dati retributivi
+            <Routes>
+              <Route path="risorse" element={<Resources key="all" />} />
+              <Route path="dipendenti" element={<Resources key="emp" kind="DIPENDENTE" />} />
+              <Route path="dipendenti/nuovo" element={<NuovoDipendente />} />
+              <Route path="lp" element={<Resources key="lp" kind="LP" />} />
+              <Route path="lp/nuovo" element={<NewResource key="lp" kind="LP" />} />
+              <Route path="risorse/nuova" element={<Navigate to={`/${moduleKey}/dipendenti/nuovo`} replace />} />
+              <Route path="risorse/:id" element={<ResourceDetail />} />
+              <Route path="scadenze" element={<Deadlines />} />
+              <Route path="scouting/valutazioni" element={<Valutazioni />} />
+              <Route path="*" element={<Navigate to={`/${moduleKey}/risorse`} replace />} />
             </Routes>
           ) : soloLp(user) ? (
             // profilo LP: elenco dei liberi professionisti, nuovo professionista, scheda (modificabile) e scadenze (il server rifiuta tutto il resto)

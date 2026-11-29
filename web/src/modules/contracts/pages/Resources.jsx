@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth, seesCosts, canWrite, soloLp } from '../auth.jsx';
+import { useAuth, seesCosts, canWrite, soloLp, anagrafica } from '../auth.jsx';
 import { PROFESSIONI, ALTRO, professione } from '../professioni.js';
 import { useApi, Card, Loading, ErrorBox, Empty, Field, KindBadge, StatusBadge, Badge, Modal, useToast } from '../components/ui.jsx';
 import { qs, api, BASE, API_BASE } from '../api.js';
@@ -10,12 +10,14 @@ export default function Resources({ kind }) {
   const { user } = useAuth();
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  const [f, setF] = useState({ q: '', area_id: sp.get('area_id') || '', status: 'ATTIVO', sex: '', profession: '', specialty: '' });
+  const [f, setF] = useState({ q: '', area_id: sp.get('area_id') || '', site_id: sp.get('site_id') || '', status: 'ATTIVO', sex: '', profession: '', specialty: '' });
+  const sedi = useApi('/work-sites');
   const prof = professione(f.profession);
   const [sort, setSort] = useState({ key: 'last_name', dir: 1 });
   const areas = useApi('/areas');
   const list = useApi(`/resources${qs({ ...f, kind })}`, [kind]);
-  const costs = seesCosts(user);
+  // profilo ANAG: i costi si vedono solo nell'elenco dei liberi professionisti (dei dipendenti il server non li manda)
+  const costs = seesCosts(user) && !(anagrafica(user) && kind !== 'LP');
   const rows = useMemo(() => {
     const r = [...(list.data || [])];
     const k = sort.key;
@@ -28,21 +30,22 @@ export default function Resources({ kind }) {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>{title}</h1><div className="sub">{rows.length} persone dell'anagrafica unica{costs ? ` · costo annuo stimato ${eur(totCost)}` : ''}. Clicca una riga per aprire la scheda e il dossier HR.</div></div>
+        <div><h1>{title}</h1><div className="sub">{rows.length} persone dell'anagrafica unica{costs ? ` · costo annuo stimato ${eur(totCost)}` : ''}. Clicca una riga per aprire la scheda{anagrafica(user) && kind !== 'LP' ? '' : ' e il dossier HR'}.</div></div>
         <div className="row">
           {costs && kind !== 'TIROCINANTE' && <a className="btn ghost" href={`${API_BASE}/stats/costs.xlsx${kind ? `?kind=${kind}` : ''}`} title={kind === 'LP' ? 'Solo liberi professionisti, con tutti i compensi (fissi, orari, a prestazione, variabili)' : kind === 'DIPENDENTE' ? 'Solo dipendenti' : 'Tutto l\'organico'}>Esporta Excel</a>}
           {canWrite(user) && kind === 'DIPENDENTE' && <>
             <a className="btn ghost" data-testid="cedolini-xlsx" href={`${API_BASE}/stats/cedolini.xlsx`} title="Simulazione dei cedolini del mese in corso: per ogni dipendente netto in busta da pagare e F24 (contributi, IRPEF, addizionali). Stima per la cassa, non sostituisce il consulente del lavoro.">Cedolini del mese · XLSX</a>
             <a className="btn ghost" data-testid="cedolini-pdf" href={`${API_BASE}/stats/cedolini.pdf`} title="La stessa simulazione in PDF">Cedolini del mese · PDF</a>
           </>}
-          {canWrite(user) && !soloLp(user) && kind && kind !== 'TIROCINANTE' && <BulkImport kind={kind} onDone={() => list.reload()} />}
-          {canWrite(user) && <Link className="btn" to={kind === 'TIROCINANTE' ? `${BASE}/tirocinanti/nuovo` : `${BASE}/risorse/nuova${kind ? `?kind=${kind}` : ''}`}>{kind === 'TIROCINANTE' ? '+ Nuovo tirocinante' : kind === 'LP' ? '+ Nuovo professionista' : '+ Nuova risorsa'}</Link>}
+          {canWrite(user) && !soloLp(user) && !anagrafica(user) && kind && kind !== 'TIROCINANTE' && <BulkImport kind={kind} onDone={() => list.reload()} />}
+          {canWrite(user) && !(anagrafica(user) && kind === 'TIROCINANTE') && <Link className="btn" to={anagrafica(user) ? (kind === 'LP' ? `${BASE}/lp/nuovo` : `${BASE}/dipendenti/nuovo`) : kind === 'TIROCINANTE' ? `${BASE}/tirocinanti/nuovo` : `${BASE}/risorse/nuova${kind ? `?kind=${kind}` : ''}`}>{kind === 'TIROCINANTE' ? '+ Nuovo tirocinante' : kind === 'LP' ? '+ Nuovo professionista' : anagrafica(user) ? '+ Nuovo dipendente' : '+ Nuova risorsa'}</Link>}
         </div>
       </div>
       <div className="filters">
         <Field label="Cerca"><input placeholder="Cognome, nome, CF, mansione…" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} /></Field>
         <Field label="Area"><select value={f.area_id} onChange={(e) => setF({ ...f, area_id: e.target.value })}><option value="">Tutte</option>{(areas.data || []).map((a) => <option key={a.id} value={a.id}>{'\u00a0\u00a0'.repeat(a.level - 1)}{a.name}</option>)}</select></Field>
         <Field label="Stato"><select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="ATTIVO">Attivi</option><option value="CESSATO">Cessati</option><option value="CANDIDATO">Candidati</option><option value="CANDIDATO,ATTIVO,CESSATO">Tutti</option></select></Field>
+        <Field label="Sede"><select value={f.site_id} onChange={(e) => setF({ ...f, site_id: e.target.value })} title="Sede di appartenenza, altre sedi in cui opera o sede di lavoro del contratto"><option value="">Tutte</option>{(sedi.data || []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
         <Field label="Sesso"><select value={f.sex} onChange={(e) => setF({ ...f, sex: e.target.value })}><option value="">Tutti</option><option value="F">Donne</option><option value="M">Uomini</option></select></Field>
         {kind === 'LP' && <Field label="Professione"><select value={f.profession} onChange={(e) => setF({ ...f, profession: e.target.value, specialty: '' })}><option value="">Tutte</option>{[...new Set(PROFESSIONI.map((x) => x.gruppo))].map((g) => <optgroup key={g} label={g}>{PROFESSIONI.filter((x) => x.gruppo === g).map((x) => <option key={x.professione} value={x.professione}>{x.professione}</option>)}</optgroup>)}<option value={ALTRO}>Altro</option></select></Field>}
         {kind === 'LP' && prof && prof.specialita.length > 0 && <Field label="Specializzazione"><select value={f.specialty} onChange={(e) => setF({ ...f, specialty: e.target.value })}><option value="">Tutte</option>{[...new Set(prof.specialita.map((x) => `${x.area} · ${x.classe}`))].map((c) => <optgroup key={c} label={c}>{prof.specialita.filter((x) => `${x.area} · ${x.classe}` === c).map((x) => <option key={x.nome} value={x.nome}>{x.nome}</option>)}</optgroup>)}</select></Field>}

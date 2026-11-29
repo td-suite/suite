@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ah, audit, parse } from '../lib/util.js';
 import { getSettings, costCoefficient, companyCost, ralAt } from '../lib/payroll.js';
 import { computeDeadlines, missingDocuments } from '../lib/deadlines.js';
-import { soloLp, requireWrite } from '../lib/access.js';
+import { limitatoLp as soloLp, requireWrite } from '../lib/access.js';   // v0.99.23: anche il profilo ANAG vede scadenze e costi dei soli liberi professionisti
 import { simulazioneCedolini, xlsxCedolini, pdfCedolini, meseCorrente } from '../lib/cedolini.js';
 import { segnala, fermaSegnalazione, statoSegnalazioni, runSolleciti } from '../lib/segnalazioni.js';
 import { compensiLp } from './resources.js';

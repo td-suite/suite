@@ -16,7 +16,7 @@ import { requireModuleReady, blockWritesInMirror, getModuleState } from '../../l
 import { registerJob } from '../../lib/jobs.js';
 import { HttpError, forbidden } from '../../lib/util.js';
 import { config } from './config.js';
-import { publicUser, lpGuard, soloLp, soloMdlProfilo, soloCv } from './lib/access.js';
+import { publicUser, lpGuard, limitatoLp as soloLp, soloMdlProfilo, soloCv } from './lib/access.js';
 import { daValutare, classificaSenzaFunzione } from './lib/candidature.js';
 import valutazioniRoutes from './routes/valutazioni.js';
 import { applyDueTerminations, applyDueHires } from './lib/termination.js';
