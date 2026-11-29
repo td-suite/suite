@@ -25,13 +25,16 @@ export default function Resources({ kind }) {
     return r;
   }, [list.data, sort]);
   const th = (key, label, cls = '') => <th className={`sortable ${cls}`} onClick={() => setSort((s) => ({ key, dir: s.key === key ? -s.dir : 1 }))}>{label}{sort.key === key ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>;
+  // v0.99.25: RAL, compensi e costo annuo nascosti finché non si chiede di vederli (chi passa dietro lo schermo non li legge)
+  const [mostra, setMostra] = useState(false); const MASCHERA = '∗∗∗∗∗∗'; const soldi = (v) => (mostra ? eur(v) : MASCHERA);
   const title = kind === 'DIPENDENTE' ? 'Elenco dipendenti' : kind === 'LP' ? 'Elenco liberi professionisti' : kind === 'TIROCINANTE' ? 'Elenco tirocinanti' : 'Elenco delle risorse';
   const totCost = rows.reduce((a, x) => a + Number(x.cost_annual || 0), 0);
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>{title}</h1><div className="sub">{rows.length} persone dell'anagrafica unica{costs ? ` · costo annuo stimato ${eur(totCost)}` : ''}. Clicca una riga per aprire la scheda{anagrafica(user) && kind !== 'LP' ? '' : ' e il dossier HR'}.</div></div>
+        <div><h1>{title}</h1><div className="sub">{rows.length} persone dell'anagrafica unica{costs ? ` · costo annuo stimato ${soldi(totCost)}` : ''}. Clicca una riga per aprire la scheda{anagrafica(user) && kind !== 'LP' ? '' : ' e il dossier HR'}.</div></div>
         <div className="row">
+          {costs && <button type="button" className="btn ghost" aria-pressed={mostra} onClick={() => setMostra(!mostra)}>{mostra ? 'Nascondi RAL e costo' : 'Visualizza RAL e costo'}</button>}
           {costs && kind !== 'TIROCINANTE' && <a className="btn ghost" href={`${API_BASE}/stats/costs.xlsx${kind ? `?kind=${kind}` : ''}`} title={kind === 'LP' ? 'Solo liberi professionisti, con tutti i compensi (fissi, orari, a prestazione, variabili)' : kind === 'DIPENDENTE' ? 'Solo dipendenti' : 'Tutto l\'organico'}>Esporta Excel</a>}
           {canWrite(user) && kind === 'DIPENDENTE' && <>
             <a className="btn ghost" data-testid="cedolini-xlsx" href={`${API_BASE}/stats/cedolini.xlsx`} title="Simulazione dei cedolini del mese in corso: per ogni dipendente netto in busta da pagare e F24 (contributi, IRPEF, addizionali). Stima per la cassa, non sostituisce il consulente del lavoro.">Cedolini del mese · XLSX</a>
@@ -53,22 +56,22 @@ export default function Resources({ kind }) {
       <ErrorBox error={list.error} />
       <Card flush>
         {list.loading && !list.data ? <Loading /> : !rows.length ? <Empty>Nessuna risorsa trovata</Empty> : (
-          <div className="table-wrap"><table className="t">
-            <thead><tr>{th('last_name', 'Risorsa')}<th>Tipo</th>{th('area_name', 'Area')}<th>Ruolo</th>{th('site_name', 'Sede')}{th('manager_name', 'Responsabile')}{th('hired_at', 'Ingresso')}{costs && (kind === 'LP' ? <th>Compensi</th> : th('ral_current', 'RAL', 'num'))}{costs && th('cost_annual', 'Costo annuo', 'num')}<th className="num">Dossier</th></tr></thead>
+          <div className="table-wrap"><table className={`t elenco-risorse ${costs ? 'con-costi' : ''}`}>
+            <thead><tr>{th('last_name', 'Risorsa')}<th>Tipo</th>{th('area_name', 'Area')}<th>Ruolo</th>{th('site_name', 'Sede')}{th('manager_name', 'Riporta a')}{th('hired_at', 'Ingresso')}{costs && (kind === 'LP' ? <th>Compensi</th> : th('ral_current', 'RAL', 'num'))}{costs && th('cost_annual', 'Costo annuo', 'num')}<th className="num">Doc</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id} className="click" onClick={() => nav(`${BASE}/risorse/${r.id}`)}>
                 <td><div className="strong">{r.last_name} {r.first_name}</div><div className="small muted">{r.tax_code || ''}{r.sex ? ` · ${SEX[r.sex]}` : ''}</div></td>
                 <td><KindBadge kind={r.kind} /> {r.sospeso && <Badge tone="amber">Sospeso{r.suspended_until ? ` fino al ${itDate(String(r.suspended_until).slice(0, 10))}` : ''}</Badge>} {r.person_kind && r.person_kind !== r.kind && <Badge tone="blue">{PERSON_KIND[r.person_kind] || r.person_kind}</Badge>} {r.status !== 'ATTIVO' && <StatusBadge status={r.status} />}</td>
-                <td title={[r.area_path, ...(r.extra_areas || []).map((x) => x.path)].filter(Boolean).join(' | ')}>{r.area_path ? <span>{r.area_root !== r.area_name && <span className="muted small">{r.area_path.slice(0, r.area_path.lastIndexOf(' › ') + 3)}</span>}{r.area_name}{(r.extra_areas || []).length > 0 && <span className="muted small"> + {r.extra_areas.map((x) => x.name).join(', ')}</span>}</span> : <span className="muted">–</span>}</td>
+                <td title={[r.area_path, ...(r.extra_areas || []).map((x) => x.path)].filter(Boolean).join(' | ')}>{r.area_path ? <span>{r.area_name}{(r.extra_areas || []).length > 0 && <span className="muted small"> + {r.extra_areas.map((x) => x.name).join(', ')}</span>}</span> : <span className="muted">–</span>}</td>
                 <td>{r.kind === 'DIPENDENTE' ? <>{r.job_title || '–'}<div className="small muted">{r.level ? LEVEL_LABEL[r.level] || r.level : ''}{r.contract_type && r.contract_type !== 'TIND' ? ` · ${CONTRACT[r.contract_type]}` : ''}</div></> : r.kind === 'TIROCINANTE' ? <>Tirocinio{r.tir_ente ? ` · ${r.tir_ente}` : ''}<div className="small muted">{[r.tir_end ? `fino al ${itDate(r.tir_end)}` : null, r.tir_tutor_name ? `tutor ${r.tir_tutor_name}` : 'tutor da individuare', r.tir_pf_stato && r.tir_pf_stato !== 'FIRMATO' ? 'progetto formativo da completare' : null].filter(Boolean).join(' · ')}</div></> : <>{r.discipline || '–'}<div className="small muted">{r.lp_end ? `incarico fino al ${itDate(r.lp_end)}` : ''}</div></>}</td>
                 <td>{r.site_name || <span className="muted">–</span>}</td>
                 <td>{r.manager_name || <span className="muted">–</span>}</td>
                 <td>{itDate(r.hired_at) || <span className="muted">–</span>}</td>
-                {costs && (r.kind === 'DIPENDENTE' ? <td className="num">{eur(r.ral_current)}</td> : r.kind === 'TIROCINANTE' ? <td className="num small muted">{Number(r.tir_indennita) > 0 ? 'indennità' : '–'}</td> : <td className={kind === 'LP' ? 'small' : 'num small'}><Compensi r={r} /></td>)}
-                {costs && <td className="num">{eur(r.cost_annual)}</td>}
-                <td className="num"><Badge tone={r.attachments_count ? 'teal' : 'grey'}>{r.attachments_count} doc</Badge></td>
+                {costs && (r.kind === 'DIPENDENTE' ? <td className="num">{soldi(r.ral_current)}</td> : r.kind === 'TIROCINANTE' ? <td className="num small muted">{Number(r.tir_indennita) > 0 ? 'indennità' : '–'}</td> : <td className={kind === 'LP' ? 'small' : 'num small'}>{mostra ? <Compensi r={r} /> : <span className="muted">{MASCHERA}</span>}</td>)}
+                {costs && <td className="num">{soldi(r.cost_annual)}</td>}
+                <td className="num"><Badge tone={r.attachments_count ? 'teal' : 'grey'}>{r.attachments_count}</Badge></td>
               </tr>))}</tbody>
-            {costs && <tfoot><tr><td colSpan={7}>Totale</td><td className="num">{kind === 'LP' ? '' : eur(rows.filter((x) => x.kind === 'DIPENDENTE').reduce((a, x) => a + Number(x.ral_current || 0), 0))}</td><td className="num">{eur(totCost)}</td><td /></tr></tfoot>}
+            {costs && <tfoot><tr><td colSpan={7}>Totale</td><td className="num">{kind === 'LP' ? '' : soldi(rows.filter((x) => x.kind === 'DIPENDENTE').reduce((a, x) => a + Number(x.ral_current || 0), 0))}</td><td className="num">{soldi(totCost)}</td><td /></tr></tfoot>}
           </table></div>
         )}
       </Card>

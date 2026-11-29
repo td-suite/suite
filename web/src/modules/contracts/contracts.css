@@ -327,3 +327,21 @@ label.btn { cursor: pointer; }
   .tabs button { white-space: nowrap; }
   .page-head .row { width: 100%; }
 }
+
+/* v0.99.25: l'elenco delle risorse sta tutto nella pagina, senza scorrimento orizzontale */
+.ctr table.elenco-risorse { table-layout: fixed; width: 100%; }
+.ctr table.elenco-risorse th, .ctr table.elenco-risorse td { padding: 9px 6px; font-size: 13px; overflow-wrap: anywhere; vertical-align: middle; }
+.ctr table.elenco-risorse th:first-child, .ctr table.elenco-risorse td:first-child { padding-left: 14px; }
+.ctr table.elenco-risorse th { font-size: 10.5px; white-space: normal; overflow-wrap: normal; line-height: 1.25; }
+.ctr table.elenco-risorse th:nth-child(1) { width: 19%; } .ctr table.elenco-risorse th:nth-child(2) { width: 12%; }
+.ctr table.elenco-risorse th:nth-child(3) { width: 14%; } .ctr table.elenco-risorse th:nth-child(4) { width: 18%; }
+.ctr table.elenco-risorse th:nth-child(5) { width: 12%; } .ctr table.elenco-risorse th:nth-child(6) { width: 11%; }
+.ctr table.elenco-risorse th:nth-child(7) { width: 9%; } .ctr table.elenco-risorse th:last-child { width: 5%; }
+.ctr table.elenco-risorse.con-costi th:nth-child(1) { width: 15%; } .ctr table.elenco-risorse.con-costi th:nth-child(2) { width: 10%; } .ctr table.elenco-risorse.con-costi th:nth-child(3) { width: 9%; }
+.ctr table.elenco-risorse.con-costi th:nth-child(4) { width: 11%; } .ctr table.elenco-risorse.con-costi th:nth-child(5) { width: 10%; } .ctr table.elenco-risorse.con-costi th:nth-child(6) { width: 9%; }
+.ctr table.elenco-risorse.con-costi th:nth-child(7) { width: 9%; } .ctr table.elenco-risorse.con-costi th:nth-child(8) { width: 12%; } .ctr table.elenco-risorse.con-costi th:nth-child(9) { width: 10%; }
+.ctr table.elenco-risorse.con-costi th:last-child { width: 5%; }
+.ctr table.elenco-risorse td:nth-child(7) { white-space: nowrap; overflow-wrap: normal; font-size: 12.5px; }
+.ctr table.elenco-risorse td.num { white-space: nowrap; overflow-wrap: normal; font-size: 12.5px; } .ctr table.elenco-risorse td.num.small, .ctr table.elenco-risorse td.small { white-space: normal; font-size: 12px; }
+.ctr table.elenco-risorse .badge { white-space: nowrap; font-size: 11px; padding-left: 7px; padding-right: 7px; }
+.ctr table.elenco-risorse td { overflow: hidden; }
