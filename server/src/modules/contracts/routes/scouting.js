@@ -6,7 +6,8 @@ import { ah, bad, notFound, audit, parse, HttpError } from '../lib/util.js';
 import { requireWrite, requireRole, readLog } from '../lib/access.js';
 import { config } from '../config.js';
 import { inboxStatus, pollRecruitingInbox, testInbox } from '../lib/inbox.js';
-import { extractText, quickFacts, summarizeCv } from '../lib/cv.js';
+import { extractText, quickFacts } from '../lib/cv.js';
+import { analizzaCv, sintesi, ruoloDaCatalogo } from '../lib/cvAnalisi.js';
 import { assegnaFunzione, notificaCandidature, valutazioniDi, ESITI } from '../lib/candidature.js';
 import { personSchema } from './resources.js';
 import { createPerson, updatePerson, reindexPerson } from '../lib/people.js';
@@ -21,7 +22,7 @@ const optDate = () => opt(z.string().regex(dateRe, 'data non valida'));
 const num = () => z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().nullable());
 
 // ---------------- CV Box ----------------
-const CV_COLS = `c.id, c.last_name, c.first_name, c.email, c.phone, c.area_id, a.name AS area_name, c.role_target, c.summary, c.interview_notes, c.rating, c.status, c.source, c.filename, c.mime, c.size, c.resource_id, c.received_at, c.created_at, c.updated_at, c.funzione_id, f.name AS funzione_name,
+const CV_COLS = `c.id, c.last_name, c.first_name, c.email, c.phone, c.area_id, a.name AS area_name, c.role_target, c.summary, c.interview_notes, c.rating, c.status, c.source, c.filename, c.mime, c.size, c.resource_id, c.received_at, c.created_at, c.updated_at, c.ai_status, c.ai_error, c.funzione_id, f.name AS funzione_name,
   (SELECT count(*)::int FROM cv_valutazioni x WHERE x.cv_id=c.id AND x.completata_il IS NOT NULL) AS val_completate,
   (SELECT count(*)::int FROM cv_funzione_valutatori v JOIN public.users u ON u.id=v.suite_user_id AND u.status='ACTIVE' WHERE v.funzione_id=c.funzione_id) AS val_attese`;
 const funzNomi = async () => (await many('SELECT name FROM cv_funzioni WHERE active ORDER BY sort_order')).map((x) => x.name);
@@ -51,7 +52,7 @@ r.post('/cv', requireWrite, upload.single('file'), ah(async (req, res) => {
     text = await extractText(file.buffer, file.mimetype, filename);
     facts = quickFacts(text);
     if (req.body.analyze !== 'false' && config.anthropicKey) {
-      try { ai = await summarizeCv(text, (await many('SELECT name FROM areas WHERE active ORDER BY sort_order')).map((a) => a.name), await funzNomi()); } catch (e) { console.error('[cv] sintesi AI non riuscita:', e.message); aiError = e.message; }
+      try { ai = await sintesi(text); if (ai) ai.role_target = await ruoloDaCatalogo(ai.role_target); } catch (e) { console.error('[cv] sintesi AI non riuscita:', e.message); aiError = e.message; }
     }
   }
   let areaId = d.area_id;
@@ -86,21 +87,14 @@ r.put('/cv/:id', requireWrite, ah(async (req, res) => {
 }));
 
 r.post('/cv/:id/analyze', requireWrite, ah(async (req, res) => {
-  const c = await one('SELECT data, mime, filename, text_excerpt FROM cv_box WHERE id=$1', [Number(req.params.id)]);
-  if (!c) throw notFound();
+  if (!(await one('SELECT 1 FROM cv_box WHERE id=$1', [Number(req.params.id)]))) throw notFound();
   if (!config.anthropicKey) throw bad('Analisi automatica non configurata (ANTHROPIC_API_KEY mancante)');
-  const text = c.data ? await extractText(c.data, c.mime, c.filename || '') : c.text_excerpt;
+  // v0.99.31: stessa analisi dell'arrivo per email e del job che ritenta (lib/cvAnalisi.js); il ruolo proposto è sempre del catalogo
   let ai;
-  try { ai = await summarizeCv(text, (await many('SELECT name FROM areas WHERE active ORDER BY sort_order')).map((a) => a.name), await funzNomi()); } catch (e) { throw new HttpError(e.status || 424, e.message); }
-  if (!ai) throw bad('Il modello non ha restituito una sintesi: riprova');
-  const areaId = ai.area ? (await one('SELECT id FROM areas WHERE lower(name)=lower($1)', [ai.area]))?.id || null : null;
-  await q(`UPDATE cv_box SET summary=coalesce($2, summary), role_target=coalesce($3, role_target), rating=coalesce($4::int, rating), area_id=coalesce($5, area_id),
-    last_name=coalesce(last_name,$6), first_name=coalesce(first_name,$7), email=coalesce(email,$8), phone=coalesce(phone,$9), updated_at=now() WHERE id=$1`,
-    [Number(req.params.id), ai.summary, ai.role_target, null, areaId, ai.last_name, ai.first_name, ai.email, ai.phone]);
+  try { ai = await analizzaCv(Number(req.params.id)); } catch (e) { throw new HttpError(e.status || 424, e.message); }
   res.json(ai);
 }));
 
-// Valutazioni dei responsabili di funzione su un CV (per HR, CEO e sola lettura): chi ha valutato, con quale esito, chi manca
 r.get('/cv/:id/valutazioni', ah(async (req, res) => {
   const c = await one('SELECT id, funzione_id FROM cv_box WHERE id=$1', [Number(req.params.id)]);
   if (!c) throw notFound();

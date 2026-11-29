@@ -301,7 +301,7 @@ export async function campioniStruttura(ids, dal = null) {
     v.n += x.n; somma.set(k, v);
   }
   const righe = [...somma.values()];
-  const abb = new Map((await many(`SELECT e.chiave, e.etichetta, e.articolo_id, a.code AS article_code, a.name AS article_name, a.pack_size, a.pack_label, a.unit
+  const abb = new Map((await many(`SELECT e.chiave, e.etichetta, e.articolo_id, a.code AS article_code, a.name AS article_name, (a.pack_size * coalesce(a.unit_pieces, 1))::int AS pack_size, a.pack_label, a.unit
       FROM etichette_synclab e LEFT JOIN articles a ON a.id = e.articolo_id WHERE e.chiave = ANY($1::text[]) AND e.chiave <> ''`, [righe.filter((x) => !x.derivato).map((x) => x.chiave)])).map((r) => [r.chiave, r]));
   return righe.map((x) => { const e = x.derivato ? null : abb.get(x.chiave); return { ...x, etichetta: x.etichetta || e?.etichetta || '', articolo_id: e?.articolo_id || null, article_code: e?.article_code || null, article_name: e?.article_name || null, pack_size: e?.pack_size || null, pack_label: e?.pack_label || null, unit: e?.unit || null }; });
 }

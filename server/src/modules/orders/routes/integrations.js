@@ -1,5 +1,6 @@
 // API per i sistemi esterni. Autenticazione con header X-API-KEY (o ?api_key=), chiavi distinte per fornitore.
 // Nessuna sessione: queste rotte sono montate prima del controllo di login.
+import { pezziDaNome } from '../lib/pezzi.js';
 import { Router, text as textBody } from 'express';
 import { z } from 'zod';
 import { interpreta, assicuraCategorie } from '../lib/silvaClassify.js';
@@ -58,9 +59,9 @@ export async function applyFeed(items, source = 'API') {
         // interpretazione della descrizione (lib/silvaClassify.js) se il feed non indica una categoria esistente
         const interp = interpreta(it.descrizione, it.codice);
         const cat = it.categoria && (await c.query('SELECT 1 FROM categories WHERE code=$1', [it.categoria])).rowCount ? it.categoria : interp.category_code;
-        art = (await c.query(`INSERT INTO articles (code, silva_code, category_code, name, unit, pack_size, pack_label, gtin, color, source, active, visible_all, visible_sedi, visible_service, sort)
-          VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,'SILVA',TRUE,TRUE,FALSE,FALSE,(SELECT coalesce(max(sort),0)+1 FROM articles)) RETURNING id`,
-        [it.codice, cat, it.descrizione || it.codice, it.unita || 'n.', it.unitaPerConfezione || 1, it.confezione || (it.unitaPerConfezione ? `confezione da ${it.unitaPerConfezione}` : 'confezione'), it.barcode || null, interp.color])).rows[0];
+        art = (await c.query(`INSERT INTO articles (code, silva_code, category_code, name, unit, pack_size, pack_label, gtin, color, unit_pieces, source, active, visible_all, visible_sedi, visible_service, sort)
+          VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9,'SILVA',TRUE,TRUE,FALSE,FALSE,(SELECT coalesce(max(sort),0)+1 FROM articles)) RETURNING id`,
+        [it.codice, cat, it.descrizione || it.codice, it.unita || 'n.', it.unitaPerConfezione || 1, it.confezione || (it.unitaPerConfezione ? `confezione da ${it.unitaPerConfezione}` : 'confezione'), it.barcode || null, interp.color, (it.unitaPerConfezione || 1) === 1 ? pezziDaNome(it.descrizione) : null])).rows[0];
         newArticles++;
       } else {
         await c.query('UPDATE articles SET silva_code=coalesce(silva_code,$2), gtin=coalesce(gtin,$3), updated_at=now() WHERE id=$1', [art.id, it.codice, it.barcode || null]);

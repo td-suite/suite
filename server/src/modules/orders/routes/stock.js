@@ -330,8 +330,8 @@ r.get('/consumption', ah(async (req, res) => {
   const cons = await consumptionByArticle(sid, months);
   // v0.98.1: ogni voce porta la descrizione dell'articolo (anche di quelli fuori dal catalogo di magazzino, che la pagina mostrava "#id")
   const ids = [...cons.map.keys()];
-  const art = new Map((await many(`SELECT id, code, name, pack_label, active AS magazzino FROM articles WHERE id = ANY($1::int[])`, [ids])).map((a) => [a.id, a]));
-  const items = [...cons.map.entries()].map(([article_id, v]) => { const a = art.get(article_id); return { article_id, article_code: a?.code || null, article_name: a?.name || null, pack_label: a?.pack_label || null, magazzino: a ? a.magazzino : false, ...v }; })
+  const art = new Map((await many(`SELECT id, code, name, pack_label, (pack_size * coalesce(unit_pieces, 1))::int AS pezzi_confezione, (unit_pieces IS NULL AND pack_size = 1) AS pezzi_da_indicare, active AS magazzino FROM articles WHERE id = ANY($1::int[])`, [ids])).map((a) => [a.id, a]));
+  const items = [...cons.map.entries()].map(([article_id, v]) => { const a = art.get(article_id); return { article_id, article_code: a?.code || null, article_name: a?.name || null, pack_label: a?.pack_label || null, pezzi_confezione: a?.pezzi_confezione || 1, pezzi_da_indicare: Boolean(a?.pezzi_da_indicare), magazzino: a ? a.magazzino : false, ...v }; })
     .sort((p, q) => Number(q.magazzino) - Number(p.magazzino) || q.units - p.units);
   const nc = cons.nonContati || [];
   const artNc = new Map((await many(`SELECT id, name FROM articles WHERE id = ANY($1::int[])`, [nc.map((x) => x.article_id)])).map((a) => [a.id, a.name]));

@@ -234,12 +234,12 @@ export async function consumptionByArticle(strutturaId, months = 3) {
   // campioni quando la struttura ne ha (camp.articoliEtichetta) e da esami × unità altrimenti. Lo stesso articolo può avere le due parti.
   const rows = await many(`
     WITH mesi AS (SELECT DISTINCT month FROM production WHERE struttura_id = ANY($1::int[]) ORDER BY month DESC LIMIT $2)
-    SELECT m.article_id, m.contenitore, a.pack_size, sum(p.qty * m.qty_per_exam)::numeric AS units, count(DISTINCT p.month)::int AS n_months,
+    SELECT m.article_id, m.contenitore, (a.pack_size * coalesce(a.unit_pieces, 1))::int AS pack_size, sum(p.qty * m.qty_per_exam)::numeric AS units, count(DISTINCT p.month)::int AS n_months,
            json_agg(json_build_object('exam_code', p.exam_code, 'exam_name', coalesce(p.exam_name, m.exam_name), 'month', p.month, 'qty', p.qty, 'qty_per_exam', m.qty_per_exam) ORDER BY p.month DESC, p.exam_code) AS detail
       FROM production p JOIN mesi ON mesi.month = p.month
       JOIN exam_mappings m ON m.exam_code = p.exam_code AND m.active
       JOIN articles a ON a.id = m.article_id
-     WHERE p.struttura_id = ANY($1::int[]) GROUP BY m.article_id, m.contenitore, a.pack_size`, [ids, months]);
+     WHERE p.struttura_id = ANY($1::int[]) GROUP BY m.article_id, m.contenitore, a.pack_size, a.unit_pieces`, [ids, months]);
   const nMonths = (await one(`SELECT count(*)::int AS n FROM (SELECT DISTINCT month FROM production WHERE struttura_id = ANY($1::int[]) ORDER BY month DESC LIMIT $2) x`, [ids, months]))?.n || 0;
   const r2 = (v) => Math.round(v * 100) / 100;
   const map = new Map();

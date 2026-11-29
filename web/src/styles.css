@@ -1272,3 +1272,33 @@ html body th.th-ferma { position: relative; z-index: 6; background-color: var(--
 .notif-testo .b { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; } .notif-testo .when { color: var(--muted); font-size: 12px; }
 .notif-az { display: flex; gap: 6px; flex: none; }
 @media (max-width: 640px) { .notif-riga { flex-direction: column; align-items: stretch; } .notif-az { justify-content: flex-end; } }
+
+/* v0.99.31 · schede: la riga di base è un'ombra interna, così il bordo della scheda attiva non genera una barra di scorrimento verticale */
+.tabs { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); overflow-y: hidden; }
+.tabs button, .tabs a { margin-bottom: 0; }
+
+/* v0.99.31 (CEO: "le tabelle devono vedersi a pagina") · regole generali misurate su tutte le pagine della Suite a 1366 px:
+   niente larghezza minima forzata, intestazioni che vanno a capo, testi secondari che si spezzano, pulsanti e campi che non allargano
+   la riga, tabelle fitte (da 9 colonne) e tabelle in riquadri stretti con margini e caratteri ridotti. */
+.table-wrap table, table.t { min-width: 0 !important; }
+.t th { white-space: normal !important; }
+.t th, .t td { padding-left: 10px !important; padding-right: 10px !important; }
+.t td .small, .t td.small, .t td .muted, .t td pre, .t td code { overflow-wrap: anywhere; white-space: normal !important; }
+.t td a { white-space: normal !important; }
+.t td > .row { min-width: 0 !important; flex-wrap: wrap !important; }
+.t td:has(.btn), .t td.actions { white-space: normal !important; }
+.t td:has(.btn) .btn { margin: 2px 0 2px 4px; }
+.t td select, .t td input:not([type=checkbox]):not([type=radio]) { min-width: 0 !important; max-width: 100%; }
+.t:has(thead th:nth-child(9)) th, .t:has(thead th:nth-child(9)) td { padding-left: 7px !important; padding-right: 7px !important; font-size: 12.5px; }
+.t:has(thead th:nth-child(9)) th { font-size: 10.5px; letter-spacing: 0; }
+.t:has(thead th:nth-child(12)) th, .t:has(thead th:nth-child(12)) td { padding-left: 5px !important; padding-right: 5px !important; font-size: 12px; }
+.t:has(thead th:nth-child(9)) .badge { font-size: 10.5px; padding: 1px 7px; }
+.t:has(thead th:nth-child(9)) .btn.sm { padding: 3px 8px; font-size: 12px; min-height: 0; }
+.table-wrap, .card > .bd.flush { container-type: inline-size; }
+@container (max-width: 720px) {
+  .t th, .t td { padding-left: 6px !important; padding-right: 6px !important; font-size: 12.5px; }
+  .t th { font-size: 10.5px; letter-spacing: 0; }
+  .t .badge { font-size: 10.5px; padding: 1px 7px; }
+}
+.t th:first-child, .t td:first-child { padding-left: 14px !important; }
+.t th:last-child, .t td:last-child { padding-right: 14px !important; }

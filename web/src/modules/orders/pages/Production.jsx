@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { api, qs, API_BASE } from '../api.js';
 import { useAuth, isOps } from '../auth.jsx';
 import { useApi, Field, Loading, Empty, Card, ErrorBox, Modal, Icon, Badge, useToast, StrutturaOptions } from '../components/ui.jsx';
@@ -14,6 +14,7 @@ export default function Production() {
   const [scheda, setScheda] = useState('articoli');
   const [err, setErr] = useState(null);
   const [manual, setManual] = useState(null);
+  const menu = useRef(null);
   const strutture = useApi(ops ? '/strutture' : null);
   const settings = useApi(ops ? '/settings' : null);
   const syn = useApi(ops ? '/production/synclab' : null);
@@ -40,31 +41,35 @@ export default function Production() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Produzione{ops ? ' StudioLab' : ''}</h1><div className="sub">Per articolo di magazzino: campioni (provette e contenitori) del gestionale per mese, contati sul testo dell'etichetta e portati sull'articolo abbinato. Per esame: esami per mese, correlati ai materiali attraverso la tabella esame → articolo</div></div>
+        <div><h1>Produzione{ops ? ' StudioLab' : ''}</h1><div className="sub">Campioni ed esami per mese, e il consumo di materiale che ne deriva</div></div>
         <div className="row">
           {ops && <Field label="Struttura"><select value={sid} onChange={(e) => setSid(e.target.value)} style={{ minWidth: 260 }}><option value="">Scegli…</option><StrutturaOptions strutture={strutture.data} filter={(s) => s.kind !== 'LAB'} /></select></Field>}
-          {ops && <a className="btn ghost" href={`${API_BASE}/production/import/template.xlsx`}><Icon name="download" size={16} />Modello</a>}
-          {ops && <label className="btn ghost"><Icon name="upload" size={16} />Importa file<input type="file" accept=".csv,.xlsx" style={{ display: 'none' }} onChange={(e) => e.target.files[0] && importFile(e.target.files[0])} /></label>}
-          {ops && sid && <button className="btn ghost" onClick={() => setManual({ month: currentMonth(), items: [{ examCode: '', examName: '', qty: '' }] })}><Icon name="plus" size={16} />Inserisci mese</button>}
           {ops && <button className="btn" disabled={!syn.data?.disponibile || synBusy} title={syn.data && !syn.data.disponibile ? syn.data.motivo : 'Ricalcola la produzione di tutti i mesi presenti nella copia Synclab'} onClick={aggiornaSynclab}><Icon name="flask" size={16} />{synBusy ? 'Aggiornamento…' : 'Aggiorna da Synclab'}</button>}
-          {ops && <button className="btn ghost" disabled={!sl?.configured} title={!sl?.configured ? 'STUDIOLAB_API_KEY non impostata nella Suite' : ''} onClick={testSl}><Icon name="link" size={16} />Prova ServiceNET</button>}
-          {ops && <button className="btn ghost" disabled={!sl?.configured} onClick={syncExams}><Icon name="link" size={16} />Sincronizza catalogo esami</button>}
+          {ops && <details className="pr-menu" ref={menu}>
+            <summary className="btn ghost">Altre azioni</summary>
+            <div className="pr-menu-voci" onClick={() => menu.current?.removeAttribute('open')}>
+              {sid && <button onClick={() => setManual({ month: currentMonth(), items: [{ examCode: '', examName: '', qty: '' }] })}><Icon name="plus" size={16} />Inserisci un mese a mano</button>}
+              <label><Icon name="upload" size={16} />Importa da file<input type="file" accept=".csv,.xlsx" style={{ display: 'none' }} onChange={(e) => e.target.files[0] && importFile(e.target.files[0])} /></label>
+              <a href={`${API_BASE}/production/import/template.xlsx`}><Icon name="download" size={16} />Scarica il modello del file</a>
+              <button disabled={!sl?.configured} title={!sl?.configured ? 'STUDIOLAB_API_KEY non impostata nella Suite' : ''} onClick={testSl}><Icon name="link" size={16} />Prova ServiceNET</button>
+              <button disabled={!sl?.configured} title={!sl?.configured ? 'STUDIOLAB_API_KEY non impostata nella Suite' : ''} onClick={syncExams}><Icon name="link" size={16} />Sincronizza catalogo esami</button>
+            </div>
+          </details>}
         </div>
       </div>
       <ErrorBox error={err} />
-      {ops && <div className="alert info" style={{ marginBottom: 14 }}><div>La produzione arriva dalla copia Synclab del gestionale (ultimo aggiornamento: {syn.data?.ultimo?.at ? `${itDateTime(syn.data.ultimo.at)}, ${syn.data.ultimo.strutture} strutture, mesi ${syn.data.ultimo.dal ? `${monthLabel(syn.data.ultimo.dal)} – ${monthLabel(syn.data.ultimo.al)}` : '–'}` : 'mai'}), dai messaggi HL7 (ultimo: {sl?.last_hl7_at ? itDateTime(sl.last_hl7_at) : 'nessuno'}) e dai file importati.
-        <div className="small" style={{ marginTop: 4 }}>Regola: per lo stesso mese ed esame una riga inserita a mano o importata da file vince sul conteggio di Synclab, che non la sovrascrive. Synclab conta le righe d'esame non cancellate delle accettazioni attive dei client abbinati a una struttura; ricalcola tutti i mesi, il mese in corso compreso, ogni ora e con "Aggiorna da Synclab".{syn.data?.client_senza_struttura ? ` ${syn.data.client_senza_struttura} client Synclab con accettazioni non sono abbinati a una sede o Legal entity (Amministrazione > Connettori > StudioLAB > Dati Synclab): la loro produzione non è contata.` : ''}{syn.data && !syn.data.disponibile ? ` Synclab non disponibile: ${syn.data.motivo}.` : ''}</div></div></div>}
+      {ops && <div className="pr-stato">
+        <div className="pr-fonte"><div className="lbl">Copia Synclab</div><div className="val">{syn.data?.ultimo?.at ? itDateTime(syn.data.ultimo.at) : 'mai aggiornata'}</div><div className="foot">{syn.data?.ultimo?.at ? `${syn.data.ultimo.strutture} strutture${syn.data.ultimo.dal ? ` · ${monthLabel(syn.data.ultimo.dal)} – ${monthLabel(syn.data.ultimo.al)}` : ''}` : 'ricalcolo ogni ora'}</div></div>
+        <div className="pr-fonte"><div className="lbl">Messaggi HL7</div><div className="val">{sl?.last_hl7_at ? itDateTime(sl.last_hl7_at) : 'nessuno'}</div><div className="foot">ultimo ricevuto</div></div>
+        <div className="pr-fonte"><div className="lbl">File e inserimenti a mano</div><div className="val">prevalgono</div><div className="foot">Synclab non li sovrascrive</div></div>
+        {syn.data?.client_senza_struttura > 0 && <div className="pr-fonte avviso"><div className="lbl">Client non abbinati</div><div className="val">{syn.data.client_senza_struttura}</div><div className="foot">produzione non contata</div></div>}
+        {syn.data && !syn.data.disponibile && <div className="pr-fonte avviso"><div className="lbl">Synclab</div><div className="val">non disponibile</div><div className="foot">{syn.data.motivo}</div></div>}
+        <details className="pr-regola"><summary>Come si calcola</summary><p>Per lo stesso mese ed esame una riga inserita a mano o importata da file vince sul conteggio di Synclab, che non la sovrascrive. Synclab conta le righe d'esame non cancellate delle accettazioni attive dei client abbinati a una struttura e ricalcola tutti i mesi, il mese in corso compreso, ogni ora e con "Aggiorna da Synclab".{syn.data?.client_senza_struttura ? ` I client Synclab con accettazioni non abbinati a una sede o Legal entity si abbinano in Amministrazione > Connettori > StudioLAB > Dati Synclab.` : ''}</p></details>
+      </div>}
       {target && <div className="tabs" role="tablist">{[['articoli', 'Per articolo di magazzino'], ['esami', 'Per esame']].map(([k, l]) => <button key={k} role="tab" aria-selected={scheda === k} className={scheda === k ? 'on' : ''} onClick={() => setScheda(k)}>{l}</button>)}</div>}
       {!target ? <Card><Empty>Scegli una struttura</Empty></Card> : scheda === 'articoli' ? <PivotArticoli piv={piv.data} exportHref={`${API_BASE}/production/articoli.xlsx${qs({ struttura_id: ops ? sid : undefined, months: 6 })}`} ops={ops} /> : !data ? <Loading /> : (
-        <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr)' }}>
-          <Card title="Esami per mese" flush>
-            {!exams.length ? <Empty>Nessuna produzione registrata</Empty> : (
-              <div className="table-wrap"><table className="t">
-                <thead><tr><th>Esame</th><th>Materiale correlato</th>{months.map((m) => <th key={m} className="num">{monthLabel(m)}</th>)}</tr></thead>
-                <tbody>{exams.map((e) => <tr key={e.code}><td><span className="mono">{e.code}</span> {e.name}</td><td className="small">{e.materials ? e.materials.map((m) => `${m.article}${Number(m.qty_per_exam) !== 1 ? ` ×${m.qty_per_exam}` : ''}`).join(', ') : <Badge tone="red">non correlato</Badge>}</td>{months.map((m) => <td key={m} className="num">{e.by[m]?.qty ?? <span className="muted">–</span>}</td>)}</tr>)}</tbody>
-              </table></div>
-            )}
-          </Card>
+        <div className="pr-due">
+          <Esami exams={exams} months={months} />
           <Consumo cons={cons.data} />
         </div>
       )}
@@ -86,6 +91,33 @@ export default function Production() {
   );
 }
 
+// Esami per mese: codice e descrizione, materiale correlato in piccolo, ricerca e conteggio dei non correlati
+function Esami({ exams, months }) {
+  const [cerca, setCerca] = useState('');
+  const [soloNc, setSoloNc] = useState(false);
+  const nc = exams.filter((e) => !e.materials).length;
+  const t = cerca.trim().toLowerCase();
+  const righe = exams.filter((e) => (!soloNc || !e.materials) && (!t || `${e.code} ${e.name || ''} ${(e.materials || []).map((m) => m.article).join(' ')}`.toLowerCase().includes(t)));
+  const tot = (m) => righe.reduce((s, e) => s + (e.by[m]?.qty || 0), 0);
+  return (
+    <Card title="Esami per mese" flush actions={exams.length > 0 && <div className="row" style={{ gap: 8 }}>{nc > 0 && <button className={`btn sm ${soloNc ? '' : 'ghost'}`} onClick={() => setSoloNc(!soloNc)}>{nc} non correlati</button>}<input className="pr-cerca" placeholder="Cerca esame o materiale" value={cerca} onChange={(e) => setCerca(e.target.value)} /></div>}>
+      {!exams.length ? <Empty>Nessuna produzione registrata</Empty> : (
+        <div className="table-wrap pr-scorri"><table className="t pr-esami">
+          <thead><tr><th>Esame</th>{months.map((m) => <th key={m} className="num">{monthLabel(m)}</th>)}</tr></thead>
+          <tbody>
+            {righe.map((e) => <tr key={e.code}>
+              <td><div className="pr-esame"><span className="pr-codice">{e.code}</span><span className="strong">{e.name || <span className="muted">descrizione non disponibile</span>}</span></div>
+                <div className="small muted pr-mat">{e.materials ? e.materials.map((m) => `${m.article}${Number(m.qty_per_exam) !== 1 ? ` ×${m.qty_per_exam}` : ''}`).join(' · ') : <Badge tone="red">non correlato a un materiale</Badge>}</div></td>
+              {months.map((m) => <td key={m} className="num">{e.by[m]?.qty?.toLocaleString('it-IT') ?? <span className="muted">–</span>}</td>)}</tr>)}
+            {!righe.length && <tr><td colSpan={months.length + 1}><Empty>Nessun esame con questi filtri</Empty></td></tr>}
+          </tbody>
+          {righe.length > 0 && <tfoot><tr><td className="strong">{righe.length} esami</td>{months.map((m) => <td key={m} className="num strong">{tot(m).toLocaleString('it-IT')}</td>)}</tr></tfoot>}
+        </table></div>
+      )}
+    </Card>
+  );
+}
+
 function ArticleName({ id }) {
   const { data } = useApi('/articles');
   const a = (data || []).find((x) => x.id === id);
@@ -94,13 +126,19 @@ function ArticleName({ id }) {
 
 // Consumo medio mensile usato dalla verifica degli ordini: per articolo, con la fonte (campioni Synclab o esami × correlazione)
 function Consumo({ cons }) {
+  const n = cons?.months || 0;
+  const fonte = (f) => (f === 'CAMPIONI' ? 'da campioni' : f === 'CAMPIONI+ESAMI' ? 'da campioni ed esami' : 'da esami × correlazione');
   return (
-    <Card title={`Consumo medio mensile (${cons?.months || 0} mesi)`} flush>
+    <Card title="Consumo medio mensile" flush actions={n > 0 && <span className="small muted">media su {n === 1 ? '1 mese' : `${n} mesi`}</span>}>
       {!cons?.items?.length ? <Empty>Nessun consumo calcolabile: servono campioni Synclab con etichette abbinate, oppure produzione e correlazioni</Empty> : (
-        <div className="table-wrap"><table className="t">
-          <thead><tr><th>Articolo</th><th>Fonte</th><th className="num">Unità/mese</th><th className="num">Confezioni/mese</th></tr></thead>
-          <tbody>{cons.items.map((it) => <tr key={it.article_id}><td>{it.article_name ? <>{it.article_name}{it.pack_label && <div className="small muted">{it.pack_label}</div>}{it.magazzino === false && <div className="small"><Badge tone="red">contenitore generico, non a magazzino</Badge> <span className="muted">conferma la transcodifica in Correlazione esami e materiali</span></div>}</> : <ArticleName id={it.article_id} />}</td><td>{it.fonte === 'CAMPIONI' ? <Badge tone="teal">campioni</Badge> : it.fonte === 'CAMPIONI+ESAMI' ? <Badge tone="teal">campioni + esami</Badge> : <Badge tone="grey">esami × correlazione</Badge>}</td><td className="num">{dec(it.units, 0)}</td><td className="num strong">{dec(it.packs, 1)}</td></tr>)}</tbody>
-        </table></div>
+        <table className="t pr-consumo">
+          <thead><tr><th>Articolo</th><th className="num">Pezzi al mese</th><th className="num">Confezioni al mese</th></tr></thead>
+          <tbody>{cons.items.map((it) => <tr key={it.article_id}>
+            <td>{it.article_name ? <div className="strong">{it.article_name}</div> : <ArticleName id={it.article_id} />}
+              <div className="small muted">{fonte(it.fonte)} · {it.pezzi_da_indicare ? <span className="pr-manca">pezzi per confezione non indicati: calcolo su 1</span> : `confezione da ${Number(it.pezzi_confezione || 1).toLocaleString('it-IT')} ${it.pezzi_confezione === 1 ? 'pezzo' : 'pezzi'}`}</div>
+              {it.magazzino === false && <div className="small"><Badge tone="red">contenitore generico, non a magazzino</Badge> <span className="muted">conferma la transcodifica in Correlazione esami e materiali</span></div>}</td>
+            <td className="num">{dec(it.units, 0)}</td><td className="num strong">{dec(it.packs, 1)}</td></tr>)}</tbody>
+        </table>
       )}
       {cons?.provvisorio && <div className="alert warn" style={{ margin: 12 }}><div>Consumo provvisorio da esami × correlazione: nessuna etichetta dei campioni di questa struttura è ancora abbinata a un articolo. Abbina le etichette in Correlazione esami e materiali: da quel momento provette e contenitori si contano dalle etichette.</div></div>}
       {cons?.non_contati?.length > 0 && <div className="small" style={{ padding: '8px 12px', borderTop: '1px solid var(--line)' }}><b>Non contati</b> <span className="muted">(correlazioni segnate come contenitore: per provette e contenitori vale l'etichetta; se sono materiali in più, segnali così in Correlazione esami e materiali):</span> {cons.non_contati.map((x) => `${x.article_name || `#${x.article_id}`} (${dec(x.units, 0)}/mese da esami)`).join(' · ')}</div>}

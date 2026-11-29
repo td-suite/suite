@@ -134,6 +134,7 @@ function CvEditor({ c, areas, funzioni = [], writer, onSave }) {
   const s = (k, x) => setV({ ...v, [k]: x });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {c.ai_status === 'ERRORE' && <div className="alert warn"><div><strong>Sintesi del profilo non ancora fatta.</strong> {c.ai_error || 'Errore non precisato'}. La Suite la ritenta da sola ogni 30 minuti; la rilanci subito con "Rigenera sintesi".</div></div>}
       <ErrorBox error={err} />
       <div className="form-grid">
         <Field label="Cognome"><input value={v.last_name || ''} onChange={(e) => s('last_name', e.target.value)} disabled={!writer} /></Field>
@@ -141,7 +142,7 @@ function CvEditor({ c, areas, funzioni = [], writer, onSave }) {
         <Field label="Email"><input value={v.email || ''} onChange={(e) => s('email', e.target.value)} disabled={!writer} /></Field>
         <Field label="Telefono"><input value={v.phone || ''} onChange={(e) => s('phone', e.target.value)} disabled={!writer} /></Field>
         <Field label="Area di potenziale destinazione"><select value={v.area_id || ''} onChange={(e) => s('area_id', e.target.value ? Number(e.target.value) : null)} disabled={!writer}><option value="">–</option>{areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
-        <Field label="Ruolo potenziale"><input value={v.role_target || ''} onChange={(e) => s('role_target', e.target.value)} disabled={!writer} /></Field>
+        <Field label="Ruolo potenziale"><RuoloSelect value={v.role_target || ''} onChange={(x) => s('role_target', x)} disabled={!writer} /></Field>
         {funzioni.length > 0 && <Field label="Funzione che valuta" help="Cambiandola, i responsabili della nuova funzione ricevono la candidatura"><select value={v.funzione_id || ''} onChange={(e) => s('funzione_id', e.target.value ? Number(e.target.value) : null)} disabled={!writer}><option value="">Da smistare</option>{funzioni.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
         <Field label="Voto di sintesi (1-5)" help="Vuoto all'ingresso: lo si compila dopo le valutazioni dei responsabili"><select value={v.rating || ''} onChange={(e) => s('rating', e.target.value ? Number(e.target.value) : null)} disabled={!writer}><option value="">–</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{'★'.repeat(n)}</option>)}</select></Field>
         <Field label="Stato"><select value={v.status} onChange={(e) => s('status', e.target.value)} disabled={!writer}>{Object.entries(CV_STATUS).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</select></Field>
@@ -171,9 +172,25 @@ function UploadCv({ areas, onClose, onSaved }) {
       <Field label="Cognome" help="Se vuoto, provato dal CV"><input value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} /></Field>
       <Field label="Nome"><input value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} /></Field>
       <Field label="Area di potenziale destinazione"><select value={f.area_id} onChange={(e) => setF({ ...f, area_id: e.target.value })}><option value="">–</option>{areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
-      <Field label="Ruolo potenziale"><input value={f.role_target} onChange={(e) => setF({ ...f, role_target: e.target.value })} /></Field>
+      <Field label="Ruolo potenziale"><RuoloSelect value={f.role_target || ''} onChange={(x) => setF({ ...f, role_target: x })} /></Field>
       <Field label="Fonte"><input value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} /></Field>
       <Field label="Data ricezione"><input type="date" value={f.received_at} onChange={(e) => setF({ ...f, received_at: e.target.value })} /></Field>
     </div>
   </Modal>;
+}
+
+// v0.99.31 (CEO): il ruolo potenziale si sceglie dal catalogo dei ruoli (Amministrazione), lo stesso dell'anagrafica dipendenti.
+// Un valore già presente e fuori catalogo (scritto a mano o proposto dalla lettura automatica del CV) resta visibile finché non lo si sostituisce.
+function RuoloSelect({ value, onChange, disabled }) {
+  const roles = useApi('/job-roles');
+  const nomi = (roles.data || []).map((r) => r.name);
+  const fuori = value && roles.data && !nomi.some((n) => n.toLowerCase() === value.toLowerCase());
+  const scelto = nomi.find((n) => n.toLowerCase() === value.toLowerCase()) || value;
+  return (
+    <select value={scelto} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">–</option>
+      {fuori && <option value={value}>{value} (fuori catalogo)</option>}
+      {nomi.map((n) => <option key={n} value={n}>{n}</option>)}
+    </select>
+  );
 }

@@ -128,6 +128,12 @@ export default function mount(app) {
     if (st.mode !== 'LIVE') return { skipped: true, mode: st.mode };
     return pollRecruitingInbox();
   }, { runAtStart: true });
+  // v0.99.31: sintesi del profilo non riuscite all'arrivo (file non letto, API in errore): si ritentano ogni 30 minuti, al massimo 5 volte per CV
+  registerJob(`${KEY}:cv-sintesi`, 30, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: true, mode: st.mode };
+    return (await import('./lib/cvAnalisi.js')).ritentaSintesi();
+  }, { runAtStart: true });
   // Casella People: richiami sulle scadenze dal mittente people@ (ogni 60 minuti; ogni scadenza e soglia una volta sola)
   registerJob(`${KEY}:richiami`, 60, async () => {
     const st = await getModuleState(KEY);

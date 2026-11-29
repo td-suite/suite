@@ -81,26 +81,24 @@ function ElencoStrutture({ tabs }) {
       <Card flush>
         {!data ? <Loading /> : !rows.length ? <Empty>Nessuna struttura{data && !data.length && <>: sedi e Legal entity si caricano in Amministrazione (<a href={ADMIN_SITES}>Sedi</a>, <a href={ADMIN_ORGS}>Legal entity</a>)</>}</Empty> : (
           <div className="table-wrap"><table className="t">
-            <thead><tr><th>Codice</th><th>Struttura</th><th>Tipo</th><th>Ruolo in Ordini</th><th>Referente consegne</th><th>Codici</th><th className="num">Ordini aperti</th><th className="num">In giacenza</th><th>Stato</th><th /></tr></thead>
+            <thead><tr><th>Struttura</th><th>Ruolo in Ordini</th><th>Referente consegne</th><th>Codici</th><th className="num">Ordini aperti</th><th className="num">In giacenza</th><th>Stato</th><th /></tr></thead>
             <tbody>{rows.map((s) => (
               <tr key={s.id}>
-                <td className="mono" style={{ whiteSpace: 'nowrap' }}>{s.code}</td>
                 <td>
-                  <div className="strong">{s.name}</div>
+                  <div className="strong"><span className="st-codice">{s.code}</span>{s.name}</div>
                   <div className="small muted">{[typeLabel(s), s.origin === 'SITE' && s.organization_name, s.city].filter(Boolean).join(' · ')}</div>
                   {s.email && <div className="small muted">{s.email}</div>}
                   {s.origin === 'ORG' && s.points?.length > 0 && (
-                    <div className="small" style={{ marginTop: 4 }}><span className="muted">Punti di consegna:</span> {s.points.map((p) => <span key={p.id} title={`Codice StudioLab ${p.studiolab_code || '–'}${p.active ? '' : ' · disattivo'}`} style={{ marginRight: 8, whiteSpace: 'nowrap' }}><span className="mono">{p.code}</span> {p.name}{p.city ? ` (${p.city})` : ''}{p.active ? <button className="btn sm ghost" style={{ marginLeft: 4, padding: "1px 8px" }} title="Destinazione Silva, modalità e note di consegna del punto" onClick={() => apriPunto(p, s)}>consegna</button> : <span className="muted"> · disattivo</span>}</span>)}</div>
+                    <div className="small st-punti"><span className="muted">Punti di consegna:</span>{s.points.map((p) => <span key={p.id} title={`Codice StudioLab ${p.studiolab_code || '–'}${p.active ? '' : ' · disattivo'}`} className="st-punto"><span className="mono">{p.code}</span> {p.name}{p.city ? ` (${p.city})` : ''}{p.active ? <button className="btn sm ghost" style={{ marginLeft: 4, padding: "1px 8px" }} title="Destinazione Silva, modalità e note di consegna del punto" onClick={() => apriPunto(p, s)}>consegna</button> : <span className="muted"> · disattivo</span>}</span>)}</div>
                   )}
                 </td>
-                <td><Badge tone={s.origin === 'ORG' ? 'blue' : 'teal'}>{STRUTTURA_ORIGIN[s.origin]}</Badge></td>
-                <td>{KIND[s.kind]}{s.kind !== 'CLIENTE' && <div className="small muted">giacenza entro il {s.stock_deadline_day}{s.last_stock_month ? ` · ultima ${monthLabel(s.last_stock_month)}` : ''}</div>}{!s.configured && <div className="small"><Badge tone="mauve">predefinito</Badge></div>}</td>
+                <td><Badge tone={s.origin === 'ORG' ? 'blue' : 'teal'}>{STRUTTURA_ORIGIN[s.origin]}</Badge><div style={{ marginTop: 3 }}>{KIND[s.kind]}</div>{s.kind !== 'CLIENTE' && <div className="small muted">giacenza entro il {s.stock_deadline_day}{s.last_stock_month ? ` · ultima ${monthLabel(s.last_stock_month)}` : ''}</div>}{!s.configured && <div className="small"><Badge tone="mauve">predefinito</Badge></div>}</td>
                 <td className="small">{s.referente || <span className="muted">–</span>}{s.referente_phone && <div className="muted">{s.referente_phone}</div>}{s.delivery_mode === 'RITIRO' && <div className="muted">ritiro presso TD</div>}</td>
-                <td className="mono small" style={{ whiteSpace: 'nowrap' }}>{s.origin === 'SITE' && <div title="Codice StudioLab">SL {s.studiolab_code || '–'}</div>}<div title="Destinazione Silva">SV {s.silva_code || '–'}</div>{s.origin === 'ORG' && s.vat_number && <div title="Partita IVA">PI {s.vat_number}</div>}</td>
+                <td className="mono st-codici">{s.origin === 'SITE' && <div title="Codice StudioLab">SL {s.studiolab_code || '–'}</div>}<div title="Destinazione Silva">SV {s.silva_code || '–'}</div>{s.origin === 'ORG' && s.vat_number && <div title="Partita IVA">PI {s.vat_number}</div>}</td>
                 <td className="num"><Link to={`${BASE}/ordini?struttura_id=${s.id}`}>{s.open_orders}</Link></td>
                 <td className="num">{s.packs_in_stock}</td>
                 <td>{s.active ? <Badge tone="green">Attiva</Badge> : <Badge tone="red">Disattiva</Badge>}</td>
-                <td className="num" style={{ whiteSpace: 'nowrap' }}><Link className="btn sm ghost" to={`${BASE}/giacenza?struttura_id=${s.id}`}>Giacenza</Link> <button className="btn sm ghost" onClick={() => openEdit(s)}>Impostazioni</button> <a className="btn sm ghost" href={adminHref(s)} title="Dati anagrafici in Amministrazione">{adminLabel(s)}</a></td>
+                <td className="st-azioni"><Link className="btn sm ghost" to={`${BASE}/giacenza?struttura_id=${s.id}`}>Giacenza</Link> <button className="btn sm ghost" onClick={() => openEdit(s)}>Impostazioni</button> <a className="btn sm ghost" href={adminHref(s)} title="Dati anagrafici in Amministrazione">{adminLabel(s)}</a></td>
               </tr>))}</tbody>
           </table></div>
         )}

@@ -122,7 +122,7 @@ r.get('/articles', ah(async (req, res) => {
 }));
 
 const articleFields = {
-  name: z.string().min(2).max(200), unit: z.string().min(1).max(60), pack_size: z.coerce.number().int().min(1), pack_label: z.string().min(1).max(120),
+  name: z.string().min(2).max(200), unit: z.string().min(1).max(60), pack_size: z.coerce.number().int().min(1), pack_label: z.string().min(1).max(120), unit_pieces: z.coerce.number().int().min(1).max(100000).nullable().optional(),
   color: opt(z.string().max(12)), gtin: opt(z.string().max(32)), silva_code: opt(z.string().max(40)), coverage_factor: z.coerce.number().min(0).max(12).optional(),
   visible_all: z.boolean().optional(), visible_sedi: z.boolean().optional(), visible_poli: z.boolean().optional(), visible_lab: z.boolean().optional(), visible_service: z.boolean().optional(),
   min_stock_packs: z.coerce.number().int().min(0).optional(), lab_only: z.boolean().optional(), active: z.boolean().optional(), category_code: z.string().optional(),

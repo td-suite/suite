@@ -274,3 +274,50 @@ table.t.verifica { table-layout: fixed; min-width: 0; }
 .verifica tfoot td { padding-top: 12px; padding-bottom: 12px; }
 .verifica-piede { padding: 16px 18px 18px; border-top: 1px solid var(--line); }
 .verifica th.num { text-align: right; }
+
+/* v0.99.31 · Produzione: fascia di stato, menu delle azioni secondarie, esami e consumo senza scorrimento orizzontale */
+.pr-stato { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; align-items: stretch; }
+.pr-fonte { flex: 1 1 190px; background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; min-width: 0; }
+.pr-fonte .lbl { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.pr-fonte .val { font-size: 15px; font-weight: 750; color: var(--ink); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.pr-fonte .foot { font-size: 12px; color: var(--muted); margin-top: 1px; overflow-wrap: anywhere; }
+.pr-fonte.avviso { background: var(--amber-100); border-color: transparent; }
+.pr-fonte.avviso .lbl, .pr-fonte.avviso .val, .pr-fonte.avviso .foot { color: var(--amber); }
+.pr-regola { flex: 1 1 100%; font-size: 13px; color: var(--muted); }
+.pr-regola summary { cursor: pointer; font-weight: 700; color: var(--teal); width: fit-content; }
+.pr-regola p { margin: 6px 0 0; max-width: 110ch; line-height: 1.5; }
+.pr-menu { position: relative; }
+.pr-menu summary { list-style: none; }
+.pr-menu summary::-webkit-details-marker { display: none; }
+.pr-menu summary::after { content: '▾'; margin-left: 6px; font-size: 11px; }
+.pr-menu-voci { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 250px; background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 42, 51, .16); padding: 6px; display: flex; flex-direction: column; }
+.pr-menu-voci > * { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); text-align: left; border-radius: 8px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.pr-menu-voci > *:hover { background: var(--teal-050); }
+.pr-menu-voci > button:disabled { color: var(--faint); cursor: not-allowed; background: none; }
+.pr-due { display: grid; gap: 16px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+@media (max-width: 1100px) { .pr-due { grid-template-columns: minmax(0, 1fr); } }
+.pr-scorri { max-height: 640px; overflow-y: auto; }
+.pr-scorri thead th { position: sticky; top: 0; z-index: 1; background: var(--card, #fff); }
+.pr-scorri tfoot td { position: sticky; bottom: 0; background: var(--card, #fff); border-top: 1px solid var(--line); }
+.pr-esame { display: flex; align-items: baseline; gap: 8px; }
+.pr-codice { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; font-weight: 700; color: var(--teal); background: var(--teal-050); border-radius: 6px; padding: 1px 7px; flex: none; }
+.pr-mat { margin-top: 2px; }
+.pr-cerca { width: 220px; padding: 6px 10px; font-size: 13px; }
+table.pr-consumo { table-layout: fixed; width: 100%; }
+table.pr-consumo th:nth-child(2), table.pr-consumo td:nth-child(2) { width: 96px; }
+table.pr-consumo th:nth-child(3), table.pr-consumo td:nth-child(3) { width: 112px; }
+table.pr-consumo th { white-space: normal; line-height: 1.2; }
+table.pr-consumo td:first-child { overflow-wrap: anywhere; }
+.pr-manca { color: var(--amber); font-weight: 700; }
+
+/* v0.99.31 · schede: la riga di base è un'ombra interna, così il bordo della scheda attiva non genera una barra di scorrimento verticale */
+.tabs { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); overflow-y: hidden; }
+.tabs button, .tabs a { margin-bottom: 0; }
+
+/* v0.99.31 · Strutture: tabella tutta in pagina (codice dentro la struttura, punti di consegna che vanno a capo, azioni in colonna) */
+.st-codice { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; font-weight: 700; color: var(--teal); background: var(--teal-050); border-radius: 6px; padding: 1px 7px; margin-right: 8px; white-space: nowrap; }
+.st-punti { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 4px; align-items: center; }
+.st-punto { white-space: normal; }
+.st-codici { font-size: 12px; white-space: nowrap; }
+.t td.st-azioni { white-space: normal !important; text-align: right; width: 1%; }
+.t td.st-azioni .btn { display: flex; width: 100%; margin: 2px 0 !important; white-space: nowrap; }

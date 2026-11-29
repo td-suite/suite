@@ -19,7 +19,7 @@ export default function Articles({ tabs = null, evidenzia = null }) {
   const [err, setErr] = useState(null);
   const save = async () => {
     setErr(null);
-    const b = { name: edit.name, unit: edit.unit, pack_size: Number(edit.pack_size), pack_label: edit.pack_label, color: edit.color || null, gtin: edit.gtin || null, silva_code: edit.silva_code || null, coverage_factor: Number(edit.coverage_factor), min_stock_packs: Number(edit.min_stock_packs || 0), lab_only: !!edit.lab_only, active: !!edit.active, category_code: edit.category_code, ...Object.fromEntries(VIS.map(([k]) => [k, !!edit[k]])) };
+    const b = { name: edit.name, unit: edit.unit, pack_size: Number(edit.pack_size), pack_label: edit.pack_label, unit_pieces: edit.unit_pieces ? Number(edit.unit_pieces) : null, color: edit.color || null, gtin: edit.gtin || null, silva_code: edit.silva_code || null, coverage_factor: Number(edit.coverage_factor), min_stock_packs: Number(edit.min_stock_packs || 0), lab_only: !!edit.lab_only, active: !!edit.active, category_code: edit.category_code, ...Object.fromEntries(VIS.map(([k]) => [k, !!edit[k]])) };
     try { if (edit.id) await api.put(`/articles/${edit.id}`, b); else await api.post('/articles', { code: edit.code, ...b }); toast('Articolo salvato'); setEdit(null); reload(); } catch (e) { setErr(e); }
   };
   const reinterpreta = async () => { setErr(null); try { const r = await api.post('/warehouse/silva/reinterpreta', {}); toast(`Icone interpretate: ${r.cambiati} articoli ricollocati su ${r.esaminati}`); reload(); } catch (e) { setErr(e); } };
@@ -64,6 +64,7 @@ export default function Articles({ tabs = null, evidenzia = null }) {
             <Field label="Nome" className="span2"><input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Unità del modulo" help="es. n. provette"><input value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} /></Field>
             <Field label="Unità per confezione"><input type="number" min="1" value={edit.pack_size} onChange={(e) => setEdit({ ...edit, pack_size: e.target.value })} /></Field>
+            <Field label="Pezzi per unità" help="Pezzi contenuti in una unità di catalogo (es. 100 per una scatola 1x100pz.). Serve a calcolare le confezioni al mese dal consumo. Vuoto = 1"><input type="number" min="1" value={edit.unit_pieces ?? ''} onChange={(e) => setEdit({ ...edit, unit_pieces: e.target.value })} /></Field>
             <Field label="Descrizione confezione" help="es. confezione da 100 provette"><input value={edit.pack_label} onChange={(e) => setEdit({ ...edit, pack_label: e.target.value })} /></Field>
             <Field label="Codice a barre GTIN"><input value={edit.gtin} onChange={(e) => setEdit({ ...edit, gtin: e.target.value.replace(/\s/g, '') })} /></Field>
             <Field label="Codice articolo Silva" help="Come compare nel feed del magazzino"><input value={edit.silva_code || ''} onChange={(e) => setEdit({ ...edit, silva_code: e.target.value })} /></Field>

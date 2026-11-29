@@ -9,6 +9,7 @@ import { config } from '../config.js';
 import { config as suite } from '../../../config.js';
 import { extractText, quickFacts, summarizeCv } from './cv.js';
 import { assegnaFunzione, notificaCandidature } from './candidature.js';
+import { ruoloDaCatalogo, ruoliNomi } from './cvAnalisi.js';
 import { graphConfigured, graphToken, graph, resolveMailbox } from '../../../lib/graphInbox.js';
 
 const CV_MIMES = new Set(['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
@@ -65,6 +66,7 @@ export async function pollRecruitingInbox({ force = false } = {}) {
     const j = await graph(`/users/${userId}/mailFolders/inbox/messages?$filter=${filter}&$orderby=receivedDateTime asc&$top=50&$select=id,receivedDateTime,from,toRecipients,ccRecipients,subject,bodyPreview,hasAttachments`);
     const areas = (await many('SELECT name FROM areas WHERE active ORDER BY sort_order')).map((a) => a.name);
     const funz = (await many('SELECT name FROM cv_funzioni WHERE active ORDER BY sort_order')).map((f) => f.name);
+    const ruoli = await ruoliNomi();
     const nuovi = [];   // CV creati in questa lettura: funzione e notifica ai responsabili a fine giro
     for (const m of j.value || []) {
       fetched++;
@@ -85,16 +87,19 @@ export async function pollRecruitingInbox({ force = false } = {}) {
         const buf = Buffer.from(full.contentBytes, 'base64');
         let text = ''; let facts = {}; let ai = null;
         try { text = await extractText(buf, a.contentType, a.name); facts = quickFacts(text); } catch (e) { console.error('[cv inbox] testo non estratto:', e.message); }
-        if (text && config.anthropicKey) { try { ai = await summarizeCv(text, areas, funz); } catch (e) { console.error('[cv inbox] sintesi AI:', e.message); } }
+        // v0.99.31: la sintesi si tenta sempre; se non riesce (testo non estratto, API in errore) il CV entra comunque, segnato da ritentare
+        let aiErr = null;
+        if (config.anthropicKey) { try { ai = await summarizeCv(text, areas, funz, ruoli); if (!ai) aiErr = 'Sintesi non restituita'; } catch (e) { aiErr = e.message; console.error('[cv inbox] sintesi AI:', e.message); } }
         const nameParts = String(from.name || '').trim().split(/\s+/);
         const guessLast = nameParts.length > 1 ? nameParts.slice(1).join(' ') : nameParts[0] || null;
         const guessFirst = nameParts.length > 1 ? nameParts[0] : null;
         const areaId = ai?.area ? (await one('SELECT id FROM areas WHERE lower(name)=lower($1)', [ai.area]))?.id || null : null;
-        const nuovo = await one(`INSERT INTO cv_box (last_name, first_name, email, phone, area_id, role_target, summary, rating, status, source, filename, mime, size, data, text_excerpt, received_at, graph_id)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'NUOVO',$9,$10,$11,$12,$13,$14,$15::date,$16) RETURNING id`,
+        const nuovo = await one(`INSERT INTO cv_box (last_name, first_name, email, phone, area_id, role_target, summary, rating, status, source, filename, mime, size, data, text_excerpt, received_at, graph_id, ai_status, ai_error, ai_tries)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'NUOVO',$9,$10,$11,$12,$13,$14,$15::date,$16,$17,$18,$19) RETURNING id`,
           [ai?.last_name || guessLast, ai?.first_name || guessFirst, ai?.email || facts.email || from.address || null, ai?.phone || facts.phone || null, areaId,
-            ai?.role_target || (m.subject ? m.subject.slice(0, 120) : null), ai?.summary || (m.bodyPreview ? m.bodyPreview.slice(0, 1000) : null), null,   // v0.99.26: all'ingresso nessuna stella, il voto lo danno i responsabili
-            `Email ${mailbox}`, a.name, a.contentType || 'application/octet-stream', buf.length, buf, text.slice(0, 4000) || null, m.receivedDateTime.slice(0, 10), gid]);
+            await ruoloDaCatalogo(ai?.role_target), ai?.summary || null, null,   // v0.99.31: ruolo solo dal catalogo, sintesi solo dal CV (mai oggetto o anteprima dell'email)
+              // v0.99.26: all'ingresso nessuna stella, il voto lo danno i responsabili
+            `Email ${mailbox}`, a.name, a.contentType || 'application/octet-stream', buf.length, buf, text.slice(0, 4000) || null, m.receivedDateTime.slice(0, 10), gid, ai ? 'OK' : aiErr ? 'ERRORE' : null, ai ? null : aiErr ? String(aiErr).slice(0, 500) : null, aiErr ? 1 : 0]);
         created++;
         try { await assegnaFunzione(nuovo.id, { suggerita: ai?.funzione }); nuovi.push(nuovo.id); } catch (e) { console.error('[cv inbox] funzione:', e.message); }
       }

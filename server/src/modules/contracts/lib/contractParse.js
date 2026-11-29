@@ -15,6 +15,21 @@ const run = promisify(execFile);
 // ---------------- Estrazione testo ----------------
 export async function extractAnyText(buffer, mime, filename = '') {
   const lower = filename.toLowerCase();
+  // v0.99.31: il formato si riconosce prima di tutto dal contenuto del file (firma), poi da tipo ed estensione. Un .doc è spesso un DOCX
+  // rinominato o viceversa, e la posta consegna Word anche come application/octet-stream.
+  const zip = buffer?.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b;                                                  // PK: DOCX, ODT
+  const ole = buffer?.length > 8 && buffer.readUInt32BE(0) === 0xd0cf11e0;                                                     // Word 97-2003 (.doc)
+  const rtf = buffer?.length > 5 && buffer.subarray(0, 5).toString('latin1') === '{\\rtf';
+  if (zip) {
+    let z = null; try { z = new PizZip(buffer); } catch { /* non è uno zip leggibile */ }
+    if (z?.file('word/document.xml')) return { text: docxText(buffer), method: 'docx', tables: docxTables(buffer) };
+    if (z?.file('content.xml')) return { text: xmlText(z.file('content.xml').asText(), /<\/text:(p|h)>/g), method: 'odt' };
+  }
+  if (ole || mime === 'application/msword' || lower.endsWith('.doc')) {
+    try { const WordExtractor = require('word-extractor'); const d = await new WordExtractor().extract(buffer); return { text: [d.getBody(), d.getTextboxes?.({ includeHeadersAndFooters: false }) || ''].filter(Boolean).join('\n').trim(), method: 'doc' }; }
+    catch (e) { console.error('[parse] doc', e.message); if (!rtf) return { text: '', method: 'none' }; }
+  }
+  if (rtf || lower.endsWith('.rtf')) return { text: rtfText(buffer), method: 'rtf' };
   if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || lower.endsWith('.docx')) return { text: docxText(buffer), method: 'docx', tables: docxTables(buffer) };
   if (mime === 'application/pdf' || lower.endsWith('.pdf')) {
     let text = '';
@@ -28,6 +43,40 @@ export async function extractAnyText(buffer, mime, filename = '') {
   return { text: '', method: 'none' };
 }
 
+const entita = (t) => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'");
+function xmlText(xml, fineParagrafo) { return entita(xml.replace(fineParagrafo, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+\n/g, '\n').trim(); }
+// RTF: lettura per gruppi. I gruppi di servizio (font, colori, stili, immagini, quelli che iniziano con \*) si saltano interi;
+// del resto restano il testo, i caratteri \'hh (Windows-1252) e \uN, gli a capo di paragrafo e di riga.
+const RTF_SALTA = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'themedata', 'datastore', 'latentstyles', 'generator', 'listtable', 'listoverridetable', 'rsidtbl', 'xmlnstbl', 'header', 'footer', 'headerl', 'headerr', 'footerl', 'footerr', 'object', 'fldinst', 'pgdsctbl', 'revtbl']);
+const CP1252 = { 0x80: '€', 0x85: '…', 0x91: '‘', 0x92: '’', 0x93: '“', 0x94: '”', 0x96: '–', 0x97: '—' };
+function rtfText(buffer) {
+  const s = buffer.toString('latin1'); let out = ''; let salta = 0; const pila = []; let uc = 1; let daSaltare = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '{') { pila.push(salta); if (salta) salta++; continue; }
+    if (c === '}') { salta = pila.pop() || 0; continue; }
+    if (c === '\\') {
+      const n = s[i + 1];
+      if (n === '\\' || n === '{' || n === '}') { if (!salta) out += n; i++; continue; }
+      if (n === '*') { if (!salta) salta = 1; i++; continue; }
+      if (n === "'") { const b = parseInt(s.substr(i + 2, 2), 16); i += 3; if (daSaltare) { daSaltare--; continue; } if (!salta) out += CP1252[b] || Buffer.from([b]).toString('latin1'); continue; }
+      const m = /^([a-z]+)(-?\d+)? ?/i.exec(s.slice(i + 1, i + 40));
+      if (!m) { i++; continue; }
+      i += m[0].length; const w = m[1]; const v = m[2] != null ? Number(m[2]) : null;
+      if (RTF_SALTA.has(w)) { if (!salta) salta = 1; continue; }
+      if (salta) continue;
+      if (w === 'par' || w === 'line' || w === 'row' || w === 'sect' || w === 'page') out += '\n';
+      else if (w === 'tab' || w === 'cell') out += '\t';
+      else if (w === 'uc' && v != null) uc = v;
+      else if (w === 'u' && v != null) { out += String.fromCharCode((v + 65536) % 65536); daSaltare = uc; }
+      continue;
+    }
+    if (c === '\r' || c === '\n') continue;
+    if (daSaltare) { daSaltare--; continue; }
+    if (!salta) out += c;
+  }
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 function docxXml(buffer) { return new PizZip(buffer).file('word/document.xml')?.asText() || ''; }
 function docxText(buffer) {
   const xml = docxXml(buffer);
