@@ -385,3 +385,19 @@ th.sortable:hover { color: var(--teal); }
 .persona-picker .pp-hint { flex-basis: 100%; }
 /* v0.68.1: quadratino assente (persona non nel personale di nessuna sede): segnaposto con il motivo nel tooltip */
 .spec-nocheck { display: inline-block; width: 13px; height: 13px; border: 1px dashed var(--line, #c9d3d6); border-radius: 3px; flex: 0 0 auto; cursor: help; opacity: .8; }
+
+/* v0.99.27 · Cruscotto: una tessera per sede, con la notifica delle criticità alte nell'angolo */
+.rm-sedi-testa { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 4px 0 10px; }
+.rm-sedi-testa h2 { font-size: 16px; margin: 0; }
+.rm-sedi-avviso { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #a3261c; }
+.rm-punto { width: 8px; height: 8px; border-radius: 50%; background: #d1382c; box-shadow: 0 0 0 4px rgba(209, 56, 44, .15); }
+.rm-sedi { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.rm-sede { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: #fff; border: 1px solid var(--line, #dbe5e7); border-radius: 14px; padding: 14px 16px 12px; border-left-width: 4px; transition: box-shadow .15s, transform .15s; }
+.rm-sede:hover { box-shadow: 0 6px 18px rgba(1, 33, 44, .10); transform: translateY(-1px); }
+.rm-sede.verde { border-left-color: #2e9e6b; } .rm-sede.ambra { border-left-color: #d79a1e; } .rm-sede.rosso { border-left-color: #d1382c; background: linear-gradient(180deg, #fff6f5 0, #fff 60%); }
+.rm-sede-nome { font-weight: 700; font-size: 14.5px; line-height: 1.25; padding-right: 30px; }
+.rm-sede-sm { font-size: 12px; color: #5b6f75; }
+.rm-sede-num { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 11px; color: #5b6f75; margin-top: 8px; } .rm-sede-num span { display: flex; flex-direction: column; } .rm-sede-num b { font-size: 17px; line-height: 1.1; color: var(--ink, #0f2a33); }
+.rm-sede-stato { font-size: 12px; font-weight: 600; margin-top: 6px; } .rm-sede.verde .rm-sede-stato { color: #23805a; } .rm-sede.ambra .rm-sede-stato { color: #9a6a00; } .rm-sede.rosso .rm-sede-stato { color: #a3261c; }
+.rm-notifica { position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; color: #fff; background: #d79a1e; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(1, 33, 44, .18); }
+.rm-sede.rosso .rm-notifica { background: #d1382c; }
