@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, BASE } from '../api.js';
+import { api, BASE, API_BASE } from '../api.js';
 import { useApi, Card, Field, ErrorBox, useToast, Badge, Icon } from '../components/ui.jsx';
 import { PersonForm, EmploymentForm, LpForm } from '../components/forms.jsx';
 import { eur, itDate, LEVEL_LABEL, today } from '../format.js';
@@ -44,6 +44,7 @@ export default function NewResource({ letterMode = false, kind: kindProp = null 
   const matchSite = (text) => { if (!text) return null; const t = String(text).toLowerCase(); return (sites.data || []).find((x) => [x.name, x.city, x.address].filter(Boolean).some((y) => t.includes(String(y).toLowerCase()) || String(y).toLowerCase().includes(t)))?.id || null; };
   const cvId = sp.get('cv_id');
   const cv = useApi(cvId ? `/scouting/cv?q=` : null);
+  const cvDalBox = cvId && cv.data ? cv.data.find((x) => String(x.id) === cvId) || null : null;
   useEffect(() => {
     if (!cvId || !cv.data) return;
     const c = cv.data.find((x) => String(x.id) === cvId);
@@ -189,7 +190,9 @@ export default function NewResource({ letterMode = false, kind: kindProp = null 
           {fromLetter?.id && <div className="alert ok" style={{ marginBottom: 12 }}>Dati recuperati dalla lettera di impegno del {itDate(fromLetter.letter_date)} (accettata il {itDate(fromLetter.accepted_at)}).</div>}
           <PersonForm value={person} onChange={setPerson} kind={kind} />
           <div className="form-grid" style={{ marginTop: 12 }}>
-            <Field label="CV in PDF" help="Va nel dossier della risorsa"><input type="file" accept="application/pdf" onChange={(e) => setCvFile(e.target.files?.[0] || null)} /></Field>
+            {/* v0.99.28: se la lettera nasce da un CV del CV Box, il CV c'è già e passa da solo nel dossier al salvataggio: non si richiede */}
+            {cvDalBox ? <Field label="CV" help="Arriva dal CV Box: al salvataggio entra da solo nel dossier della risorsa"><div className="row" style={{ gap: 8, alignItems: 'center', minHeight: 40 }}><Badge tone="green">già acquisito</Badge>{cvDalBox.filename && <a className="btn sm ghost" href={`${API_BASE}/scouting/cv/${cvDalBox.id}/download?inline=1`} target="_blank" rel="noreferrer">Apri il CV</a>}{!cvDalBox.filename && <span className="small muted">il CV Box non ha il file: allegalo dopo dal dossier</span>}</div></Field>
+              : <Field label="CV in PDF" help="Va nel dossier della risorsa"><input type="file" accept="application/pdf" onChange={(e) => setCvFile(e.target.files?.[0] || null)} /></Field>}
           </div>
           <div className="row end" style={{ marginTop: 16 }}><button className="btn ghost" onClick={() => setStep(step - 1)}>Indietro</button><button className="btn" disabled={!personOk} onClick={() => setStep(step + 1)}>Avanti</button></div>
         </Card>

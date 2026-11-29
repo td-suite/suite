@@ -225,6 +225,38 @@ describe('CV Box: responsabili di funzione, valutazione, notifiche, punto zero',
     assert.equal((await db.query(`SELECT profile FROM public.grants WHERE user_id=$1 AND module_key='contracts'`, [U.greco.id])).rows[0].profile, 'LP');
   });
 
+  test('lettera di impegno da un CV del CV Box: il CV passa da solo nel dossier, non va allegato di nuovo', async () => {
+    const r = await O.post('/api/contracts/scouting/letters', { person: { kind: 'DIPENDENTE', status: 'IMPEGNO', last_name: 'Bianchi', first_name: 'Bea' }, cv_id: cv.lab, letter: { job_title: 'Biologa', ral: 30000, weekly_hours: 40 } });
+    assert.ok(r.s < 300, r.text);
+    const box = (await db.query('SELECT status, resource_id FROM contracts.cv_box WHERE id=$1', [cv.lab])).rows[0];
+    assert.equal(box.status, 'CONVERTITO'); assert.ok(box.resource_id);
+    const att = (await db.query(`SELECT filename, category, notes FROM contracts.attachments WHERE resource_id=$1`, [box.resource_id])).rows;
+    assert.deepEqual(att.map((a) => [a.category, a.filename, a.notes]), [['CV', 'cv.txt', 'Da CV Box']]);
+    assert.ok((await O.get(`/api/contracts/resources/${box.resource_id}`)).j.resource.cv_attachment_id, 'il CV è collegato alla scheda');
+    // v0.99.29: la lettera generata si invia al candidato dalla casella di selezione, con il CEO in copia
+    const let_ = (await db.query('SELECT id FROM contracts.commitment_letters WHERE resource_id=$1', [box.resource_id])).rows[0];
+    const gen = await O.post(`/api/contracts/scouting/letters/${let_.id}/generate`, {}); assert.ok(gen.s < 300, gen.text);
+    const doc = (await db.query(`SELECT id FROM contracts.generated_documents WHERE kind='LETTERA_IMPEGNO' AND ref_id=$1 ORDER BY version DESC LIMIT 1`, [let_.id])).rows[0];
+    const bozza = await O.get(`/api/contracts/documents/${doc.id}/invio`);
+    assert.equal(bozza.s, 200, bozza.text); assert.equal(bozza.j.da, 'recruitment@toscanadiagnostica.it'); assert.equal(bozza.j.a, ''); assert.match(bozza.j.cc, /titolare\.test@/); assert.match(bozza.j.testo, /^Gentile Bea Bianchi,/);
+    // v0.99.30: prima bozza in Word con il testo indicato dal CEO; non cambia lo stato della lettera
+    const pb = await O.get(`/api/contracts/documents/${doc.id}/invio?tipo=BOZZA`);
+    assert.equal(pb.j.documento.formato, 'DOCX'); assert.match(pb.j.oggetto, /Prima bozza della lettera di impegno all'assunzione/);
+    assert.equal(pb.j.testo.split('\n').slice(0, 5).join('\n'), "Gentile Bea Bianchi,\nin allegato trova la prima bozza della lettera di impegno all'assunzione di Toscana Diagnostica, con le condizioni che Le proponiamo.\nLa preghiamo di restituirci i suoi feedback, rispondendo a questa email.\nRestiamo a disposizione per ogni chiarimento.\nCordiali saluti");
+    await db.query(`UPDATE contracts.commitment_letters SET status='BOZZA' WHERE id=$1`, [let_.id]);
+    const ib = await O.post(`/api/contracts/documents/${doc.id}/invio`, { a: 'bea@example.test', cc: [], oggetto: pb.j.oggetto, testo: pb.j.testo, tipo: 'BOZZA' });
+    assert.deepEqual([ib.s, ib.j.formato], [200, 'DOCX']);
+    assert.equal((await db.query('SELECT status FROM contracts.commitment_letters WHERE id=$1', [let_.id])).rows[0].status, 'BOZZA', 'la bozza non segna la lettera come inviata');
+    await db.query(`DELETE FROM public.email_log WHERE ref=$1`, [`documento:${doc.id}`]);
+    assert.equal((await O.post(`/api/contracts/documents/${doc.id}/invio`, { a: '', cc: [], oggetto: bozza.j.oggetto, testo: bozza.j.testo })).s, 400, 'senza email del candidato non parte');
+    assert.equal((await C.zezza.post(`/api/contracts/documents/${doc.id}/invio`, { a: 'bea@example.test', cc: [], oggetto: bozza.j.oggetto, testo: bozza.j.testo })).s, 403);
+    const inv = await O.post(`/api/contracts/documents/${doc.id}/invio`, { a: 'bea@example.test', cc: [bozza.j.cc], oggetto: bozza.j.oggetto, testo: bozza.j.testo });
+    assert.equal(inv.s, 200, inv.text);
+    const riga = (await db.query(`SELECT to_addr, from_addr, subject FROM public.email_log WHERE ref=$1`, [`documento:${doc.id}`])).rows[0];
+    assert.deepEqual([riga.to_addr, riga.from_addr], ['bea@example.test', 'recruitment@toscanadiagnostica.it']); assert.ok(!/Bianchi/.test(riga.subject), 'nel registro email non finisce il nome');
+    assert.ok((await O.get(`/api/contracts/scouting/letters/${let_.id}`)).j.documents[0].sent_at);
+  });
+
   test('Scadenzario: le scadenze del personale non arrivano né al profilo CV né a un amministratore senza profilo', async () => {
     const S2 = await import('../src/lib/scadenzario.js');
     const righe = [{ modulo: 'contracts', tipo: 'Contratto' }, { modulo: 'contracts', tipo: 'Medicina del lavoro' }, { modulo: 'orders', tipo: 'x' }];

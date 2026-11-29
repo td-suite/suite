@@ -176,7 +176,7 @@ r.get('/letters', ah(async (req, res) => {
 r.get('/letters/:id', ah(async (req, res) => {
   const l = await one(`SELECT c.*, ws.name AS work_site_name, r.last_name, r.first_name, r.tax_code, r.email, r.phone, r.area_id, r.manager_id, r.birth_place, r.birth_date, r.sex, r.status AS resource_status FROM commitment_letters c JOIN resources_v r ON r.id=c.resource_id LEFT JOIN public.sites ws ON ws.id=c.work_site_id WHERE c.id=$1`, [Number(req.params.id)]);
   if (!l) throw notFound();
-  l.documents = await many('SELECT id, version, title, generated_at, (pdf IS NOT NULL) AS has_pdf, coalesce(data->\'_missing\', \'[]\'::jsonb) AS missing FROM generated_documents WHERE kind=\'LETTERA_IMPEGNO\' AND ref_id=$1 ORDER BY version DESC', [l.id]);
+  l.documents = await many('SELECT id, version, title, generated_at, sent_at, sent_to, (pdf IS NOT NULL) AS has_pdf, coalesce(data->\'_missing\', \'[]\'::jsonb) AS missing FROM generated_documents WHERE kind=\'LETTERA_IMPEGNO\' AND ref_id=$1 ORDER BY version DESC', [l.id]);
   l.signed_files = await many(`SELECT a.id, a.filename, a.size, a.issued_at, a.signed, a.uploaded_at, u.full_name AS uploaded_by_name FROM attachments a LEFT JOIN users u ON u.id=a.uploaded_by WHERE a.resource_id=$1 AND a.category='LETTERA_IMPEGNO' ORDER BY a.uploaded_at DESC`, [l.resource_id]);
   await readLog(req, 'letter', l.id);
   res.json(l);

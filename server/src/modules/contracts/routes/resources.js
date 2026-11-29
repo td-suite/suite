@@ -380,7 +380,7 @@ r.get('/:id', ah(async (req, res) => {
   const lp = await one('SELECT * FROM lp_contracts WHERE resource_id=$1', [id]);
   const tirocinio = row.kind === 'TIROCINANTE' ? await one(`SELECT t.*, ws.name AS work_site_name, tp.last_name || ' ' || tp.first_name AS tutor_name FROM tirocini t LEFT JOIN public.sites ws ON ws.id=t.work_site_id LEFT JOIN resources_v tp ON tp.id=t.tutor_person_id WHERE t.resource_id=$1`, [id]) : null;
   const letters = await many('SELECT c.*, ws.name AS work_site_name FROM commitment_letters c LEFT JOIN public.sites ws ON ws.id=c.work_site_id WHERE c.resource_id=$1 ORDER BY c.created_at DESC', [id]);
-  const documents = await many('SELECT g.id, g.kind, g.ref_id, g.version, g.title, g.generated_at, (g.pdf IS NOT NULL) AS has_pdf, coalesce(g.data->\'_missing\', \'[]\'::jsonb) AS missing, u.full_name AS generated_by_name FROM generated_documents g LEFT JOIN users u ON u.id=g.generated_by WHERE g.resource_id=$1 ORDER BY g.generated_at DESC', [id]);
+  const documents = await many('SELECT g.id, g.kind, g.ref_id, g.version, g.title, g.generated_at, g.sent_at, g.sent_to, (g.pdf IS NOT NULL) AS has_pdf, coalesce(g.data->\'_missing\', \'[]\'::jsonb) AS missing, u.full_name AS generated_by_name FROM generated_documents g LEFT JOIN users u ON u.id=g.generated_by WHERE g.resource_id=$1 ORDER BY g.generated_at DESC', [id]);
   // Provenienza degli allegati arrivati dalla casella People (mittente e data) e allegato sostituito da un rinnovo
   const attachments = await many(`SELECT a.id, a.category, a.filename, a.mime, a.size, a.issued_at, a.expires_at, a.signed, a.notes, a.uploaded_at, a.superseded_by, a.inbox_id,
       pi.from_email AS inbox_from, pi.received_at AS inbox_received_at, u.full_name AS uploaded_by_name

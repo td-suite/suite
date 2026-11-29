@@ -2,7 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { one, many, q } from '../db.js';
-import { ah, bad, notFound, audit, parse } from '../lib/util.js';
+import { ah, bad, notFound, audit, parse, HttpError } from '../lib/util.js';
 import { requireWrite, requireRole, readLog } from '../lib/access.js';
 import { renderDocx, docxToPdf, pdfAvailable } from '../lib/docgen.js';
 import { missingFields, contractData, mboData, dirigenteData, mboDirigenteData, commitmentData, lpData, fullName } from '../lib/docdata.js';
@@ -78,6 +78,57 @@ r.get('/documents/:id', ah(async (req, res) => {
   const d = await one('SELECT id, resource_id, kind, ref_id, version, title, data, generated_at, (pdf IS NOT NULL) AS has_pdf FROM generated_documents WHERE id=$1', [Number(req.params.id)]);
   if (!d) throw notFound();
   res.json(d);
+}));
+
+// ---------------- Invio al candidato (v0.99.29, CEO 29/11/2026)
+// Lettera di impegno e proposta di contratto partono dalla casella di selezione (recruitment@) al candidato, con il CEO in copia.
+// GET prepara destinatario, copia, oggetto e testo; POST invia (PDF allegato, DOCX se il PDF non c'è) e registra l'invio sul documento.
+// Mai automatico: lo conferma chi scrive, dopo aver letto l'anteprima.
+const INVIABILI = { LETTERA_IMPEGNO: 'Lettera di impegno all\'assunzione', CONTRATTO: 'Proposta di contratto di lavoro', APPRENDISTATO: 'Proposta di contratto di apprendistato', CONTRATTO_LP: 'Proposta di contratto di collaborazione professionale' };
+const escH = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function bozzaInvio(id, tipo = 'DEFINITIVA') {
+  const d = await one(`SELECT g.id, g.kind, g.ref_id, g.version, g.title, (g.pdf IS NOT NULL) AS has_pdf, g.sent_at, g.sent_to, g.sent_cc, g.sent_from, r.id AS resource_id, r.last_name, r.first_name, r.email, r.sex
+      FROM generated_documents g JOIN resources_v r ON r.id = g.resource_id WHERE g.id=$1`, [id]);
+  if (!d) throw notFound();
+  if (!INVIABILI[d.kind]) throw bad('Questo documento non si invia al candidato da qui');
+  const { mittenteCv } = await import('../lib/candidature.js');
+  const ceo = await one(`SELECT email, full_name FROM public.users WHERE level='OWNER' AND status='ACTIVE' ORDER BY id LIMIT 1`);
+  const lettera = d.kind === 'LETTERA_IMPEGNO' && d.ref_id ? await one('SELECT valid_until FROM commitment_letters WHERE id=$1', [d.ref_id]) : null;
+  const nome = `${d.first_name || ''} ${d.last_name || ''}`.trim();
+  const entro = lettera?.valid_until ? ` entro il ${String(lettera.valid_until).slice(0, 10).split('-').reverse().join('/')}` : '';
+  const cosa = d.kind === 'LETTERA_IMPEGNO' ? 'la lettera di impegno all\'assunzione' : `la ${INVIABILI[d.kind].charAt(0).toLowerCase()}${INVIABILI[d.kind].slice(1)}`;
+  const testo = `Gentile ${nome},\n\nin allegato trova ${cosa} di Toscana Diagnostica, con le condizioni che Le proponiamo.\n\nLa preghiamo di restituircela firmata per accettazione${entro}, rispondendo a questa email.\n\nRestiamo a disposizione per ogni chiarimento.\n\nCordiali saluti\n${ceo?.full_name ? ceo.full_name.split(' ').reverse().join(' ') : 'La Direzione'}\nToscana Diagnostica`;
+  // v0.99.30 (testo del CEO): la PRIMA BOZZA parte in Word, non firmata, per raccogliere un primo riscontro del candidato
+  const firma = `${ceo?.full_name ? ceo.full_name.split(' ').reverse().join(' ') : 'La Direzione'}\nToscana Diagnostica`;
+  const nomeDoc = `${INVIABILI[d.kind].charAt(0).toLowerCase()}${INVIABILI[d.kind].slice(1)}`;
+  if (tipo === 'BOZZA') {
+    const testoBozza = `Gentile ${nome},\nin allegato trova la prima bozza della ${nomeDoc} di Toscana Diagnostica, con le condizioni che Le proponiamo.\nLa preghiamo di restituirci i suoi feedback, rispondendo a questa email.\nRestiamo a disposizione per ogni chiarimento.\nCordiali saluti\n${firma}`;
+    return { tipo, documento: { id: d.id, titolo: d.title, versione: d.version, formato: 'DOCX', kind: d.kind }, da: await mittenteCv(), a: d.email || '', cc: ceo?.email || '', oggetto: `Toscana Diagnostica · Prima bozza della ${nomeDoc}`, testo: testoBozza,
+      gia_inviato: d.sent_at ? { il: d.sent_at, a: d.sent_to, cc: d.sent_cc, da: d.sent_from } : null, _d: d };
+  }
+  return { tipo: 'DEFINITIVA', documento: { id: d.id, titolo: d.title, versione: d.version, formato: d.has_pdf ? 'PDF' : 'DOCX', kind: d.kind }, da: await mittenteCv(), a: d.email || '', cc: ceo?.email || '', oggetto: `Toscana Diagnostica · ${INVIABILI[d.kind]}`, testo,
+    gia_inviato: d.sent_at ? { il: d.sent_at, a: d.sent_to, cc: d.sent_cc, da: d.sent_from } : null, _d: d };
+}
+r.get('/documents/:id/invio', requireRole('ADMIN', 'HR'), ah(async (req, res) => { const { _d, ...b } = await bozzaInvio(Number(req.params.id), req.query.tipo === 'BOZZA' ? 'BOZZA' : 'DEFINITIVA'); res.json(b); }));
+r.post('/documents/:id/invio', requireRole('ADMIN', 'HR'), ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const email = z.string().trim().email();
+  const b = parse(z.object({ a: email, cc: z.array(email).max(5).default([]), oggetto: z.string().trim().min(3).max(200), testo: z.string().trim().min(10).max(6000), tipo: z.enum(['BOZZA', 'DEFINITIVA']).default('DEFINITIVA') }), req.body);
+  const bozza = await bozzaInvio(id, b.tipo);
+  const g = await one('SELECT title, version, pdf, docx FROM generated_documents WHERE id=$1', [id]);
+  const pdf = Boolean(g.pdf) && b.tipo !== 'BOZZA';   // la prima bozza parte in Word
+  if (!pdf && !g.docx) throw bad('Il documento non ha il file Word: rigeneralo');
+  const { sendMail, layout } = await import('../../../lib/mailer.js');
+  const html = layout(bozza.oggetto.replace(/^Toscana Diagnostica · /, ''), b.testo.split(/\n{2,}/).map((par) => `<p>${escH(par).replace(/\n/g, '<br>')}</p>`).join(''), { footer: 'Toscana Diagnostica S.r.l. · Selezione del personale. Per rispondere scriva a questo stesso indirizzo.' });
+  const allegato = [{ filename: `${g.title} v${g.version}.${pdf ? 'pdf' : 'docx'}`, content: pdf ? g.pdf : g.docx, contentType: pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }];
+  // dalla casella di selezione; se Microsoft la rifiuta come mittente, NON si ripiega su un'altra casella: una proposta al candidato
+  // deve partire dall'indirizzo giusto, quindi l'invio si ferma con l'errore
+  const out = await sendMail({ from: bozza.da, to: b.a, cc: b.cc, subject: b.oggetto, html, text: b.testo, attachments: allegato, ref: `documento:${id}`, logSubject: `${INVIABILI[bozza.documento.kind]} al candidato` });
+  if (!out.ok) throw new HttpError(424, `Invio non riuscito da ${bozza.da}: ${out.error || 'errore del servizio di posta'}. Se manca il permesso di invio su quella casella va aggiunto all'app della Suite in Microsoft Entra.`);
+  await q('UPDATE generated_documents SET sent_at=now(), sent_to=$2, sent_cc=$3, sent_from=$4, sent_by=$5 WHERE id=$1', [id, b.a, b.cc.join(', ') || null, bozza.da, req.user.id]);
+  if (b.tipo !== 'BOZZA' && bozza._d.kind === 'LETTERA_IMPEGNO' && bozza._d.ref_id) await q(`UPDATE commitment_letters SET status = CASE WHEN status='BOZZA' THEN 'INVIATA' ELSE status END, updated_at=now() WHERE id=$1`, [bozza._d.ref_id]);
+  await audit(req, 'DOCUMENT_SENT', 'document', id, { kind: bozza._d.kind, tipo: b.tipo, resource_id: bozza._d.resource_id, cc: b.cc.length, registro: Boolean(out.logged) });
+  res.json({ ok: true, tipo: b.tipo, formato: pdf ? 'PDF' : 'DOCX', da: bozza.da, a: b.a, cc: b.cc, solo_registro: Boolean(out.logged) });
 }));
 
 // Archivia il documento generato nel dossier (PDF se disponibile, altrimenti DOCX)

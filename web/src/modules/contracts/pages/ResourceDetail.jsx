@@ -4,6 +4,7 @@ import { api, BASE, API_BASE } from '../api.js';
 import { useAuth, canWrite, isAdmin, canDelete, seesCosts } from '../auth.jsx';
 import { useApi, Card, Field, ErrorBox, Loading, Empty, Badge, KindBadge, StatusBadge, Modal, PromptModal, ConfirmModal, useToast, Icon } from '../components/ui.jsx';
 import { PersonForm, EmploymentForm, LpForm } from '../components/forms.jsx';
+import InvioCandidato from '../components/InvioCandidato.jsx';
 import BenefitAuto from '../components/BenefitAuto.jsx';
 import { FormazioneTab, TirocinioCard, MdlTab } from '../components/Sviluppo.jsx';
 import { eur, itDate, itDateTime, bytes, age, CONTRACT, LEVEL_LABEL, LETTER_STATUS, DEADLINE_STATE, FEE_TYPE, FEE_VAT, SEX, TERMINATION_LABEL, PERSON_KIND, today } from '../format.js';
@@ -247,7 +248,9 @@ export default function ResourceDetail() {
                     {doc.has_pdf && <button className="btn sm ghost" onClick={() => setPreview({ url: `${API_BASE}/documents/${doc.id}/download?format=pdf&inline=1`, title: doc.title, mime: 'application/pdf' })}>Anteprima</button>}{' '}
                     {doc.has_pdf && <a className="btn sm ghost" href={`${API_BASE}/documents/${doc.id}/download?format=pdf`}>PDF</a>}{' '}
                     <a className="btn sm ghost" href={`${API_BASE}/documents/${doc.id}/download?format=docx`}>DOCX</a>{' '}
+                    {['ADMIN', 'HR'].includes(user?.role) && ['CONTRATTO', 'APPRENDISTATO', 'CONTRATTO_LP', 'LETTERA_IMPEGNO'].includes(doc.kind) && <button className="btn sm ghost" onClick={() => setModal({ invio: doc.id })}>{doc.sent_at ? 'Invia di nuovo' : 'Invia al candidato'}</button>}{' '}
                     {writer && <button className="btn sm" onClick={() => archive(doc)}>Archivia nel dossier</button>}{' '}
+                    {doc.sent_at && <div className="small muted" style={{ marginTop: 4 }}>inviato il {itDateTime(doc.sent_at)} a {doc.sent_to}</div>}
                     {canDelete(user) && <button className="iconbtn" onClick={() => setModal({ delDoc: doc })}><Icon name="trash" /></button>}
                   </td>
                 </tr>))}</tbody>
@@ -300,6 +303,7 @@ export default function ResourceDetail() {
       {modal === 'deadline' && <DeadlineModal id={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); }} />}
       {modal === 'cessa' && <TerminateModal r={r} onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); }} />}
       {modal === 'sospendi' && <Sospendi id={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); toast('Sospensione registrata'); }} />}
+      {modal?.invio && <InvioCandidato docId={modal.invio} onClose={() => setModal(null)} onSent={(r) => { setModal(null); toast(r.solo_registro ? 'Invio scritto nel registro (posta non attiva)' : `Inviato a ${r.a} da ${r.da}`); d.reload(); }} />}
       {modal === 'delete' && <PromptModal danger title="Elimina risorsa" label="Motivazione (tracciata nel registro)" confirmText="Elimina definitivamente" onClose={() => setModal(null)} onConfirm={async (reason) => { await api.del(`/resources/${id}`, { reason }); nav(`${BASE}/risorse`); }} />}
       {preview && (
         <Modal title={preview.title} onClose={() => setPreview(null)} wide>

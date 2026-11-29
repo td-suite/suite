@@ -4,6 +4,7 @@ import { api, BASE, API_BASE } from '../api.js';
 import { useAuth, canWrite, isAdmin } from '../auth.jsx';
 import { useApi, Card, Field, ErrorBox, Loading, Empty, Badge, Modal, PromptModal, useToast, Icon } from '../components/ui.jsx';
 import { EmploymentForm } from '../components/forms.jsx';
+import InvioCandidato from '../components/InvioCandidato.jsx';
 import { eur, itDate, itDateTime, LETTER_STATUS, LEVEL_LABEL } from '../format.js';
 
 export default function LetterDetail() {
@@ -15,6 +16,7 @@ export default function LetterDetail() {
   const sites = useApi('/work-sites');
   const [edit, setEdit] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [invio, setInvio] = useState(null);
   const [del, setDel] = useState(false);
   const fileRef = useRef(null);
   const writer = canWrite(user);
@@ -83,7 +85,7 @@ export default function LetterDetail() {
         <Card title="Documenti generati" flush>
           {!l.documents.length ? <Empty>Nessun documento generato: usa "Genera DOCX e PDF".</Empty> : (
             <table className="t"><thead><tr><th>Versione</th><th>Generato</th><th className="num">Azioni</th></tr></thead>
-              <tbody>{l.documents.map((doc) => <tr key={doc.id}><td className="strong">v{doc.version}{(doc.missing || []).length > 0 && <div className="small" style={{ color: '#9a5b00', fontWeight: 400 }}>segnaposto: {doc.missing.join(', ').toLowerCase()}</div>}</td><td className="small muted">{itDateTime(doc.generated_at)}</td><td className="num">{doc.has_pdf && <button className="btn sm ghost" onClick={() => setPreview(doc)}>Anteprima</button>} {doc.has_pdf && <a className="btn sm ghost" href={`${API_BASE}/documents/${doc.id}/download?format=pdf`}>PDF</a>} <a className="btn sm ghost" href={`${API_BASE}/documents/${doc.id}/download?format=docx`}>DOCX</a></td></tr>)}</tbody></table>
+              <tbody>{l.documents.map((doc) => <tr key={doc.id}><td className="strong">v{doc.version}{(doc.missing || []).length > 0 && <div className="small" style={{ color: '#9a5b00', fontWeight: 400 }}>segnaposto: {doc.missing.join(', ').toLowerCase()}</div>}</td><td className="small muted">{itDateTime(doc.generated_at)}</td><td className="num">{doc.has_pdf && <button className="btn sm ghost" onClick={() => setPreview(doc)}>Anteprima</button>} {doc.has_pdf && <a className="btn sm ghost" href={`${API_BASE}/documents/${doc.id}/download?format=pdf`}>PDF</a>} <a className="btn sm ghost" href={`${API_BASE}/documents/${doc.id}/download?format=docx`}>DOCX</a> {['ADMIN', 'HR'].includes(user?.role) && <button className="btn sm" onClick={() => setInvio(doc.id)}>{doc.sent_at ? 'Invia di nuovo' : 'Invia al candidato'}</button>}{doc.sent_at && <div className="small muted" style={{ marginTop: 4 }}>inviato il {itDateTime(doc.sent_at)} a {doc.sent_to}</div>}</td></tr>)}</tbody></table>
           )}
         </Card>
         <Card title="Lettera di impegno firmata" className="span2" actions={writer && l.status !== 'CONVERTITA' ? <><button className="btn sm" onClick={() => fileRef.current?.click()}>Carica lettera firmata</button><input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png" style={{ display: 'none' }} onChange={uploadSigned} /></> : null}>
@@ -99,6 +101,7 @@ export default function LetterDetail() {
           <EmploymentForm value={edit} onChange={setEdit} letter sites={sites.data || []} />
         </Modal>
       )}
+      {invio && <InvioCandidato docId={invio} onClose={() => setInvio(null)} onSent={(r) => { setInvio(null); toast(r.solo_registro ? 'Invio scritto nel registro (posta non attiva)' : `Inviato a ${r.a} da ${r.da}${r.cc.length ? `, in copia ${r.cc.join(', ')}` : ''}`); d.reload(); }} />}
       {preview && <Modal title={`${preview.title} v${preview.version}`} onClose={() => setPreview(null)} wide><iframe title="pdf" src={`${API_BASE}/documents/${preview.id}/download?format=pdf&inline=1`} style={{ width: '100%', height: '70vh', border: 0 }} /></Modal>}
       {del && <PromptModal danger title="Elimina lettera di impegno" label="Motivazione" confirmText="Elimina" onClose={() => setDel(false)} onConfirm={async () => { await api.del(`/scouting/letters/${id}`); nav(`${BASE}/scouting/lettere`); }} />}
     </div>

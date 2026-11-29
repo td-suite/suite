@@ -71,7 +71,9 @@ export async function pollRecruitingInbox({ force = false } = {}) {
       if (m.receivedDateTime > last) last = m.receivedDateTime;
       const from = m.from?.emailAddress || {};
       if ((from.address || '').toLowerCase() === mailbox.toLowerCase()) continue;
-      if (isAlias && !toAddress(m)) continue;   // nella casella vera entrano anche altre email: solo quelle indirizzate a recruitment@
+      if (isAlias && !toAddress(m)) continue;
+      // v0.99.29: le risposte dei candidati alle lettere e alle proposte inviate da questa casella non sono curriculum
+      if (/lettera di impegno|proposta di contratto/i.test(m.subject || '')) continue;   // nella casella vera entrano anche altre email: solo quelle indirizzate a recruitment@
       const atts = await graph(`/users/${userId}/messages/${m.id}/attachments?$select=id,name,contentType,size,isInline`);
       for (const a of atts.value || []) {
         if (a['@odata.type'] !== '#microsoft.graph.fileAttachment' || a.isInline) continue;
