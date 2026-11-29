@@ -18,3 +18,5 @@ export const isAdmin = (u) => u?.role === 'ADMIN';
 export const canDelete = (u) => isAdmin(u) || soloLp(u);
 export const soloMdl = (u) => u?.role === 'MDL';
 export const seesCosts = (u) => ['ADMIN', 'HR', 'LP'].includes(u?.role);
+// CV = profilo "Valutazione candidature" (v0.99.19): solo le candidature della propria funzione, nient'altro del modulo
+export const soloCv = (u) => u?.role === 'CV';

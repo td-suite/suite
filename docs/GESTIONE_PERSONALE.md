@@ -100,3 +100,20 @@ Decisione del CEO: il profilo LP di Gestione del Personale **non è più in sola
 - **Non può**, come prima: vedere o toccare dipendenti e tirocinanti in nessuna forma; creare una persona che non sia un libero professionista; trasformare un professionista in dipendente o tirocinante; caricamento massivo da Excel, segnalazioni e solleciti delle scadenze, formazione ed ECM, impostazioni, CCNL, scouting, casella People, benefit.
 - Il controllo resta l'elenco chiuso di `lib/access.js` (`lpGuard`): ogni route non elencata risponde 403, anche quelle future. Le route con una persona nell'indirizzo passano solo se la persona è un LP.
 - Test: `server/test/contracts-profilo-lp.test.mjs` (7 test: ciclo completo su un professionista; nessuna scrittura su dipendenti e tirocinanti).
+
+
+## CV Box: valutazione delle candidature dei responsabili di funzione (v0.99.19)
+
+Richiesta del CEO del 29/11/2026. Codice: `server/src/modules/contracts/lib/candidature.js`, `routes/valutazioni.js`, migrazione `029_cv_valutazione.sql`; web `pages/Valutazioni.jsx`, `components/FunzioniCv.jsx`.
+
+**Funzioni.** Otto funzioni (tabella `cv_funzioni`), ciascuna con i suoi responsabili (`cv_funzione_valutatori`, utenti della Suite), le aree che vi portano (`cv_funzione_aree`) e le parole cercate nel ruolo del candidato. La funzione di un CV (`cv_box.funzione_id`) è, nell'ordine: quella proposta dalla sintesi automatica; la funzione "per professione" le cui parole compaiono nel ruolo (Infermieri, Ostetriche, Fisioterapisti; Medici e Specialisti); la funzione dell'area di destinazione; la funzione le cui parole compaiono nel ruolo. Se nessuna regola risponde il CV resta "da smistare" e HR sceglie la funzione dalla scheda.
+
+**Notifiche.** All'arrivo (casella recruitment@ o caricamento a mano) ogni responsabile della funzione riceve una notifica nella Suite e un'email, una sola volta per candidatura (`cv_notifiche`); più candidature nella stessa lettura diventano un solo messaggio. Chi carica il CV non viene avvisato del proprio caricamento. I CV senza funzione vanno ai destinatari dell'esito. Cambiando la funzione di un CV, i responsabili della nuova funzione vengono avvisati. Le email contengono nome, ruolo e funzione, mai il file.
+
+**Valutazione.** Il responsabile apre "Candidature da valutare", legge sintesi e CV, sceglie esito (Da incontrare, Da tenere in evidenza, Non in linea), voto e note. "Completa la valutazione" avvisa i destinatari dell'esito (impostazione `cv_esito_destinatari`: CEO e HR Manager), tranne chi ha valutato. Una valutazione completata si può correggere; il nuovo avviso parte solo se cambia l'esito. Le valutazioni dei colleghi si vedono dopo aver dato la propria.
+
+**Accesso.** Profilo `CV` (Valutazione candidature): elenco chiuso in `lib/access.js`, solo contatori, stato e le route `/scouting/valutazioni`, che rispondono sulle sole candidature delle funzioni dell'utente. Chi ha già un altro profilo (es. LP) valuta in aggiunta. I responsabili e i destinatari dell'esito li sceglie solo il titolare della Suite: la nomina assegna il profilo CV a chi non ha un profilo del modulo, la revoca lo toglie a chi resta senza funzioni. Aree, parole e punto zero: profili ADMIN e HR.
+
+**Punto zero.** Dal CV Box, pulsante "Punto zero": anteprima di chi riceve che cosa, poi invio di un messaggio per responsabile con le candidature aperte non ancora valutate. Non parte da solo alla pubblicazione.
+
+**Scadenzario.** Le scadenze del personale nello Scadenzario della Suite si vedono solo con il livello titolare o con un profilo ADMIN, HR o VIEWER del modulo. Prima della v0.99.19 le vedeva anche un amministratore della Suite senza profilo.

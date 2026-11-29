@@ -141,14 +141,20 @@ export function raggruppaPerSettimana(righe) {
   return [...m.values()];
 }
 /** Righe che l'utente può vedere: moduli riservati solo con il grant del modulo (o titolare e amministratori). */
+/**
+ * Gestione del personale nello Scadenzario: le scadenze di dipendenti e professionisti (fine contratto, prova, scatti, visite) le vede
+ * solo il titolare e chi ha nel modulo un profilo che legge le schede (ADMIN, HR, VIEWER). Mai i profili ristretti LP e CV; il profilo
+ * MDL solo le righe di medicina del lavoro. Un amministratore della Suite senza quel profilo non le vede: il modulo è riservato
+ * (corretto in v0.99.19: prima le vedeva).
+ */
+export const PROFILI_PERSONALE = ['ADMIN', 'HR', 'VIEWER'];
+export const vedePersonale = (user) => user?.level === 'OWNER' || PROFILI_PERSONALE.includes(user?.grants?.contracts?.profile);
 export function visibiliA(righe, user) {
   const admin = user?.level === 'OWNER' || user?.level === 'ADMIN';
-  // Gestione del personale con profilo LP (solo liberi professionisti): le scadenze del personale non passano dallo Scadenzario, dove
-  // dipendenti e LP sono mescolati; quelle degli LP le vede dentro il modulo.
-  const lp = user?.grants?.contracts?.profile === 'LP';
-  // profilo MDL (scadenze di medicina del lavoro, per il responsabile HQS): del personale vede solo le righe di medicina del lavoro
+  const personale = vedePersonale(user);
   const mdl = user?.grants?.contracts?.profile === 'MDL';
-  return righe.filter((r) => (r.modulo === 'contracts' && lp ? false : r.modulo === 'contracts' && mdl ? r.tipo === 'Medicina del lavoro' : !MODULI_RISERVATI.includes(r.modulo) || admin || Boolean(user?.grants?.[r.modulo])));
+  return righe.filter((r) => (r.modulo === 'contracts' ? personale || (mdl && r.tipo === 'Medicina del lavoro')
+    : !MODULI_RISERVATI.includes(r.modulo) || admin || Boolean(user?.grants?.[r.modulo])));
 }
 /** Segna "vista" le righe nascoste dall'utente fino a una data (compresa): una vista con fino_a passato non nasconde più. */
 export function applicaViste(righe, viste, oggi) {

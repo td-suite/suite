@@ -56,6 +56,7 @@ Il profilo stabilisce che cosa ciascuno vede e può fare nel widget. Lo assegna 
 - **Sola lettura**: Consulta.
 - **Solo liberi professionisti**: Vede soltanto l'elenco e le scadenze dei liberi professionisti.
 - **Scadenze di medicina del lavoro**: Vede soltanto le scadenze delle visite, senza giudizi né prescrizioni.
+- **Valutazione candidature**: Vede soltanto le candidature della propria funzione nel CV Box e le valuta. È il profilo dei responsabili di funzione; li nomina il titolare della Suite.
 
 === sezione
 ordine: 4
@@ -76,5 +77,5 @@ validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 
 **Medicina del lavoro.** Protocollo sanitario, visite, giudizio di idoneità con eventuali prescrizioni, convocazioni. Non si registrano dati clinici.
 
-**Scouting.** CV Box raccoglie le candidature arrivate alla casella di selezione; le lettere di impegno si generano e si seguono fino all'accettazione.
+**Scouting.** CV Box raccoglie le candidature arrivate alla casella di selezione; le lettere di impegno si generano e si seguono fino all'accettazione. Ogni candidatura viene affidata alla funzione che la valuta: i responsabili ricevono la notifica, aprono Candidature da valutare, danno esito, voto e note e completano. Al completamento vengono avvisate la Direzione e le Risorse umane. Funzioni, responsabili e punto zero si gestiscono dal CV Box.
 

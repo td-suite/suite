@@ -16,7 +16,9 @@ import { requireModuleReady, blockWritesInMirror, getModuleState } from '../../l
 import { registerJob } from '../../lib/jobs.js';
 import { HttpError, forbidden } from '../../lib/util.js';
 import { config } from './config.js';
-import { publicUser, lpGuard, soloLp, soloMdlProfilo } from './lib/access.js';
+import { publicUser, lpGuard, soloLp, soloMdlProfilo, soloCv } from './lib/access.js';
+import { daValutare, classificaSenzaFunzione } from './lib/candidature.js';
+import valutazioniRoutes from './routes/valutazioni.js';
 import { applyDueTerminations, applyDueHires } from './lib/termination.js';
 import { ensureSeed } from './lib/seed.js';
 import { pollRecruitingInbox } from './lib/inbox.js';
@@ -54,10 +56,13 @@ export default function mount(app) {
   // Contatori accanto alle voci di menu (richiesta del CEO: notifiche su tutti i widget)
   r.get('/badges', async (req, res, next) => {
     try {
-      if (soloLp(req.user)) return res.json({});   // i contatori contano anche i dipendenti: al profilo LP non si mostrano
+      // candidature che aspettano la valutazione dell'utente come responsabile di funzione (vale per ogni profilo)
+      const cv_da_valutare = await daValutare(req.user.suite_user_id).catch(() => 0);
+      if (soloCv(req.user)) return res.json({ cv_da_valutare });   // profilo CV: solo il suo contatore
+      if (soloLp(req.user)) return res.json(cv_da_valutare ? { cv_da_valutare } : {});   // i contatori contano anche i dipendenti: al profilo LP non si mostrano
       if (soloMdlProfilo(req.user)) {              // profilo MDL: solo il suo contatore
         const { elencoMdl } = await import('./lib/mdl.js');
-        return res.json({ mdl_in_scadenza: (await elencoMdl()).filter((x) => x.sorveglianza && x.impostata && x.giorni != null && x.giorni <= 30 && !x.fissata).length });
+        return res.json({ ...(cv_da_valutare ? { cv_da_valutare } : {}), mdl_in_scadenza: (await elencoMdl()).filter((x) => x.sorveglianza && x.impostata && x.giorni != null && x.giorni <= 30 && !x.fissata).length });
       }
       const { one } = await import('./db.js');
       const { computeDeadlines } = await import('./lib/deadlines.js');
@@ -68,7 +73,7 @@ export default function mount(app) {
       const people = await one(`SELECT count(*)::int AS n FROM people_inbox WHERE status='DA_APPROVARE'`);
       // medicina del lavoro: visite dovute entro 30 giorni e non ancora fissate (solo a chi vede la sezione)
       const mdl = ['ADMIN', 'HR'].includes(req.user.role) ? deadlines.filter((d) => d.type === 'MDL' && d.days <= 30 && /da programmare/.test(d.title)).length : 0;
-      res.json({ scadenze: deadlines.filter((d) => d.days <= 30).length, cv_nuovi: cv.n, lettere_aperte: lettere.n, people_da_approvare: people.n, mdl_in_scadenza: mdl });
+      res.json({ scadenze: deadlines.filter((d) => d.days <= 30).length, cv_nuovi: cv.n, lettere_aperte: lettere.n, people_da_approvare: people.n, mdl_in_scadenza: mdl, cv_da_valutare });
     } catch (e) { next(e); }
   });
   r.get('/state', async (req, res, next) => {
@@ -88,6 +93,7 @@ export default function mount(app) {
   r.use('/resources', resourceRoutes);
   r.use(documentRoutes);              // /resources/:id/documents/generate, /documents/...
   r.use(sviluppoRoutes);              // v0.77.0: formazione ed ECM, tirocinio, medicina del lavoro (/resources/:id/..., /formazione/ecm, /mdl)
+  r.use('/scouting', valutazioniRoutes);   // v0.99.19: valutazione delle candidature dei responsabili di funzione, funzioni e punto zero
   r.use('/scouting', scoutingRoutes);
   r.use('/ccnl', ccnlRoutes);
   r.use('/org', orgRoutes);
@@ -111,7 +117,10 @@ export default function mount(app) {
   registerJob(`${KEY}:dati-base`, 24 * 60, async () => {
     const st = await getModuleState(KEY);
     if (!st.schema_ready) return { skipped: true };
-    return ensureSeed();
+    const seed = await ensureSeed();
+    // CV Box: i CV senza funzione ricevono quella ricavata da ruolo e area (nessuna notifica: parte con l'arrivo o con il punto zero)
+    const cv = await classificaSenzaFunzione().catch((e) => ({ errore: e.message }));
+    return { ...(seed || {}), cv_funzioni: cv };
   }, { runAtStart: true });
   // Casella recruitment@: ogni 10 minuti i CV allegati alle email entrano nel CV Box (solo modulo LIVE)
   registerJob(`${KEY}:cv-inbox`, 10, async () => {

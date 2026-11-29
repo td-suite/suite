@@ -57,8 +57,23 @@ const tipoHr = (k) => (['DIPENDENTE', 'DIRIGENTE'].includes(k) ? 'DIPENDENTE' : 
 export const soloMdlProfilo = (u) => u?.role === 'MDL';
 const MDL_LIBERE = [/^\/badges$/, /^\/state$/, /^\/auth\/(me|config)$/, /^\/mdl\/scadenze$/];
 const NIENTE_MDL = 'Il tuo profilo consente la sola consultazione delle scadenze di medicina del lavoro';
+// ---------------------------------------------------------------- profilo CV: sola valutazione delle candidature della propria funzione
+// Richiesta del CEO (29/11/2026): i responsabili di funzione entrano nel modulo "con la sola funzione di valutazione del profilo".
+// Elenco chiuso: contatori, stato e le route /scouting/valutazioni (elenco, file del CV, propria valutazione), che a loro volta
+// rispondono solo sulle candidature delle funzioni di cui l'utente è responsabile. Tutto il resto 403, comprese le route future.
+// Le stesse route restano aperte ai profili LP e MDL, perché un responsabile di funzione può avere già uno di quei profili.
+export const soloCv = (u) => u?.role === 'CV';
+const VALUTAZIONE = [/^\/scouting\/valutazioni$/, /^\/scouting\/valutazioni\/\d+$/, /^\/scouting\/valutazioni\/\d+\/cv$/];
+const CV_LIBERE = [/^\/badges$/, /^\/state$/, /^\/auth\/(me|config)$/];
+const NIENTE_CV = 'Il tuo profilo consente la sola valutazione delle candidature della tua funzione';
 export async function lpGuard(req, _res, next) {
   try {
+    {
+      const path = req.path.replace(/\/+$/, '') || '/';
+      const valutazione = ['GET', 'PUT'].includes(req.method) && VALUTAZIONE.some((re) => re.test(path));
+      if (valutazione && (soloCv(req.user) || soloLp(req.user) || soloMdlProfilo(req.user))) return next();
+      if (soloCv(req.user)) return next(req.method === 'GET' && CV_LIBERE.some((re) => re.test(path)) ? undefined : forbidden(NIENTE_CV));
+    }
     if (soloMdlProfilo(req.user)) {
       const path = req.path.replace(/\/+$/, '') || '/';
       return next(req.method === 'GET' && MDL_LIBERE.some((re) => re.test(path)) ? undefined : forbidden(NIENTE_MDL));

@@ -30,6 +30,8 @@ Schermata: `docs/screens/cockpit-scadenzario.png`.
   dei moduli con dati personali o del dossier HR (**Contratti del personale, Piano Ferie, professionisti di Room Planning**) arrivano solo a
   chi ha anche il grant di quel modulo, o a titolare e amministratori (come la card "Scadenze contrattuali" del Cockpit); per gli altri la
   fonte risulta "riservata".
+  Dalla v0.99.19 le righe di **Gestione del personale** arrivano solo al titolare e a chi ha nel modulo un profilo ADMIN, HR o VIEWER
+  (il profilo MDL solo quelle di medicina del lavoro; mai i profili LP e CV, mai un amministratore della Suite senza profilo).
 - **Cache**: 3 minuti per intervallo (al massimo 20 intervalli); `?fresco=1` la salta. Le viste e la visibilità si applicano per utente
   dopo la cache.
 

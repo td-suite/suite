@@ -3,7 +3,8 @@
 import React from 'react';
 import { Forbidden } from '../../pages/Misc.jsx';   // pagina riservata aperta da URL: "Sezione non abilitata" (debug M2)
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, canWrite, isAdmin, soloLp, soloMdl } from './auth.jsx';
+import { AuthProvider, canWrite, isAdmin, soloLp, soloMdl, soloCv } from './auth.jsx';
+import Valutazioni from './pages/Valutazioni.jsx';
 import MdlScadenze from './pages/MdlScadenze.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -33,10 +34,17 @@ export default function Module({ moduleKey, mode, moduleUser }) {
     <ToastProvider>
       <AuthProvider user={user}>
         <div className="ctr" data-mode={mode}>
-          {soloMdl(user) ? (
+          {soloCv(user) ? (
+            // profilo CV: solo le candidature della propria funzione da valutare (il server rifiuta tutto il resto)
+            <Routes>
+              <Route path="scouting/valutazioni" element={<Valutazioni />} />
+              <Route path="*" element={<Navigate to={`/${moduleKey}/scouting/valutazioni`} replace />} />
+            </Routes>
+          ) : soloMdl(user) ? (
             // profilo MDL: solo le scadenze di medicina del lavoro, in sola lettura (il server rifiuta tutto il resto)
             <Routes>
               <Route path="scadenze-mdl" element={<MdlScadenze />} />
+              <Route path="scouting/valutazioni" element={<Valutazioni />} />
               <Route path="*" element={<Navigate to={`/${moduleKey}/scadenze-mdl`} replace />} />
             </Routes>
           ) : soloLp(user) ? (
@@ -47,6 +55,7 @@ export default function Module({ moduleKey, mode, moduleUser }) {
               <Route path="risorse/nuova" element={<Navigate to={`/${moduleKey}/lp/nuovo`} replace />} />
               <Route path="risorse/:id" element={<ResourceDetail />} />
               <Route path="scadenze" element={<Deadlines />} />
+              <Route path="scouting/valutazioni" element={<Valutazioni />} />
               <Route path="*" element={<Navigate to={`/${moduleKey}/lp`} replace />} />
             </Routes>
           ) : (
@@ -68,6 +77,7 @@ export default function Module({ moduleKey, mode, moduleUser }) {
             <Route path="scadenze" element={<Deadlines />} />
             <Route path="casella-people" element={approver ? <PeopleInbox /> : <Forbidden />} />
             <Route path="scouting/cv" element={<CvBox />} />
+            <Route path="scouting/valutazioni" element={<Valutazioni />} />
             <Route path="scouting/lettere/nuova" element={writer ? <NewResource key="letter" letterMode /> : <Forbidden />} />
             <Route path="scouting/lettere" element={<Letters />} />
             <Route path="scouting/lettere/:id" element={<LetterDetail />} />

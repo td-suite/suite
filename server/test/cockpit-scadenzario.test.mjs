@@ -85,11 +85,14 @@ test('filtri per area, modulo, ricerca e stato; riepilogo', () => {
   assert.deepEqual(raggruppaPerSettimana(R).map((g) => [g.chiave, g.righe.length]), [['2026-10-26', 1], ['2026-11-02', 1], ['2026-11-09', 2], ['2026-11-23', 1]]);
 });
 
-test('moduli riservati (Contratti, Ferie, Room): solo con il grant del modulo o a titolare e amministratori', () => {
+// v0.99.19 (CEO, 28-29/11/2026): le scadenze del PERSONALE non passano più a un amministratore della Suite senza profilo del modulo;
+// le vedono il titolare e i profili ADMIN, HR, VIEWER di Gestione del Personale. Ferie e Room restano come prima.
+test('moduli riservati: Ferie e Room con il grant o a titolare e amministratori; il Personale solo al titolare e a chi ne ha il profilo', () => {
   const viewer = { level: 'USER', grants: { cockpit: { profile: 'VIEWER' } } };
   assert.deepEqual(visibiliA(R, viewer).map((r) => r.modulo).sort(), ['core', 'finance', 'nc']);
   assert.equal(visibiliA(R, { ...viewer, grants: { ...viewer.grants, contracts: { profile: 'HR' } } }).length, 4);
-  assert.equal(visibiliA(R, { level: 'ADMIN', grants: {} }).length, 5);
+  assert.equal(visibiliA(R, { level: 'ADMIN', grants: {} }).length, 4);
+  assert.equal(visibiliA(R, { level: 'ADMIN', grants: {} }).some((r) => r.modulo === 'contracts'), false);
   assert.equal(visibiliA(R, { level: 'OWNER', grants: {} }).length, 5);
 });
 

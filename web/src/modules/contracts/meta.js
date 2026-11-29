@@ -7,8 +7,12 @@ const PER_LP = ['lp', 'lp/nuovo', 'scadenze'];
 // Profilo MDL (scadenze di medicina del lavoro, sola lettura, per il responsabile HQS): vede soltanto la sua pagina
 const soloMdl = (u) => u?.grants?.contracts?.profile === 'MDL';
 const nonMdl = (u) => !soloMdl(u);
+// Profilo CV (v0.99.19, responsabili di funzione): vede soltanto "Candidature da valutare". La stessa voce resta visibile a tutti gli
+// altri profili, perché un responsabile di funzione può avere già un profilo diverso (es. LP); chi non è responsabile trova la pagina vuota.
+const soloCv = (u) => u?.grants?.contracts?.profile === 'CV';
+const nonCv = (u) => !soloCv(u);
 const conLp = (nav) => [{ to: 'scadenze-mdl', icon: 'shield', label: 'Scadenze medicina del lavoro', badge: 'mdl_in_scadenza', when: soloMdl },
-  ...nav.map((i) => ((i.group ? i.group === 'Liberi professionisti' : PER_LP.includes(i.to)) ? { ...i, when: nonMdl } : { ...i, when: (u) => nonLp(u) && nonMdl(u) }))];
+  ...nav.map((i) => (i.sempre ? i : (i.group ? i.group === 'Liberi professionisti' : PER_LP.includes(i.to)) ? { ...i, when: (u) => nonMdl(u) && nonCv(u) } : { ...i, when: (u) => nonLp(u) && nonMdl(u) && nonCv(u) }))];
 
 export default {
   key: 'contracts',
@@ -23,6 +27,7 @@ export default {
     { to: 'casella-people', icon: 'mail', label: 'Casella People', badge: 'people_da_approvare', profiles: ['ADMIN', 'HR'] },
     { group: 'Scouting' },
     { to: 'scouting/cv', icon: 'import', label: 'CV Box', badge: 'cv_nuovi' },
+    { to: 'scouting/valutazioni', icon: 'star', label: 'Candidature da valutare', badge: 'cv_da_valutare', sempre: true },
     { to: 'scouting/lettere/nuova', icon: 'mail', label: 'Lettere di impegno', profiles: ['ADMIN', 'HR'] },
     { to: 'scouting/lettere', icon: 'list', label: 'Elenco lettere di impegno', end: true, badge: 'lettere_aperte' },
     { group: 'Dipendenti' },

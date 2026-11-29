@@ -11,7 +11,7 @@
 import { many } from '../db.js';
 import { getModuleState, moduleDb } from './modules.js';
 import { APP_VERSION } from '../version.js';
-import { scadenzeDirezione, visibiliA, settimana, addGiorni, addMesi, fineMese, oggiRoma, itData, ordina, MODULI_RISERVATI, GRAVITA } from './scadenzario.js';
+import { scadenzeDirezione, visibiliA, vedePersonale, settimana, addGiorni, addMesi, fineMese, oggiRoma, itData, ordina, MODULI_RISERVATI, GRAVITA } from './scadenzario.js';
 
 // ------------------------------------------------------------------ costanti
 export const GRUPPI = [
@@ -1084,7 +1084,7 @@ export async function monitorPerUtente(user, opts = {}) {
   const righe = visibiliA(d.scad.righe || [], user);
   const riservate = (d.scad.righe || []).length - righe.length;
   const admin = user?.level === 'OWNER' || user?.level === 'ADMIN';
-  const fontiScad = (d.scad.fonti || []).map((f) => (MODULI_RISERVATI.includes(f.modulo) && !admin && !user?.grants?.[f.modulo] ? { key: f.key, nome: f.nome, stato: 'RISERVATA', nota: 'Riservata a chi ha il modulo' } : { key: f.key, nome: f.nome, stato: f.stato, nota: f.nota, righe: f.righe }));
+  const fontiScad = (d.scad.fonti || []).map((f) => ((f.modulo === 'contracts' ? !(vedePersonale(user) || user?.grants?.contracts?.profile === 'MDL') : MODULI_RISERVATI.includes(f.modulo) && !admin && !user?.grants?.[f.modulo]) ? { key: f.key, nome: f.nome, stato: 'RISERVATA', nota: 'Riservata a chi ha il modulo' } : { key: f.key, nome: f.nome, stato: f.stato, nota: f.nota, righe: f.righe }));
   return {
     generato_at: d.generato_at, oggi: d.oggi, cache: d.cache, aggiorna_ogni_s: 300,
     scadenze: {
