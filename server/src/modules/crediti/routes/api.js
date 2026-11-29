@@ -307,6 +307,18 @@ r.post('/movimenti/:id/conferma', soloOperativi, ah(async (req, res) => {
   res.json(out);
 }));
 r.post('/movimenti/:id/rifiuta', soloOperativi, ah(async (req, res) => { await rifiuta(id(req.params.id), req.user.id); await traccia(req, 'PROPOSTA_RIFIUTATA', 'Proposta di abbinamento rifiutata', { entity: 'bank_transactions', entityId: req.params.id }); res.json({ ok: true }); }));
+// v0.99.22: qualifica in blocco dei movimenti che non sono fatture (es. tutti gli incassi POS selezionati). Va dichiarata prima della
+// rotta con :id. Ogni movimento passa dalla stessa regola del singolo; quelli già abbinati si saltano e si elencano.
+r.post('/movimenti/ignora-massa', soloOperativi, ah(async (req, res) => {
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+  const nota = String(req.body?.nota || '').trim();
+  if (!ids.length) throw bad('Seleziona almeno un movimento');
+  if (!nota) throw bad('Scegli o scrivi che cosa sono questi movimenti');
+  const out = { qualificati: 0, saltati: [] };
+  for (const m of ids) { try { await ignora(m, nota, req.user.id); out.qualificati++; } catch (e) { out.saltati.push({ id: m, motivo: e.message }); } }
+  await traccia(req, 'MOVIMENTI_IGNORATI_MASSA', `${out.qualificati} movimenti non riferiti a fatture: ${nota.slice(0, 80)}`, { entity: 'bank_transactions', dati: { ids, nota, saltati: out.saltati.length } });
+  res.json(out);
+}));
 r.post('/movimenti/:id/ignora', soloOperativi, ah(async (req, res) => { await ignora(id(req.params.id), req.body?.nota, req.user.id); await traccia(req, 'MOVIMENTO_IGNORATO', 'Movimento non riferito a fatture', { entity: 'bank_transactions', entityId: req.params.id }); res.json({ ok: true }); }));
 r.post('/movimenti/:id/annulla', soloOperativi, ah(async (req, res) => { const out = await annulla(id(req.params.id), req.user.id); await traccia(req, 'ABBINAMENTO_ANNULLATO', 'Abbinamento annullato', { entity: 'bank_transactions', entityId: req.params.id }); res.json(out); }));
 r.post('/riconciliazione/esegui', soloOperativi, ah(async (_req, res) => res.json(await esaminaMovimenti(await impostazioni()))));

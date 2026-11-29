@@ -174,6 +174,12 @@ describe('Recupero Crediti: flusso con banca finta', { skip: SALTA }, () => {
     const ric = must(await ATT.c.get('/api/crediti/riconciliazione?stato=DA_ABBINARE'), 'riconciliazione');
     assert.equal(ric.righe.length, 1); assert.equal(ric.righe[0].controparte, 'Incassi POS');
     assert.equal((await ATT.c.post(`/api/crediti/movimenti/${ric.righe[0].id}/ignora`, {})).s, 400, 'serve il motivo');
+    // v0.99.22: qualifica in blocco (selezione multipla): serve la selezione, serve la qualifica; poi il movimento esce dall'elenco
+    assert.equal((await ATT.c.post('/api/crediti/movimenti/ignora-massa', { ids: [], nota: 'Incasso POS' })).s, 400);
+    assert.equal((await ATT.c.post('/api/crediti/movimenti/ignora-massa', { ids: [ric.righe[0].id] })).s, 400);
+    const massa = must(await ATT.c.post('/api/crediti/movimenti/ignora-massa', { ids: [ric.righe[0].id, ric.righe[0].id], nota: 'Incasso POS' }), 'ignora in blocco');
+    assert.deepEqual([massa.qualificati, massa.saltati.length], [1, 0]);
+    must(await ATT.c.post(`/api/crediti/movimenti/${ric.righe[0].id}/annulla`, {}), 'annulla la qualifica');
     must(await ATT.c.post(`/api/crediti/movimenti/${ric.righe[0].id}/ignora`, { nota: 'Accredito POS, non è una fattura cliente' }), 'ignora');
     assert.equal((await giro()).inviate, 0, 'l\'avviso non si ripete');
   });

@@ -75,6 +75,7 @@ export const employmentSchema = z.object({
   qualification: opt(z.string().max(60)),
   job_title: opt(z.string().max(160)),
   weekly_hours: num().default(40),
+  max_daily_hours: num(),   // v0.99.21: massimo di ore al giorno, letto da Room Planning
   weekly_days: num().default(5),
   days_label: opt(z.string().max(60)),
   autonomous_hours: z.boolean().default(false),
@@ -270,6 +271,13 @@ const LIST_SQL = `SELECT r.*, coalesce(a.name, r.area_label) AS area_name, at.pa
   LEFT JOIN resources_v tu ON tu.id=ti.tutor_person_id`;
 
 // ---------------- Caricamento massivo da Excel ----------------
+// v0.99.21 (CEO, 29/11/2026: "deve travasarsi in automatico"): ogni scrittura riuscita su persone, contratti e incarichi riallinea
+// subito il personale delle sedi di Room Planning, senza aspettare l'apertura della sede o il giro orario
+r.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 300) import('../../room/lib/personaleHr.js').then((m) => m.allineaTutte()).catch((e) => console.error('[contracts] allineamento Room', e.message)); });
+  next();
+});
+
 r.get('/bulk-template.xlsx', requireWrite, ah(async (req, res) => {
   const kind = req.query.kind === 'LP' ? 'LP' : 'DIPENDENTE';
   const wb = await buildTemplate(kind);

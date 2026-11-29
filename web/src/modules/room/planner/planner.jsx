@@ -872,16 +872,10 @@ function Anagrafica({
   // Denominazione, indirizzo, contatti e site manager vengono dall'anagrafica unica della Suite (public.sites): qui in sola lettura
   const ro = (l, v, placeholder) => React.createElement(Field, {
     l
-  }, React.createElement("input", {
-    value: v || '',
-    readOnly: true,
-    placeholder: placeholder || 'da inserire in Amministrazione',
-    title: "Dato dell'anagrafica unica: si modifica in Amministrazione > Sedi",
-    style: {
-      background: 'var(--teal-050, #eef5f6)',
-      cursor: 'default'
-    }
-  }));
+  }, React.createElement("div", {
+    className: "solo-lettura",
+    title: "Dato dell'anagrafica unica: si modifica in Amministrazione > Sedi"
+  }, v || React.createElement("span", { className: "note" }, placeholder || 'da inserire in Amministrazione')));
   return React.createElement("div", null, React.createElement("div", {
     className: "card"
   }, React.createElement("div", {
@@ -930,11 +924,11 @@ function Anagrafica({
     })
   }, "Rimuovi"))), ro("Contatti telefonici", str.telefono), ro("Mail", str.email))), React.createElement("div", {
     className: "card"
-  }, React.createElement("h3", null, "Orari di apertura"), str._orariDaSede && React.createElement("div", {
+  }, React.createElement("h3", null, "Orari di apertura"), React.createElement("div", {
     className: "small muted",
     style: { marginBottom: 8 }
-  }, "Orari della sede in Amministrazione > Sedi (fonte unica, si modificano lì): qui in sola lettura. Room tiene solo le fasce degli ambulatori e del desk."), DAYS.map((dn, d) => React.createElement("div", {
-    className: "avrow",
+  }, str._orariDaSede ? "Orari della sede in Amministrazione > Sedi (fonte unica, si modificano lì): qui in sola lettura. Room tiene solo le fasce degli ambulatori e del desk." : React.createElement("span", { style: { color: 'var(--red, #b3261e)' } }, "Questa sede non ha ancora gli orari in Amministrazione > Sedi: quelli qui sotto sono provvisori e non si modificano da Room. ", React.createElement("a", { href: "/admin/sites" }, "Inseriscili in Amministrazione"), ".")), DAYS.map((dn, d) => React.createElement("div", {
+    className: "avrow bloccato",
     key: d
   }, React.createElement("div", {
     className: "dn"
@@ -951,7 +945,7 @@ function Anagrafica({
   }, React.createElement("input", {
     type: "checkbox",
     checked: !str.hours[d].closed,
-    disabled: !!str._orariDaSede,
+    disabled: true,
     onChange: e => upd(s => {
       s.hours[d].closed = !e.target.checked;
     })
@@ -961,7 +955,7 @@ function Anagrafica({
     type: "time",
     step: "1800",
     value: str.hours[d].open,
-    disabled: !!str._orariDaSede,
+    disabled: true,
     onChange: e => upd(s => {
       s.hours[d].open = e.target.value;
     })
@@ -971,13 +965,13 @@ function Anagrafica({
     type: "time",
     step: "1800",
     value: str.hours[d].close,
-    disabled: !!str._orariDaSede,
+    disabled: true,
     onChange: e => upd(s => {
       s.hours[d].close = e.target.value;
     })
   }), str._orariDaSede && str.hours[d].fasce?.length > 1 && React.createElement("span", {
     className: "small muted"
-  }, " (" + str.hours[d].fasce.map(f => f.from + "-" + f.to).join(", ") + ")")), d === 0 && !str.hours[0].closed && !str._orariDaSede && React.createElement("button", {
+  }, " (" + str.hours[d].fasce.map(f => f.from + "-" + f.to).join(", ") + ")")), false && React.createElement("button", {
     className: "btn sm ghost",
     onClick: () => upd(s => {
       for (let i = 1; i < 7; i++) if (!s.hours[i].closed) {
@@ -1384,7 +1378,7 @@ function PersonEditor({
     className: "modal-bg",
     onClick: onClose
   }, React.createElement("div", {
-    className: "modal",
+    className: "modal persona",
     onClick: e => e.stopPropagation()
   }, React.createElement("div", {
     className: "rowline",
@@ -1411,7 +1405,9 @@ function PersonEditor({
   }, React.createElement("input", {
     type: "email",
     value: p.email || '',
-    placeholder: "nome@esempio.it",
+    placeholder: p.daHr ? "manca in Gestione del Personale" : "nome@esempio.it",
+    disabled: !!p.daHr,
+    title: p.daHr ? "Dall'anagrafica di Gestione del Personale: si modifica lì" : undefined,
     onChange: e => set(x => x.email = e.target.value)
   })), React.createElement(Field, {
     l: "Rapporto di lavoro"
@@ -1425,13 +1421,17 @@ function PersonEditor({
     role: "radio",
     "aria-checked": p.contratto === 'dipendente',
     tabIndex: "0",
-    onClick: () => set(x => x.contratto = 'dipendente')
+    style: p.daHr ? { cursor: 'default', opacity: p.contratto === 'dipendente' ? 1 : .45 } : undefined,
+    title: p.daHr ? "Da Gestione del Personale: si modifica lì" : undefined,
+    onClick: () => { if (!p.daHr) set(x => x.contratto = 'dipendente'); }
   }, "Dipendente"), React.createElement("span", {
     className: 'chip' + (p.contratto === 'lp' ? ' on' : ''),
     role: "radio",
     "aria-checked": p.contratto === 'lp',
     tabIndex: "0",
-    onClick: () => set(x => x.contratto = 'lp')
+    style: p.daHr ? { cursor: 'default', opacity: p.contratto === 'lp' ? 1 : .45 } : undefined,
+    title: p.daHr ? "Da Gestione del Personale: si modifica lì" : undefined,
+    onClick: () => { if (!p.daHr) set(x => x.contratto = 'lp'); }
   }, "LP · Libero professionista"), !p.contratto && React.createElement("span", {
     className: "note"
   }, "da indicare")))), isMed && React.createElement(Field, {
@@ -1652,7 +1652,7 @@ function PersonEditor({
     style: {
       marginTop: 10
     }
-  }, React.createElement(Field, {
+  }, p.daHr && React.createElement("div", { className: "note", style: { gridColumn: '1 / -1' } }, p.orarioDaHr ? "Ore, giorni e massimo giornaliero arrivano dal contratto di lavoro in Gestione del Personale e si modificano lì." : "Il contratto di lavoro di questa persona non è ancora in Gestione del Personale: finché manca, l'orario si indica qui. ", p.daHr && React.createElement("a", { href: "/contracts/risorse/" + p.person_id }, "Apri la scheda")), React.createElement(Field, {
     l: "Ore settimanali a contratto"
   }, React.createElement("input", {
     type: "number",
@@ -1660,6 +1660,8 @@ function PersonEditor({
     step: "0.5",
     value: p.oreContratto != null && p.oreContratto !== '' ? p.oreContratto : contractMin(p) / 60 || '',
     onChange: e => set(x => x.oreContratto = e.target.value),
+    disabled: !!p.orarioDaHr,
+    title: p.orarioDaHr ? "Dal contratto di lavoro in Gestione del Personale: si modifica lì" : undefined,
     placeholder: "Es. 36"
   })), React.createElement(Field, {
     l: "Massimo ore al giorno"
@@ -1669,6 +1671,8 @@ function PersonEditor({
     max: "13",
     step: "0.5",
     value: p.maxOreGiorno || 8,
+    disabled: !!p.orarioDaHr,
+    title: p.orarioDaHr ? "Dal contratto di lavoro in Gestione del Personale: si modifica lì" : undefined,
     onChange: e => set(x => x.maxOreGiorno = e.target.value)
   })), React.createElement(Field, {
     l: "Giorni lavorativi a settimana"
@@ -1677,6 +1681,8 @@ function PersonEditor({
     min: "1",
     max: "7",
     value: p.giorniSett || Object.values(str.hours).filter(h => !h.closed).length,
+    disabled: !!p.orarioDaHr,
+    title: p.orarioDaHr ? "Dal contratto di lavoro in Gestione del Personale: si modifica lì" : undefined,
     onChange: e => set(x => x.giorniSett = e.target.value)
   })), React.createElement(Field, {
     l: "Ore al giorno (calcolate)"
@@ -1834,10 +1840,7 @@ function PersonaleTab({
   }, p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.fuoriHr && React.createElement("span", {
     className: "pill red",
     title: "In Gestione del Personale questa persona non risulta più in questa sede, oppure non ha categoria o non è attiva. Sistemala lì, oppure eliminala da qui"
-  }, "non risulta in Gestione del Personale"), p.daHr && p.contrattoHr && p.contratto && p.contrattoHr !== p.contratto && React.createElement("span", {
-    className: "pill red",
-    title: "Il rapporto di lavoro indicato qui è diverso da quello di Gestione del Personale: correggi uno dei due"
-  }, "in Gestione del Personale: " + (p.contrattoHr === 'lp' ? 'libero professionista' : 'dipendente')), p.tipo === 'sanitario' && p.profilo && React.createElement("span", {
+  }, "non risulta in Gestione del Personale"), p.tipo === 'sanitario' && p.profilo && React.createElement("span", {
     className: "pill amb"
   }, p.profilo), medDisc(p).map(d => React.createElement("span", {
     key: d,

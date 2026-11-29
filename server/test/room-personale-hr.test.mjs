@@ -36,7 +36,7 @@ describe('Regole pure', () => {
     ];
     const { personale: p, cambiato } = R.allinea(room, hr);
     assert.equal(cambiato, true); assert.equal(p.length, 5);
-    const a = p.find((x) => x.id === 'a'); assert.equal(a.profilo, 'Infermiere'); assert.equal(a.contratto, 'dipendente', 'il rapporto già scritto in Room resta'); assert.equal(a.contrattoHr, 'lp'); assert.equal(a.oreSettimana, 36); assert.equal(a.daHr, true);
+    const a = p.find((x) => x.id === 'a'); assert.equal(a.profilo, 'Infermiere'); assert.equal(a.contratto, 'lp', 'il rapporto di lavoro è quello di HR'); assert.equal(a.email, undefined); assert.equal(a.oreSettimana, 36); assert.equal(a.daHr, true);
     const b = p.find((x) => x.id === 'b'); assert.equal(b.nome, 'Verdi Ugo Maria'); assert.deepEqual(b.discipline, ['Oculistica'], 'la specialità di Room abbina gli ambulatori: non si sovrascrive'); assert.equal(b.specialitaHr, 'Oftalmologia'); assert.equal(b.roomId, 'r1');
     assert.equal(p.find((x) => x.id === 'c').fuoriHr, true, 'non risulta più in HR: resta, segnalato');
     assert.equal(p.find((x) => x.id === 'd').fuoriHr, undefined);
@@ -129,6 +129,36 @@ describe('Dal database: HR decide, Room segue', { skip: SALTA }, () => {
     assert.equal((await O.post('/api/jobs/room:personale-hr/run')).s, 200);
     assert.equal((await db.query('SELECT staff_category FROM contracts.person_ext WHERE person_id=$1', [b])).rows[0].staff_category, null);
     assert.equal((await db.query(`SELECT count(*)::int AS n FROM public.audit_log WHERE action='ROOM_PERSONALE_IN_HR'`)).rows[0].n, 1);
+  });
+
+  test('orario contrattuale ed email: da HR quando ci sono; quelli scritti in Room passano in HR una volta sola', async () => {
+    const e = await O.put(`/api/contracts/resources/${id.inf}/employment`, { weekly_hours: 30, weekly_days: 6, max_daily_hours: 6 });
+    assert.equal(e.s, 200, e.text);
+    assert.equal((await O.put(`/api/contracts/resources/${id.inf}`, { email: 'infermi.prova@example.test' })).s, 200);
+    let per = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale;
+    const inf = per.find((x) => x.nome === 'Infermi Prova');
+    assert.deepEqual([inf.orarioDaHr, Number(inf.oreContratto), Number(inf.giorniSett), Number(inf.maxOreGiorno), inf.email], [true, 30, 6, 6, 'infermi.prova@example.test']);
+    assert.equal(per.find((x) => x.nome === 'Accetta Prova').orarioDaHr, undefined, 'senza contratto in HR l\'orario resta di Room');
+    // Room aveva ore, giorni, massimo ed email per chi in HR non ha contratto né email: passano in HR
+    const cur = (await db.query('SELECT data FROM room.site_ext WHERE site_id=$1', [d.site.pp1])).rows[0].data;
+    Object.assign(cur.personale.find((x) => x.nome === 'Accetta Prova'), { oreContratto: '20', giorniSett: '5', maxOreGiorno: '4', email: 'Accetta@Example.test' });
+    await db.query('UPDATE room.site_ext SET data=$2 WHERE site_id=$1', [d.site.pp1, JSON.stringify(cur)]);
+    await db.query(`DELETE FROM public.app_settings WHERE key='room.orari_in_hr'`);
+    assert.equal((await O.post('/api/jobs/room:personale-hr/run')).s, 200);
+    const emp = (await db.query('SELECT weekly_hours, weekly_days, max_daily_hours FROM contracts.employments WHERE resource_id=$1', [id.acc])).rows[0];
+    assert.deepEqual([Number(emp.weekly_hours), emp.weekly_days, Number(emp.max_daily_hours)], [20, 5, 4]);
+    assert.equal((await db.query('SELECT email FROM public.people WHERE id=$1', [id.acc])).rows[0].email, 'accetta@example.test');
+    const acc = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale.find((x) => x.nome === 'Accetta Prova');
+    assert.deepEqual([acc.orarioDaHr, Number(acc.oreContratto), acc.email], [true, 20, 'accetta@example.test']);
+    assert.equal(Number((await db.query('SELECT weekly_hours FROM contracts.employments WHERE resource_id=$1', [id.inf])).rows[0].weekly_hours), 30, 'il contratto già in HR non si tocca');
+  });
+
+  test('una persona nuova in HR con la sede compare in Room da sola, senza aprire la sede', async () => {
+    const r = await O.post('/api/contracts/resources', { person: { kind: 'LP', status: 'ATTIVO', last_name: 'Subito', first_name: 'Sara', site_id: d.site.pp1 }, lp: { profession: 'Psicologo' } });
+    assert.equal(r.s, 201);
+    let riga = null;
+    for (let i = 0; i < 30 && !riga; i++) { await new Promise((ok) => setTimeout(ok, 200)); riga = (await db.query('SELECT data FROM room.site_ext WHERE site_id=$1', [d.site.pp1])).rows[0].data.personale.find((x) => x.nome === 'Subito Sara'); }
+    assert.ok(riga, 'riga creata in Room dal salvataggio in HR'); assert.equal(riga.tipo, 'medico');
   });
 
   test('rubriche Outlook e Gmail: aperte a chi gestisce il personale, chiuse ai profili ristretti', async () => {

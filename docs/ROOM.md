@@ -82,3 +82,11 @@ Richiesta del CEO del 29/11/2026: il personale di sede non si inserisce più in 
 - **Primo avvio** (una volta, registro `ROOM_PERSONALE_IN_HR`): sede, categoria e professione di chi era nel personale delle sedi passano in Gestione del Personale, solo dove HR è vuota.
 
 In Gestione del Personale la scheda persona ha: "Altre sedi in cui opera", "Categoria per Room Planning" (dipendenti; con Personale sanitario le tendine Professione e Specializzazione dell'incarico LP) e "Compila da rubrica (Outlook, Gmail)". Le rubriche sono aperte anche ai profili ADMIN, HR e LP del modulo.
+
+### v0.99.21
+
+- Scheda Anagrafica della sede: denominazione, indirizzo, contatti, site manager ed email sono testo, non campi. Gli orari non si modificano mai da Room: vengono da Amministrazione > Sedi; se lì mancano, Room mostra quelli provvisori con l'avviso di inserirli in Amministrazione.
+- Persona: nome, email e rapporto di lavoro arrivano sempre da Gestione del Personale. Con il contratto di lavoro registrato in HR arrivano anche ore settimanali, giorni settimanali e massimo di ore al giorno (`employments.max_daily_hours`, nuovo); senza contratto restano di Room.
+- Una volta sola (registro `ROOM_ORARI_IN_HR`): email e orario scritti in Room passano in HR dove mancano; con un contratto già presente ore e giorni di HR non si toccano e le differenze finiscono nel rapporto.
+- Ogni salvataggio in Gestione del Personale riallinea subito tutte le sedi di Room.
+- Finestra della persona più larga, su più colonne.

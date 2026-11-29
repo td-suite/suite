@@ -151,3 +151,18 @@
 /* Suite TD: le finestre dell'app (ui.jsx, con intestazione .mh) aperte dentro .rp non devono prendere padding e larghezza delle finestre del planner */
 .rp .modal:has(> .mh){padding:0;max-width:640px}
 .rp .modal.wide:has(> .mh){max-width:920px}
+
+/* v0.99.21: i dati che arrivano da Amministrazione > Sedi (denominazione, indirizzo, contatti, orari) si leggono come testo, non come campi */
+.rp .solo-lettura{padding:8px 0 6px;font-size:15px;font-weight:600;color:var(--ink);border-bottom:1px dashed #cfdadd;min-height:22px;cursor:default;user-select:text}
+.rp .avrow.bloccato input[type=checkbox]{display:none}
+.rp .avrow.bloccato .rng{background:transparent;padding:0}
+.rp .avrow.bloccato input[type=time]{border:0;background:transparent;padding:0;width:auto;min-width:0;color:var(--ink);font-weight:600;opacity:1;-webkit-text-fill-color:var(--ink);pointer-events:none;box-shadow:none}
+.rp .avrow.bloccato input[type=time]::-webkit-calendar-picker-indicator{display:none}
+
+/* v0.99.21: scheda della persona più orizzontale (CEO): finestra larga, campi su due colonne, anagrafica e orari su più colonne */
+.rp .modal.persona{max-width:1240px;width:96vw;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-content:start}
+.rp .modal.persona > *{min-width:0}
+.rp .modal.persona > :first-child, .rp .modal.persona > :last-child, .rp .modal.persona > .grid2{grid-column:1/-1}
+.rp .modal.persona > .grid2{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 24px}
+.rp .modal.persona input:disabled{background:#F0F6F7;color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:default}
+@media (max-width: 900px){ .rp .modal.persona{grid-template-columns:1fr} }

@@ -29,6 +29,8 @@ export function rigaDaHr(p) {
   const dip = DIPENDENTI.includes(p.kind);
   if (!dip && !PROFESSIONISTI.includes(p.kind)) return null;
   const base = { person_id: p.id, nome, contratto: dip ? 'dipendente' : 'lp', email: p.email || null };
+  // orario del contratto di lavoro (solo se il contratto è registrato in HR): ore e giorni a settimana, massimo di ore al giorno
+  if (dip && p.ha_contratto) base.orario = { ore: p.weekly_hours != null ? Number(p.weekly_hours) : null, giorni: p.weekly_days != null ? Number(p.weekly_days) : null, max: p.max_daily_hours != null ? Number(p.max_daily_hours) : null };
   if (dip) {
     if (p.staff_category === 'ACCETTAZIONE') return { ...base, tipo: 'accettazione', profilo: null, specialita: null };
     if (p.staff_category !== 'SANITARIO') return null;
@@ -44,7 +46,8 @@ export function rigaDaHr(p) {
 export async function personaleDaHr(sedeId) {
   if (!(await hrPronto())) return null;   // Gestione del Personale non ancora travasata: Room resta com'è
   const rows = await many(`SELECT p.id, p.kind, p.last_name, p.first_name, p.email, x.staff_category, x.profession, x.specialty,
-        l.profession AS lp_profession, l.specialty AS lp_specialty, l.discipline AS lp_discipline
+        l.profession AS lp_profession, l.specialty AS lp_specialty, l.discipline AS lp_discipline,
+        (e.resource_id IS NOT NULL) AS ha_contratto, e.weekly_hours, e.weekly_days, e.max_daily_hours
       FROM public.people p LEFT JOIN contracts.person_ext x ON x.person_id = p.id
       LEFT JOIN contracts.lp_contracts l ON l.resource_id = p.id LEFT JOIN contracts.employments e ON e.resource_id = p.id
      WHERE p.status IN ('ATTIVO','IMPEGNO') AND (p.site_id = $1 OR $1 = ANY(coalesce(x.work_site_ids, '{}')) OR e.work_site_id = $1)
@@ -68,11 +71,13 @@ export function allinea(personale, hr) {
     if (!r) { r = { id: uid(), nome: h.nome, tipo: h.tipo, disciplina: '', attrezzature: [], richiedeSanitario: false, dispositivi: [], supporto: '', disp: emptyDisp() }; out.push(r); cambiato = true; }
     visti.add(r.id);
     set(r, 'person_id', h.person_id); set(r, 'nome', h.nome); set(r, 'tipo', h.tipo); set(r, 'daHr', true);
-    // rapporto di lavoro: quello di HR; se in Room ce n'era già uno diverso resta (regola orari e disponibilità) e la differenza si segnala
-    set(r, 'contrattoHr', h.contratto); if (!r.contratto) set(r, 'contratto', h.contratto); set(r, 'fuoriHr', null);
-    if (h.email && !r.email) set(r, 'email', h.email);
+    // anagrafica tutta da HR (CEO, 29/11/2026: "anche i dati anagrafici, tutti, mail inclusa"): rapporto di lavoro ed email
+    set(r, 'contratto', h.contratto); set(r, 'contrattoHr', null); set(r, 'email', h.email || null);
     if (h.tipo === 'sanitario') set(r, 'profilo', h.profilo);
     set(r, 'specialitaHr', h.specialita);
+    // orario contrattuale: con il contratto registrato in HR vale quello (in Room non si modifica più); senza contratto resta quello di Room
+    if (h.orario) { set(r, 'orarioDaHr', true); if (h.orario.ore != null) set(r, 'oreContratto', h.orario.ore); if (h.orario.giorni != null) set(r, 'giorniSett', h.orario.giorni); if (h.orario.max != null) set(r, 'maxOreGiorno', h.orario.max); }
+    else set(r, 'orarioDaHr', null);
     // la specialità di Room serve ad abbinare gli ambulatori: si propone da HR solo se in Room non c'è ancora nulla
     if (h.tipo === 'medico' && h.specialita && !r.disciplina && !(Array.isArray(r.discipline) && r.discipline.length)) { r.disciplina = h.specialita; r.discipline = [h.specialita]; cambiato = true; }
   }
@@ -86,6 +91,55 @@ export async function allineaSede(sedeId, user = null) {
   if (!hr) return false;
   if (!(await one('SELECT 1 FROM site_ext WHERE site_id=$1', [Number(sedeId)]))) return false;
   return mutateStruttura(Number(sedeId), (d) => { const r = allinea(d.personale, hr); if (r.cambiato) d.personale = r.personale; return r.cambiato; }, user, 'personale allineato a Gestione del Personale');
+}
+
+/**
+ * Una volta sola (v0.99.21): l'orario contrattuale scritto in Room (ore e giorni a settimana, massimo al giorno) passa nel contratto di
+ * lavoro di HR per i dipendenti. Senza contratto in HR nasce una riga con il solo orario; con il contratto si riempie il massimo
+ * giornaliero se manca, mentre ore e giorni di HR NON si toccano: le differenze finiscono nel rapporto, da controllare.
+ */
+export async function portaOrariInHr() {
+  if (!(await one(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='contracts' AND table_name='employments' AND column_name='max_daily_hours') AS ok`))?.ok) return { saltato: 'Gestione del Personale non pronta' };
+  if (await one(`SELECT 1 FROM public.app_settings WHERE key='room.orari_in_hr'`)) return { saltato: 'già fatto' };
+  const rep = { contratti_creati: 0, massimi_riempiti: 0, differenze: [] };
+  const num = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+  const fatti = new Set();
+  for (const s of await many('SELECT site_id, data FROM site_ext')) {
+    for (const r of (s.data?.personale || [])) {
+      if (r?.person_id == null || fatti.has(Number(r.person_id))) continue;
+      // email scritta in Room: passa in anagrafica se lì manca (poi vale solo quella di HR)
+      if (r.email && /^\S+@\S+\.\S+$/.test(String(r.email).trim())) { try { const u = await one(`UPDATE public.people SET email=$2 WHERE id=$1 AND coalesce(email,'')='' RETURNING id`, [Number(r.person_id), String(r.email).trim().toLowerCase()]); if (u) rep.email_portate = (rep.email_portate || 0) + 1; } catch (e) { rep.differenze.push(`email di ${r.nome} non portata: ${e.message}`); } }
+      if (r.contratto === 'lp') continue;
+      const p = await one(`SELECT p.id, p.kind, p.last_name, p.first_name, e.resource_id AS ha, e.weekly_hours, e.weekly_days, e.max_daily_hours FROM public.people p LEFT JOIN contracts.employments e ON e.resource_id=p.id WHERE p.id=$1`, [Number(r.person_id)]);
+      if (!p || !DIPENDENTI.includes(p.kind)) continue;
+      fatti.add(p.id);
+      const ore = num(r.oreContratto), giorni = num(r.giorniSett), max = num(r.maxOreGiorno);
+      const mx = max != null && max >= 1 && max <= 13 ? max : null;
+      if (!p.ha) {
+        if (ore == null && giorni == null && mx == null) continue;
+        await q(`INSERT INTO contracts.employments (resource_id, weekly_hours, weekly_days, max_daily_hours) VALUES ($1, coalesce($2, 40), coalesce($3, 5), $4) ON CONFLICT (resource_id) DO NOTHING`, [p.id, ore, giorni != null && giorni >= 1 && giorni <= 7 ? Math.round(giorni) : null, mx]);
+        rep.contratti_creati++;
+      } else {
+        if (p.max_daily_hours == null && mx != null) { await q('UPDATE contracts.employments SET max_daily_hours=$2 WHERE resource_id=$1 AND max_daily_hours IS NULL', [p.id, mx]); rep.massimi_riempiti++; }
+        if ((ore != null && Number(p.weekly_hours) !== ore) || (giorni != null && p.weekly_days != null && Number(p.weekly_days) !== giorni)) rep.differenze.push(`${p.last_name} ${p.first_name}: Room ${ore ?? '?'} ore su ${giorni ?? '?'} giorni, contratto ${Number(p.weekly_hours)} ore su ${p.weekly_days ?? '?'} giorni`);
+      }
+    }
+  }
+  await q(`INSERT INTO public.app_settings (key, value) VALUES ('room.orari_in_hr', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ at: new Date().toISOString(), ...rep })]);
+  await q(`INSERT INTO public.audit_log (action, module_key, entity, label, data) VALUES ('ROOM_ORARI_IN_HR', 'room', 'migration', 'Room Planning: orario contrattuale portato in Gestione del Personale', $1)`, [JSON.stringify(rep)]);
+  return rep;
+}
+
+/** Allinea tutte le sedi configurate in Room: chiamata subito dopo ogni scrittura in Gestione del Personale (v0.99.21) e ogni ora. */
+let inCorso = null;
+export function allineaTutte() {
+  if (inCorso) return inCorso;
+  inCorso = (async () => {
+    let n = 0;
+    try { for (const s of await many('SELECT site_id FROM site_ext')) if (await allineaSede(s.site_id).catch((e) => { console.error('[room] allineamento sede', s.site_id, e.message); return false; })) n++; } finally { inCorso = null; }
+    return n;
+  })();
+  return inCorso;
 }
 
 // ---------------------------------------------------------------- primo avvio: da Room a HR

@@ -196,12 +196,13 @@ export default function mount(app) {
   registerJob(`${KEY}:personale-hr`, 60, async () => {
     const st = await getModuleState(KEY);
     if (st.mode !== 'LIVE') return { skipped: true, reason: 'modulo non LIVE' };
-    const { portaInHr, allineaSede } = await import('./lib/personaleHr.js');
+    const { portaInHr, portaOrariInHr, allineaSede } = await import('./lib/personaleHr.js');
     const { many } = await import('./db.js');
     const primo = await portaInHr();
+    const orari = await portaOrariInHr().catch((e) => ({ errore: e.message }));   // v0.99.21: prima dell'allineamento, così l'orario di Room non si perde
     let allineate = 0;
     if (primo.saltato === 'già fatto') for (const s of await many('SELECT site_id FROM site_ext')) if (await allineaSede(s.site_id).catch(() => false)) allineate++;
-    return { primo_avvio: primo, sedi_allineate: allineate };
+    return { primo_avvio: primo, orari, sedi_allineate: allineate };
   }, { runAtStart: true });
 
   // Avviso giornaliero sulle criticità delle sedi (come lo scheduler dell'app): solo con modulo LIVE

@@ -28,10 +28,40 @@ function Abbina({ mov, onClose, onFatto }) {
   );
 }
 
+// Qualifica di uno o più movimenti che non sono fatture cliente (v0.99.22): scelte pronte e, se serve, un testo libero
+const QUALIFICHE = ['Incasso POS', 'Giroconto', 'Versamento contanti', 'Rimborso', 'Accredito da ente o assicurazione', 'Interessi e competenze'];
+function Qualifica({ movimenti, onClose, onFatto }) {
+  // se i movimenti sono tutti della stessa tipologia la qualifica è già proposta
+  const PER_TIPO = { POS: 'Incasso POS', GIROCONTO: 'Giroconto', CONTANTI: 'Versamento contanti' }; const t0 = movimenti[0]?.tipo;
+  const [scelta, setScelta] = useState(movimenti.every((r) => r.tipo === t0) ? (PER_TIPO[t0] || '') : ''); const [altro, setAltro] = useState(''); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  const nota = scelta === '__altro' ? altro.trim() : scelta; const uno = movimenti.length === 1; const totale = movimenti.reduce((t, r) => t + Number(r.importo || 0), 0);
+  const go = async (e) => { e?.preventDefault(); if (!nota) return; setBusy(true); setErr(null);
+    try { const r = uno ? await api.post(`/movimenti/${movimenti[0].id}/ignora`, { nota }).then(() => ({ qualificati: 1, saltati: [] })) : await api.post('/movimenti/ignora-massa', { ids: movimenti.map((x) => x.id), nota }); window.dispatchEvent(new Event('suite:badges')); await onFatto(r); onClose(); } catch (x) { setErr(x); } finally { setBusy(false); } };
+  return (
+    <Modal title={uno ? 'Che cos\'è questo movimento?' : `Che cosa sono questi ${movimenti.length} movimenti?`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" disabled={busy || !nota} onClick={go}>{uno ? 'Conferma' : `Qualifica ${movimenti.length} movimenti`}</button></>}>
+      <ErrorBox error={err} />
+      <div className="cr-qual-riep"><span className="imp">{eur(totale)}</span><span>{uno ? `${itData(movimenti[0].data)} · ${movimenti[0].controparte || 'ordinante non indicato'}` : `${movimenti.length} movimenti selezionati`}</span></div>
+      {uno && <div className="small muted cr-qual-caus">{movimenti[0].causale || 'Senza causale'}</div>}
+      <p className="small muted" style={{ margin: '12px 0 8px' }}>{uno ? 'Non riguarda una fattura cliente: esce dall\'elenco e resta' : 'Non riguardano fatture cliente: escono dall\'elenco e restano'} in "Non sono fatture", da dove si può annullare.</p>
+      <form onSubmit={go}>
+        <div className="cr-qual-scelte" role="radiogroup" aria-label="Qualifica del movimento">
+          {QUALIFICHE.map((x) => <button type="button" key={x} role="radio" aria-checked={scelta === x} className={`cr-chip ${scelta === x ? 'on' : ''}`} onClick={() => setScelta(x)}>{x}</button>)}
+          <button type="button" role="radio" aria-checked={scelta === '__altro'} className={`cr-chip ${scelta === '__altro' ? 'on' : ''}`} onClick={() => setScelta('__altro')}>Altro</button>
+        </div>
+        {scelta === '__altro' && <input autoFocus className="cr-qual-altro" value={altro} maxLength={200} placeholder="Scrivi che cos'è" aria-label="Qualifica scritta a mano" onChange={(e) => setAltro(e.target.value)} />}
+      </form>
+    </Modal>
+  );
+}
+
 export default function Riconciliazione() {
   const [stato, setStato] = useState('PROPOSTO'); const [tipo, setTipo] = useState('');   // v0.99.7: filtro per tipologia del movimento
   const d = useApi(`/riconciliazione?stato=${stato}${tipo ? `&tipo=${tipo}` : ''}`, [stato, tipo]); const { user } = useAuth(); const az = useAzione(d.reload); const [m, setM] = useState(null);
+  // v0.99.22: selezione dei movimenti senza abbinamento per qualificarli in blocco
+  const [sel, setSel] = useState([]); const [avviso, setAvviso] = useState(null); React.useEffect(() => { setSel([]); setAvviso(null); }, [stato, tipo]);
   const x = d.data; const b = x?.banca;
+  const selezionabile = stato === 'DA_ABBINARE' && user.opera; const visibili = (x?.righe || []).map((r) => r.id); const scelti = sel.filter((i) => visibili.includes(i));
+  const tutti = visibili.length > 0 && scelti.length === visibili.length; const sommaSel = (x?.righe || []).filter((r) => scelti.includes(r.id)).reduce((t, r) => t + Number(r.importo || 0), 0);
   return (
     <div className="page">
       <PageHead title="Incassi da abbinare" icon="check" sub="Bonifici in entrata letti dal conto collegato con Enable Banking, in sola lettura. Un bonifico riconosciuto e non ancora confermato ferma i solleciti automatici a quel cliente."
@@ -41,20 +71,27 @@ export default function Riconciliazione() {
       {b?.aggiornata.ok && <p className="small muted">Movimenti letti il {itDataOra(b.aggiornata.ultimo)}.</p>}
       <Tabs value={stato} onChange={setStato} items={[{ value: 'PROPOSTO', label: 'Proposte', count: x?.conteggi.proposti }, { value: 'DA_ABBINARE', label: 'Senza abbinamento', count: x?.conteggi.da_abbinare }, { value: 'ABBINATO', label: 'Abbinati' }, { value: 'IGNORATO', label: 'Non sono fatture' }]} />
       {x && (x.tipi?.length > 1 || tipo) && <div className="cr-filtro-tipo"><span className="small muted">Tipologia</span><Seg label="Tipologia del movimento" value={tipo} onChange={setTipo} items={[{ value: '', label: `Tutti (${x.totale})` }, ...x.tipi.map((t) => ({ value: t.tipo, label: `${t.label} (${t.n})` })), ...(tipo && !x.tipi.some((t) => t.tipo === tipo) ? [{ value: tipo, label: 'Tipologia scelta (0)' }] : [])]} /></div>}
+      {avviso && <div className="alert info cr-gap small" role="status">{avviso}</div>}
+      {selezionabile && visibili.length > 0 && <div className="cr-sel-barra">
+        <label className="cr-sel-tutti"><input type="checkbox" checked={tutti} ref={(el) => { if (el) el.indeterminate = scelti.length > 0 && !tutti; }} onChange={(e) => setSel(e.target.checked ? visibili : [])} />Seleziona tutti ({visibili.length})</label>
+        {scelti.length > 0 ? <><span className="small"><strong>{scelti.length}</strong> selezionati · {eur(sommaSel)}</span><button className="btn sm" onClick={() => setM({ t: 'ignora', righe: x.righe.filter((r) => scelti.includes(r.id)) })}>Qualifica i selezionati</button><button className="btn sm ghost" onClick={() => setSel([])}>Deseleziona</button></>
+          : <span className="small muted">Seleziona i movimenti per qualificarli insieme (per esempio tutti gli incassi POS).</span>}
+      </div>}
       {d.error ? <Empty icon="alert" title="Errore">{d.error.message}</Empty> : !x ? <Loading /> : x.righe.length ? x.righe.map((r) => (
-        <div key={r.id} className="cr-mov">
+        <div key={r.id} className={`cr-mov ${selezionabile ? 'con-sel' : ''} ${scelti.includes(r.id) ? 'scelto' : ''}`}>
+          {selezionabile && <input type="checkbox" className="cr-sel" checked={scelti.includes(r.id)} aria-label={`Seleziona il movimento di ${eur(r.importo)} del ${itData(r.data)}`} onChange={(e) => setSel(e.target.checked ? [...scelti, r.id] : scelti.filter((i) => i !== r.id))} />}
           <div className="h"><span className="imp">{eur(r.importo)}</span><span>{itData(r.data)}</span><span className="strong">{r.controparte || 'Ordinante non indicato'}</span>{r.tipo && <Badge tone="grey" dot={false}>{(x.tipi.find((t) => t.tipo === r.tipo) || {}).label || r.tipo}</Badge>}{r.cliente && <span className="small">cliente: <LinkCliente id={r.organization_id}>{r.cliente}</LinkCliente>{r.riconosciuto_per ? ` (${r.riconosciuto_per})` : ''}</span>}</div>
           <div className="caus">{r.causale || 'Senza causale'}</div>
           {r.righe.map((f) => <div key={f.fattura_id} className="cr-riga-f"><Badge tone={f.stato === 'CONFERMATO' ? 'green' : 'amber'}>{f.stato === 'CONFERMATO' ? (f.automatico ? 'Confermato da solo' : 'Confermato') : 'Proposta'}</Badge><span>fattura n. {f.numero} del {itData(f.data)}</span><span className="strong">{eur(f.importo)}</span>{f.stato !== 'CONFERMATO' && <span className="small muted">residuo {eur(f.residuo_fattura)}</span>}</div>)}
           {r.nota && <div className="small muted" style={{ marginTop: 4 }}>{r.nota}{r.residuo > 0 ? ` · non attribuiti ${eur(r.residuo)}` : ''}{r.utente ? ` · ${r.utente}` : ''}</div>}
           {user.opera && <div className="cr-azioni" style={{ marginTop: 8 }}>
             {stato === 'PROPOSTO' && <><button className="btn sm" disabled={az.busy} onClick={() => az.fai(() => api.post(`/movimenti/${r.id}/conferma`, {}), 'Incasso confermato')}>Conferma la proposta</button><button className="btn sm ghost" onClick={() => setM({ t: 'abbina', r })}>Correggi</button><button className="btn sm ghost" disabled={az.busy} onClick={() => az.fai(() => api.post(`/movimenti/${r.id}/rifiuta`, {}), 'Proposta rifiutata')}>Rifiuta</button></>}
-            {stato === 'DA_ABBINARE' && <><button className="btn sm" onClick={() => setM({ t: 'abbina', r })}>Abbina a fatture</button><button className="btn sm ghost" onClick={() => setM({ t: 'ignora', r })}>Non è una fattura cliente</button></>}
+            {stato === 'DA_ABBINARE' && <><button className="btn sm" onClick={() => setM({ t: 'abbina', r })}>Abbina a fatture</button><button className="btn sm ghost" onClick={() => setM({ t: 'ignora', righe: [r] })}>Non è una fattura cliente</button></>}
             {['ABBINATO', 'IGNORATO'].includes(stato) && <button className="btn sm ghost" disabled={az.busy} onClick={() => az.fai(() => api.post(`/movimenti/${r.id}/annulla`, {}), 'Abbinamento annullato: il movimento torna da abbinare')}>Annulla</button>}
           </div>}
         </div>)) : <Empty icon="check">{stato === 'PROPOSTO' ? 'Nessuna proposta da confermare' : stato === 'DA_ABBINARE' ? 'Nessun bonifico senza abbinamento' : 'Nessun movimento'}{tipo ? ' di questa tipologia' : ''}</Empty>}
       {m?.t === 'abbina' && <Abbina mov={m.r} onClose={() => setM(null)} onFatto={d.reload} />}
-      {m?.t === 'ignora' && <Modulo title="Il movimento non riguarda una fattura cliente" onClose={() => setM(null)} campi={[{ k: 'nota', label: 'Cos\'è (giroconto, incasso POS, rimborso...)', required: true }]} onConfirm={(v) => api.post(`/movimenti/${m.r.id}/ignora`, v).then(() => { window.dispatchEvent(new Event('suite:badges')); return d.reload(); })} />}
+      {m?.t === 'ignora' && <Qualifica movimenti={m.righe} onClose={() => setM(null)} onFatto={async (r) => { setSel([]); await d.reload(); setAvviso(r.saltati?.length ? `${r.qualificati} movimenti qualificati, ${r.saltati.length} saltati: ${r.saltati[0].motivo}` : r.qualificati > 1 ? `${r.qualificati} movimenti qualificati` : null); }} />}
     </div>
   );
 }
