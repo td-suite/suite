@@ -98,9 +98,11 @@ export function PuntoZero({ onClose }) {
       : <><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" disabled={busy || !d || (!n && !d.senza_funzione.length)} onClick={invia}>{busy ? 'Invio in corso…' : `Invia a ${n} responsabil${n === 1 ? 'e' : 'i'}`}</button></>}>
       <ErrorBox error={a.error} />
       {!d ? <Loading /> : fatto ? (
-        <div className="alert info small">Inviato: {fatto.esito.responsabili.map((x) => `${x.nome} (${x.candidature})`).join(', ') || 'nessun responsabile'}.{fatto.esito.da_smistare ? ` ${fatto.esito.da_smistare === 1 ? 'Una candidatura senza funzione segnalata' : `${fatto.esito.da_smistare} candidature senza funzione segnalate`} a chi smista.` : ''}</div>
+        <>{fatto.mittente_errore && <div className="alert warn small" style={{ marginBottom: 10 }}>Le email sono partite dalla casella della Suite e non da {fatto.mittente}: Microsoft ha rifiutato l'invio da quella casella (manca il permesso di invio). Dettaglio: {fatto.mittente_errore}</div>}<div className="alert info small">Inviato: {fatto.esito.responsabili.map((x) => `${x.nome} (${x.candidature})`).join(', ') || 'nessun responsabile'}.{fatto.esito.da_smistare ? ` ${fatto.esito.da_smistare === 1 ? 'Una candidatura senza funzione segnalata' : `${fatto.esito.da_smistare} candidature senza funzione segnalate`} a chi smista.` : ''}</div></>
       ) : (<>
         <p className="small" style={{ marginTop: 0 }}>Ogni responsabile riceve <b>un solo messaggio</b>, nella Suite e per email, con le candidature aperte della sua funzione che non ha ancora valutato. Le candidature scartate o convertite restano fuori.</p>
+        <p className="small muted">Le email partono da <b>{d.mittente}</b>.</p>
+        {d.mittente_errore && <div className="alert warn small" style={{ marginBottom: 10 }}>L'ultimo invio da {d.mittente} è stato rifiutato da Microsoft e il messaggio è partito dalla casella della Suite: manca il permesso di invio su quella casella. Dettaglio: {d.mittente_errore}</div>}
         {d.ultimo_invio && <div className="alert warn small" style={{ marginBottom: 10 }}>Un punto zero è già stato inviato il {new Date(d.ultimo_invio).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}: inviarlo di nuovo rimanda a tutti le candidature non ancora valutate.</div>}
         <div className="table-wrap"><table className="t">
           <thead><tr><th>Responsabile</th><th>Funzioni</th><th style={{ textAlign: 'right' }}>Candidature</th></tr></thead>

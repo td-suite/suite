@@ -59,7 +59,7 @@ r.post('/cv', requireWrite, upload.single('file'), ah(async (req, res) => {
   const row = await one(`INSERT INTO cv_box (last_name, first_name, email, phone, area_id, role_target, summary, rating, status, source, filename, mime, size, data, text_excerpt, received_at, uploaded_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,coalesce($16, CURRENT_DATE),$17) RETURNING id`,
     [d.last_name || ai?.last_name || null, d.first_name || ai?.first_name || null, d.email || ai?.email || facts.email || null, d.phone || ai?.phone || facts.phone || null, areaId,
-      d.role_target || ai?.role_target || null, d.summary || ai?.summary || null, d.rating || ai?.rating || null, d.status || 'NUOVO', d.source, filename, file?.mimetype || null, file?.size || null, file?.buffer || null, text.slice(0, 4000) || null, d.received_at, req.user.id]);
+      d.role_target || ai?.role_target || null, d.summary || ai?.summary || null, d.rating || null, d.status || 'NUOVO', d.source, filename, file?.mimetype || null, file?.size || null, file?.buffer || null, text.slice(0, 4000) || null, d.received_at, req.user.id]);
   await audit(req, 'CV_UPLOAD', 'cv', row.id, { filename });
   // funzione (scelta a mano, proposta dalla sintesi o ricavata da ruolo e area) e notifica ai responsabili, tranne a chi ha caricato il CV
   let notifica = null;
@@ -94,9 +94,9 @@ r.post('/cv/:id/analyze', requireWrite, ah(async (req, res) => {
   try { ai = await summarizeCv(text, (await many('SELECT name FROM areas WHERE active ORDER BY sort_order')).map((a) => a.name), await funzNomi()); } catch (e) { throw new HttpError(e.status || 424, e.message); }
   if (!ai) throw bad('Il modello non ha restituito una sintesi: riprova');
   const areaId = ai.area ? (await one('SELECT id FROM areas WHERE lower(name)=lower($1)', [ai.area]))?.id || null : null;
-  await q(`UPDATE cv_box SET summary=coalesce($2, summary), role_target=coalesce($3, role_target), rating=coalesce($4, rating), area_id=coalesce($5, area_id),
+  await q(`UPDATE cv_box SET summary=coalesce($2, summary), role_target=coalesce($3, role_target), rating=coalesce($4::int, rating), area_id=coalesce($5, area_id),
     last_name=coalesce(last_name,$6), first_name=coalesce(first_name,$7), email=coalesce(email,$8), phone=coalesce(phone,$9), updated_at=now() WHERE id=$1`,
-    [Number(req.params.id), ai.summary, ai.role_target, ai.rating, areaId, ai.last_name, ai.first_name, ai.email, ai.phone]);
+    [Number(req.params.id), ai.summary, ai.role_target, null, areaId, ai.last_name, ai.first_name, ai.email, ai.phone]);
   res.json(ai);
 }));
 

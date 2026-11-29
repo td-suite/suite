@@ -91,7 +91,7 @@ export async function pollRecruitingInbox({ force = false } = {}) {
         const nuovo = await one(`INSERT INTO cv_box (last_name, first_name, email, phone, area_id, role_target, summary, rating, status, source, filename, mime, size, data, text_excerpt, received_at, graph_id)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'NUOVO',$9,$10,$11,$12,$13,$14,$15::date,$16) RETURNING id`,
           [ai?.last_name || guessLast, ai?.first_name || guessFirst, ai?.email || facts.email || from.address || null, ai?.phone || facts.phone || null, areaId,
-            ai?.role_target || (m.subject ? m.subject.slice(0, 120) : null), ai?.summary || (m.bodyPreview ? m.bodyPreview.slice(0, 1000) : null), ai?.rating || null,
+            ai?.role_target || (m.subject ? m.subject.slice(0, 120) : null), ai?.summary || (m.bodyPreview ? m.bodyPreview.slice(0, 1000) : null), null,   // v0.99.26: all'ingresso nessuna stella, il voto lo danno i responsabili
             `Email ${mailbox}`, a.name, a.contentType || 'application/octet-stream', buf.length, buf, text.slice(0, 4000) || null, m.receivedDateTime.slice(0, 10), gid]);
         created++;
         try { await assegnaFunzione(nuovo.id, { suggerita: ai?.funzione }); nuovi.push(nuovo.id); } catch (e) { console.error('[cv inbox] funzione:', e.message); }

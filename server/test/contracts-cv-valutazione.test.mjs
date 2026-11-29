@@ -107,6 +107,10 @@ describe('CV Box: responsabili di funzione, valutazione, notifiche, punto zero',
     const ne = await notifiche(U.epifani.id);
     assert.equal(ne.length, 1); assert.match(ne[0].title, /senza funzione: da smistare/);
     assert.ok((await posta()).some((m) => m.to_addr.includes(U.zezza.email) && /Bianchi Bea/.test(m.subject)), 'anche per email');
+    // v0.99.26: le email del CV Box partono dalla casella di selezione, e all'ingresso il CV non ha stelle
+    const mitt = (await db.query(`SELECT DISTINCT from_addr FROM public.email_log WHERE subject LIKE 'CV Box:%'`)).rows.map((r) => r.from_addr);
+    assert.deepEqual(mitt, ['recruitment@toscanadiagnostica.it']);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM contracts.cv_box WHERE rating IS NOT NULL')).rows[0].n, 0);
     // HR sceglie la funzione dell'orfano: parte la notifica; rifare la stessa scelta non la ripete
     const put = await C.corradi.put(`/api/contracts/scouting/cv/${cv.orfano}`, { funzione_id: F['Accettazione, Retail, Comunicazione e Marketing'] });
     assert.equal(put.s, 200); assert.equal(put.j.notifica.responsabili.map((x) => x.nome).join(), 'Sansoni Silvia');

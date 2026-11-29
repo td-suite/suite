@@ -90,11 +90,23 @@ async function recapita(utenti, { titolo, corpo, righeHtml, ref, link = LINK }) 
   await notify(ids, { kind: 'INFO', module_key: KEY, title: titolo, body: corpo, link });
   const conMail = await many(`SELECT id, email FROM public.users WHERE id = ANY($1::int[]) AND status='ACTIVE' AND notify_email AND email IS NOT NULL`, [ids]);
   const html = layout('CV Box', `<p><b>${esc(titolo)}</b></p>${righeHtml || (corpo ? `<p>${esc(corpo)}</p>` : '')}<p><a href="${suite.baseUrl}${link}">Apri le candidature nella Suite</a></p><p style="color:#667;font-size:12px">Dati personali dei candidati: uso interno, non inoltrare.</p>`);
+  // v0.99.26 (CEO): le email partono dalla casella di selezione (recruitment@). Se Microsoft rifiuta l'invio da quella casella
+  // (manca il permesso Mail.Send sulla casella) il messaggio parte comunque dalla casella della Suite e l'errore resta in impostazione
+  const mittente = await mittenteCv();
   for (const u of conMail) {
-    try { await sendMail({ to: u.email, subject: `CV Box: ${titolo}`, html, ref }); } catch (e) { console.error('[cv:mail]', e.message); }
+    try {
+      let out = await sendMail({ from: mittente, to: u.email, subject: `CV Box: ${titolo}`, html, ref });
+      if (out && out.ok === false && !out.skipped && mittente) {
+        await q(`INSERT INTO app_settings (key, value) VALUES ('cv_mittente_errore', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [`${new Date().toISOString()} · invio da ${mittente} rifiutato: ${String(out.error || '').slice(0, 300)}`]);
+        out = await sendMail({ to: u.email, subject: `CV Box: ${titolo}`, html, ref });
+      } else if (out?.ok && mittente) await q(`DELETE FROM app_settings WHERE key='cv_mittente_errore'`);
+    } catch (e) { console.error('[cv:mail]', e.message); }
   }
   return ids.length;
 }
+
+/** Casella da cui partono le notifiche del CV Box: quella di selezione (impostazione cv_inbox, predefinita recruitment@) */
+export async function mittenteCv() { return String((await getSetting('cv_inbox', 'recruitment@toscanadiagnostica.it')) || '').trim() || null; }
 
 const elencoHtml = (cvs) => `<ul>${cvs.map((c) => `<li><b>${esc(nomeCv(c))}</b>${c.role_target ? ` · ${esc(c.role_target)}` : ''}${c.funzione_name ? ` <span style="color:#667">(${esc(c.funzione_name)})</span>` : ''}</li>`).join('')}</ul>`;
 
@@ -159,11 +171,11 @@ export async function puntoZero({ invia = false } = {}) {
   const per = new Map();
   for (const r of righe) { if (!per.has(r.suite_user_id)) per.set(r.suite_user_id, { id: r.suite_user_id, nome: r.full_name, candidature: 0, funzioni: new Set() }); const x = per.get(r.suite_user_id); x.candidature++; x.funzioni.add(r.funzione_name); }
   const anteprima = { classificati, responsabili: [...per.values()].map((x) => ({ ...x, funzioni: [...x.funzioni] })), senza_funzione: senza.map((c) => ({ id: c.id, nome: nomeCv(c), ruolo: c.role_target })),
-    candidature: new Set(righe.map((r) => r.id)).size, ultimo_invio: await getSetting('cv_punto_zero_il', null) };
+    candidature: new Set(righe.map((r) => r.id)).size, ultimo_invio: await getSetting('cv_punto_zero_il', null), mittente: await mittenteCv(), mittente_errore: await getSetting('cv_mittente_errore', null) };
   if (!invia) return anteprima;
   const esito = await notificaCandidature([...new Set([...righe.map((r) => r.id), ...senza.map((c) => c.id)])], { motivo: 'PUNTO_ZERO', ripeti: true });
   await q(`INSERT INTO app_settings (key, value) VALUES ('cv_punto_zero_il', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [new Date().toISOString()]);
-  return { ...anteprima, inviato: true, esito };
+  return { ...anteprima, inviato: true, esito, mittente_errore: await getSetting('cv_mittente_errore', null) };
 }
 
 // ---------------------------------------------------------------- valutazioni
