@@ -191,6 +191,19 @@ export default function mount(app) {
   r.use(adminRoutes);   // settings, criticita, backup, audit
   app.use(`/api/${KEY}`, r);
 
+  // v0.99.20: il personale di sede deriva da Gestione del Personale. All'avvio, una volta sola, ciò che era stato inserito a mano in
+  // Room (sede, categoria, professione) passa in HR; poi ogni ora tutte le sedi configurate si riallineano (oltre che all'apertura)
+  registerJob(`${KEY}:personale-hr`, 60, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: true, reason: 'modulo non LIVE' };
+    const { portaInHr, allineaSede } = await import('./lib/personaleHr.js');
+    const { many } = await import('./db.js');
+    const primo = await portaInHr();
+    let allineate = 0;
+    if (primo.saltato === 'già fatto') for (const s of await many('SELECT site_id FROM site_ext')) if (await allineaSede(s.site_id).catch(() => false)) allineate++;
+    return { primo_avvio: primo, sedi_allineate: allineate };
+  }, { runAtStart: true });
+
   // Avviso giornaliero sulle criticità delle sedi (come lo scheduler dell'app): solo con modulo LIVE
   registerJob(`${KEY}:avvisi-criticita`, 10, async () => {
     const st = await getModuleState(KEY);

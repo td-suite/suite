@@ -1,0 +1,139 @@
+// v0.99.20 · Room Planning (CEO, 29/11/2026): il personale di sede deriva da Gestione del Personale. Sezione dalla categoria del
+// dipendente e dalla professione (aree L/SNT → Personale sanitario; altre → Personale Medico, Attività Specialistica); niente
+// inserimento a mano; al primo avvio ciò che era in Room passa in HR.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+
+const SALTA = !process.env.DATABASE_URL_TEST;
+
+describe('Regole pure', () => {
+  let R, P;
+  before(async () => { R = await import('../src/modules/room/lib/personaleHr.js'); P = await import('../src/modules/contracts/lib/professioni.js'); });
+  test('sezione di Room dalla professione e dalla categoria', () => {
+    assert.equal(P.gruppoRoom('Infermiere'), 'sanitario'); assert.equal(P.gruppoRoom('Fisioterapista'), 'sanitario'); assert.equal(P.gruppoRoom('Tecnico sanitario di radiologia medica'), 'sanitario');
+    assert.equal(P.gruppoRoom('Medico chirurgo'), 'medico'); assert.equal(P.gruppoRoom('Psicologo'), 'medico'); assert.equal(P.gruppoRoom('Biologo'), 'medico'); assert.equal(P.gruppoRoom('Altro'), 'medico'); assert.equal(P.gruppoRoom(null), 'medico');
+    const r = (p) => R.rigaDaHr({ id: 1, last_name: 'Rossi', first_name: 'Ada', ...p });
+    assert.equal(r({ kind: 'DIPENDENTE' }), null, 'dipendente senza categoria: non entra in Room');
+    assert.equal(r({ kind: 'DIPENDENTE', staff_category: 'ACCETTAZIONE' }).tipo, 'accettazione');
+    assert.deepEqual([r({ kind: 'DIPENDENTE', staff_category: 'SANITARIO', profession: 'Infermiere' }).tipo, r({ kind: 'DIPENDENTE', staff_category: 'SANITARIO', profession: 'Infermiere' }).profilo, r({ kind: 'DIPENDENTE', staff_category: 'SANITARIO', profession: 'Infermiere' }).contratto], ['sanitario', 'Infermiere', 'dipendente']);
+    assert.equal(r({ kind: 'DIPENDENTE', staff_category: 'SANITARIO', profession: 'Medico chirurgo', specialty: 'Radiodiagnostica' }).tipo, 'medico');
+    assert.deepEqual([r({ kind: 'LP', lp_profession: 'Medico chirurgo', lp_specialty: 'Oftalmologia' }).tipo, r({ kind: 'LP', lp_profession: 'Medico chirurgo', lp_specialty: 'Oftalmologia' }).specialita], ['medico', 'Oftalmologia']);
+    assert.equal(r({ kind: 'LP', lp_profession: 'Fisioterapista' }).tipo, 'sanitario');
+    assert.equal(r({ kind: 'LP' }).tipo, 'medico', 'libero professionista senza professione: attività specialistica');
+    assert.equal(r({ kind: 'ESTERNO' }), null);
+  });
+  test('allineamento: aggiunge, aggiorna i soli campi di HR, segnala chi non risulta, non tocca le impostazioni di Room', () => {
+    const room = [
+      { id: 'a', nome: 'Rossi Ada', tipo: 'sanitario', contratto: 'dipendente', person_id: 1, disp: { 0: [{ from: '08:00', to: '14:00' }] }, oreSettimana: 36 },
+      { id: 'b', nome: 'Verdi Ugo', tipo: 'medico', person_id: 2, discipline: ['Oculistica'], disciplina: 'Oculistica', roomId: 'r1' },
+      { id: 'c', nome: 'Neri Ivo', tipo: 'accettazione', person_id: 3 },
+      { id: 'd', nome: 'Punto prelievi', tipo: 'altro' },
+    ];
+    const hr = [
+      { person_id: 1, nome: 'Rossi Ada', tipo: 'sanitario', contratto: 'lp', profilo: 'Infermiere', specialita: 'Infermiere' },
+      { person_id: 2, nome: 'Verdi Ugo Maria', tipo: 'medico', contratto: 'lp', profilo: 'Medico chirurgo', specialita: 'Oftalmologia' },
+      { person_id: 9, nome: 'Blu Lia', tipo: 'medico', contratto: 'lp', profilo: 'Psicologo', specialita: 'Psicologo' },
+    ];
+    const { personale: p, cambiato } = R.allinea(room, hr);
+    assert.equal(cambiato, true); assert.equal(p.length, 5);
+    const a = p.find((x) => x.id === 'a'); assert.equal(a.profilo, 'Infermiere'); assert.equal(a.contratto, 'dipendente', 'il rapporto già scritto in Room resta'); assert.equal(a.contrattoHr, 'lp'); assert.equal(a.oreSettimana, 36); assert.equal(a.daHr, true);
+    const b = p.find((x) => x.id === 'b'); assert.equal(b.nome, 'Verdi Ugo Maria'); assert.deepEqual(b.discipline, ['Oculistica'], 'la specialità di Room abbina gli ambulatori: non si sovrascrive'); assert.equal(b.specialitaHr, 'Oftalmologia'); assert.equal(b.roomId, 'r1');
+    assert.equal(p.find((x) => x.id === 'c').fuoriHr, true, 'non risulta più in HR: resta, segnalato');
+    assert.equal(p.find((x) => x.id === 'd').fuoriHr, undefined);
+    const n = p.find((x) => x.person_id === 9); assert.equal(n.tipo, 'medico'); assert.deepEqual(n.discipline, ['Psicologo']); assert.equal(n.contratto, 'lp');
+    assert.equal(R.allinea(p, hr).cambiato, false, 'idempotente');
+  });
+  test('da Room a HR: il profilo scritto in Room diventa professione dell\'elenco', () => {
+    const f = R.professioneDaRoom;
+    assert.deepEqual(f({ tipo: 'sanitario', profilo: 'Infermiere' }), { profession: 'Infermiere', specialty: null });
+    assert.deepEqual(f({ tipo: 'sanitario', profilo: 'Ostetrica' }), { profession: 'Ostetrica/o', specialty: null });
+    assert.deepEqual(f({ tipo: 'sanitario', profilo: 'Tecnico Sanitario di Radiologia Medica' }), { profession: 'Tecnico sanitario di radiologia medica', specialty: null });
+    assert.deepEqual(f({ tipo: 'sanitario', profilo: 'OSS' }), { profession: 'Altro', specialty: 'OSS' });
+    assert.deepEqual(f({ tipo: 'medico', disciplina: 'Radiodiagnostica' }), { profession: 'Medico chirurgo', specialty: 'Radiodiagnostica' });
+    assert.equal(f({ tipo: 'medico', disciplina: 'Oculistica' }).daVerificare, 'Oculistica');
+    assert.equal(f({ tipo: 'sanitario' }), null);
+  });
+});
+
+describe('Dal database: HR decide, Room segue', { skip: SALTA }, () => {
+  let H, S, db, O, d, id = {};
+  before(async () => {
+    H = await import('./helpers/suiteTest.mjs');
+    const pg = (await import('pg')).default;
+    S = await H.avviaSuite(); db = new pg.Client({ connectionString: S.url }); await db.connect();
+    d = await H.datiProva(S.base); O = d.o;
+    assert.equal((await O.post('/api/travaso/contracts/run')).s, 200); assert.equal((await O.post('/api/travaso/room/run')).s, 200);
+    const crea = async (kind, cognome, extra = {}) => { const r = await O.post('/api/contracts/resources', { person: { kind, status: 'ATTIVO', last_name: cognome, first_name: 'Prova', site_id: d.site.pp1, ...extra.person }, ...(extra.lp ? { lp: extra.lp } : {}) }); assert.equal(r.s, 201, r.text); return r.j.id; };
+    id.acc = await crea('DIPENDENTE', 'Accetta'); id.inf = await crea('DIPENDENTE', 'Infermi'); id.imp = await crea('DIPENDENTE', 'Impiegato');
+    id.med = await crea('LP', 'Medico', { lp: { profession: 'Medico chirurgo', specialty: 'Oftalmologia' } });
+    id.fis = await crea('LP', 'Fisio', { lp: { profession: 'Fisioterapista' } });
+    id.altrove = await crea('LP', 'Altrove', { person: { site_id: d.site.hq }, lp: { profession: 'Psicologo' } });
+  }, { timeout: 300000 });
+  after(async () => { await db?.end(); await S?.stop(); });
+
+  test('scheda del dipendente: categoria e professione dalle tendine, controlli', async () => {
+    assert.equal((await O.put(`/api/contracts/resources/${id.acc}`, { staff_category: 'ACCETTAZIONE' })).s, 200);
+    assert.equal((await O.put(`/api/contracts/resources/${id.inf}`, { staff_category: 'SANITARIO' })).s, 400, 'sanitario senza professione');
+    assert.equal((await O.put(`/api/contracts/resources/${id.inf}`, { staff_category: 'SANITARIO', profession: 'Infermiere', specialty: 'Radiodiagnostica' })).s, 400, 'specialità di un\'altra professione');
+    assert.equal((await O.put(`/api/contracts/resources/${id.inf}`, { staff_category: 'SANITARIO', profession: 'Infermiere' })).s, 200);
+    const r = (await O.get(`/api/contracts/resources/${id.inf}`)).j.resource;
+    assert.equal(r.staff_category, 'SANITARIO'); assert.equal(r.profession, 'Infermiere'); assert.deepEqual(r.work_site_ids, []);
+    assert.equal((await O.put(`/api/contracts/resources/${id.inf}`, { last_name: 'Infermi' })).s, 200, 'una modifica senza categoria non la tocca');
+    assert.equal((await O.get(`/api/contracts/resources/${id.inf}`)).j.resource.profession, 'Infermiere');
+  });
+
+  test('Room: all\'apertura la sede prende il personale da HR, nelle sezioni giuste; dal client non si aggiunge nessuno', async () => {
+    // prima configurazione della sede in Room (vuota)
+    const g0 = await O.get(`/api/room/strutture/${d.site.pp1}`); assert.equal(g0.s, 200, g0.text);
+    const salva = await O.put(`/api/room/strutture/${d.site.pp1}`, { data: { ...g0.j.struttura, personale: [{ id: 'finto', nome: 'Inventato Dal Client', tipo: 'medico', disp: {} }] }, version: g0.j.version });
+    assert.equal(salva.s, 200, salva.text);
+    const g = await O.get(`/api/room/strutture/${d.site.pp1}`);
+    const per = Object.fromEntries(g.j.struttura.personale.map((x) => [x.nome, x]));
+    assert.equal(per['Accetta Prova'].tipo, 'accettazione'); assert.equal(per['Infermi Prova'].tipo, 'sanitario'); assert.equal(per['Infermi Prova'].profilo, 'Infermiere'); assert.equal(per['Infermi Prova'].contratto, 'dipendente');
+    assert.equal(per['Medico Prova'].tipo, 'medico'); assert.deepEqual(per['Medico Prova'].discipline, ['Oftalmologia']); assert.equal(per['Medico Prova'].contratto, 'lp');
+    assert.equal(per['Fisio Prova'].tipo, 'sanitario');
+    assert.equal(per['Impiegato Prova'], undefined, 'dipendente senza categoria');
+    assert.equal(per['Altrove Prova'], undefined, 'è di un\'altra sede');
+    assert.ok(per['Inventato Dal Client'] && !per['Inventato Dal Client'].daHr, 'la riga senza persona resta com\'è, non agganciata');
+    // HR aggiunge la sede fra quelle in cui opera: compare; HR la toglie: resta segnalata
+    assert.equal((await O.put(`/api/contracts/resources/${id.altrove}`, { work_site_ids: [d.site.pp1] })).s, 200);
+    let p2 = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale.find((x) => x.nome === 'Altrove Prova');
+    assert.equal(p2.tipo, 'medico'); assert.equal(p2.daHr, true);
+    assert.equal((await O.put(`/api/contracts/resources/${id.altrove}`, { work_site_ids: [] })).s, 200);
+    p2 = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale.find((x) => x.nome === 'Altrove Prova');
+    assert.equal(p2.fuoriHr, true);
+    // impostazioni di Room conservate fra un allineamento e l'altro
+    const g3 = await O.get(`/api/room/strutture/${d.site.pp1}`); const doc = g3.j.struttura; doc.personale.find((x) => x.nome === 'Medico Prova').durataPrestazione = '30';
+    assert.equal((await O.put(`/api/room/strutture/${d.site.pp1}`, { data: doc, version: g3.j.version })).s, 200);
+    assert.equal((await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale.find((x) => x.nome === 'Medico Prova').durataPrestazione, '30');
+  });
+
+  test('primo avvio: ciò che era in Room passa in HR (categoria, professione, sede), una volta sola', async () => {
+    const nuova = async (kind, cognome) => (await db.query(`INSERT INTO public.people (kind, status, last_name, first_name, site_id) VALUES ($1,'ATTIVO',$2,'Vecchio',$3) RETURNING id`, [kind, cognome, d.site.hq])).rows[0].id;
+    const a = await nuova('DIPENDENTE', 'Sportello'), b = await nuova('DIPENDENTE', 'Ostetri'), c = await nuova('LP', 'Radiolo');
+    const riga = (nome, tipo, extra) => ({ id: nome, nome, tipo, disp: {}, ...extra });
+    const cur = (await db.query('SELECT data FROM room.site_ext WHERE site_id=$1', [d.site.pp1])).rows[0].data;
+    cur.personale.push(riga('Sportello Vecchio', 'accettazione', { person_id: a }), riga('Ostetri Vecchio', 'sanitario', { profilo: 'Ostetrica' }), riga('Radiolo Vecchio', 'medico', { person_id: c, disciplina: 'Radiodiagnostica' }));
+    await db.query('UPDATE room.site_ext SET data=$2 WHERE site_id=$1', [d.site.pp1, JSON.stringify(cur)]);
+    await db.query(`DELETE FROM public.app_settings WHERE key='room.personale_in_hr'`);
+    const j = await O.post('/api/jobs/room:personale-hr/run'); assert.equal(j.s, 200, j.text);
+    const x = Object.fromEntries((await db.query('SELECT person_id, staff_category, profession, work_site_ids FROM contracts.person_ext WHERE person_id = ANY($1::int[])', [[a, b, c]])).rows.map((r) => [r.person_id, r]));
+    assert.equal(x[a].staff_category, 'ACCETTAZIONE'); assert.deepEqual(x[a].work_site_ids, [d.site.pp1]);
+    assert.equal(x[b].staff_category, 'SANITARIO'); assert.equal(x[b].profession, 'Ostetrica/o');
+    const lp = (await db.query('SELECT profession, specialty FROM contracts.lp_contracts WHERE resource_id=$1', [c])).rows[0];
+    assert.deepEqual([lp.profession, lp.specialty], ['Medico chirurgo', 'Radiodiagnostica']);
+    const per = (await O.get(`/api/room/strutture/${d.site.pp1}`)).j.struttura.personale;
+    for (const n of ['Sportello Vecchio', 'Ostetri Vecchio', 'Radiolo Vecchio']) { const r = per.find((y) => y.nome === n); assert.equal(r.daHr, true, n); assert.equal(r.fuoriHr, undefined, n); }
+    // seconda esecuzione: il passaggio non si ripete (una categoria tolta a mano in HR non viene rimessa)
+    await db.query('UPDATE contracts.person_ext SET staff_category=NULL, profession=NULL WHERE person_id=$1', [b]);
+    assert.equal((await O.post('/api/jobs/room:personale-hr/run')).s, 200);
+    assert.equal((await db.query('SELECT staff_category FROM contracts.person_ext WHERE person_id=$1', [b])).rows[0].staff_category, null);
+    assert.equal((await db.query(`SELECT count(*)::int AS n FROM public.audit_log WHERE action='ROOM_PERSONALE_IN_HR'`)).rows[0].n, 1);
+  });
+
+  test('rubriche Outlook e Gmail: aperte a chi gestisce il personale, chiuse ai profili ristretti', async () => {
+    const R = await import('../src/routes/rubriche.js'); assert.ok(R.default);
+    const src = (await import('node:fs')).readFileSync(new URL('../src/routes/rubriche.js', import.meta.url), 'utf8');
+    assert.match(src, /conPersonale = \(u\) => \['ADMIN', 'HR', 'LP'\]/);
+  });
+});

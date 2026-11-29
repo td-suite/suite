@@ -1403,7 +1403,7 @@ function PersonEditor({
     onClick: onClose
   }, "Chiudi")), React.createElement("div", {
     className: "grid2"
-  }, React.createElement(PersonaPicker, {
+  }, p.daHr ? React.createElement(Field, { l: "Nome e cognome (da Gestione del Personale)" }, React.createElement("div", { className: "rowline" }, React.createElement("strong", null, p.nome), React.createElement("span", { className: "sp" }), React.createElement("a", { className: "btn sm", href: "/contracts/risorse/" + p.person_id }, "Apri la scheda")), React.createElement("div", { className: "note", style: { marginTop: 4 } }, "Sede, sezione e professione si cambiano in Gestione del Personale" + (p.specialitaHr ? " · lì risulta: " + p.specialitaHr : ""))) : React.createElement(PersonaPicker, {
     p,
     onPick: a => set(x => { x.nome = a.nome; x.person_id = a.id; if (a.email) x.email = a.email; if (!x.disciplina && Array.isArray(a.discipline) && a.discipline[0]) x.disciplina = a.discipline[0]; })
   }), React.createElement(Field, {
@@ -1610,7 +1610,7 @@ function PersonEditor({
     value: p.note || '',
     onChange: e => set(x => x.note = e.target.value),
     placeholder: "Facoltativo"
-  })), p.tipo === 'sanitario' && React.createElement(Field, {
+  })), p.tipo === 'sanitario' && p.daHr && React.createElement(Field, { l: "Profilo professionale", style: { marginTop: 10 } }, React.createElement("div", null, React.createElement("span", { className: "pill amb" }, p.profilo || 'da indicare'), React.createElement("span", { className: "note" }, " da Gestione del Personale"))), p.tipo === 'sanitario' && !p.daHr && React.createElement(Field, {
     l: "Profilo professionale",
     style: {
       marginTop: 10
@@ -1810,16 +1810,13 @@ function PersonaleTab({
     style: {
       width: 8
     }
-  })), React.createElement("button", {
-    className: "btn pri sm",
-    onClick: () => upd(s => {
-      const p = newPerson(t);
-      s.personale.push(p);
-      setTimeout(() => setEdit(p.id), 0);
-    })
-  }, "+ Aggiungi")), str.personale.filter(p => p.tipo === t).length === 0 && React.createElement("div", {
+  })), React.createElement("a", {
+    className: "btn sm ghost",
+    href: t === 'accettazione' ? '/contracts/dipendenti' : '/contracts/risorse',
+    title: "Il personale di sede arriva da Gestione del Personale: lì si indicano sede, categoria e professione. Qui restano orari, ambulatorio e attrezzature"
+  }, "Si gestisce in Gestione del Personale")), str.personale.filter(p => p.tipo === t).length === 0 && React.createElement("div", {
     className: "empty"
-  }, "Nessun profilo inserito. Aggiungi le persone e le loro disponibilità settimanali."), sorted(str.personale.filter(p => p.tipo === t), t).map(p => React.createElement("div", {
+  }, t === 'accettazione' ? "Nessuno. Compaiono qui i dipendenti di questa sede con categoria Accettazione in Gestione del Personale." : t === 'sanitario' ? "Nessuno. Compaiono qui dipendenti e liberi professionisti di questa sede con una professione delle aree L/SNT (infermieri, ostetriche, fisioterapisti, tecnici sanitari)." : "Nessuno. Compaiono qui medici e altri professionisti sanitari di questa sede indicati in Gestione del Personale."), sorted(str.personale.filter(p => p.tipo === t), t).map(p => React.createElement("div", {
     className: "list-item",
     key: p.id
   }, React.createElement("div", {
@@ -1834,7 +1831,13 @@ function PersonaleTab({
       background: '#EEF2F4',
       color: 'var(--mut)'
     }
-  }, p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.tipo === 'sanitario' && p.profilo && React.createElement("span", {
+  }, p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.fuoriHr && React.createElement("span", {
+    className: "pill red",
+    title: "In Gestione del Personale questa persona non risulta più in questa sede, oppure non ha categoria o non è attiva. Sistemala lì, oppure eliminala da qui"
+  }, "non risulta in Gestione del Personale"), p.daHr && p.contrattoHr && p.contratto && p.contrattoHr !== p.contratto && React.createElement("span", {
+    className: "pill red",
+    title: "Il rapporto di lavoro indicato qui è diverso da quello di Gestione del Personale: correggi uno dei due"
+  }, "in Gestione del Personale: " + (p.contrattoHr === 'lp' ? 'libero professionista' : 'dipendente')), p.tipo === 'sanitario' && p.profilo && React.createElement("span", {
     className: "pill amb"
   }, p.profilo), medDisc(p).map(d => React.createElement("span", {
     key: d,
@@ -1851,7 +1854,7 @@ function PersonaleTab({
   }, p.tipo === 'accettazione' || p.tipo === 'sanitario' && p.contratto === 'dipendente' ? 'Contratto: ' + (contractMin(p) ? durTxt(contractMin(p)) + '/settimana · max ' + (p.maxOreGiorno || 8) + 'h/giorno' : 'ore da definire') + (p.turnazione ? (p.turnoPref || 'indifferente') === 'indifferente' ? ' · turnazione mattina/pomeriggio alternata' : ' · turnazione A: ' + (p.turnoPref === 'pomeriggio' ? 'pomeriggio' : 'mattina') + ' / B: ' + (p.turnoPref === 'pomeriggio' ? 'mattina' : 'pomeriggio') : p.turnoPref && p.turnoPref !== 'indifferente' ? ' · turno ' + (p.turnoPref === 'pomeriggio' ? 'pomeriggio/sera' : 'mattina') : '') : 'Disponibile: ' + (DAYS_S.filter((_, d) => (p.disp[d] || []).length > 0).join(', ') || 'da definire'), p.attrezzature.length > 0 && (p.tipo === 'sanitario' ? ' · Skill: ' : ' · Richiede: ') + p.attrezzature.join(', '), isMedP(p) && p.durataPrestazione ? ' · prestazione ' + p.durataPrestazione + "'" : '', p.note ? ' · ' + p.note : '', p.dispositivi.length > 0 && ' · Dispositivi: ' + p.dispositivi.join(', '))), React.createElement("button", {
     className: "btn sm",
     onClick: () => setEdit(p.id)
-  }, "Modifica"), React.createElement("button", {
+  }, "Modifica"), (p.fuoriHr || p.person_id == null) && React.createElement("button", {
     className: "btn sm danger",
     onClick: () => {
       if (confirm('Eliminare ' + (p.nome || 'profilo') + '?')) upd(s => {

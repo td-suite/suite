@@ -1,3 +1,4 @@
+import CercaRubrica, { campiDaContatto } from '../../../components/CercaRubrica.jsx';
 import React, { useEffect, useState } from 'react';
 import { Field, MoneyInput, useApi, Icon } from './ui.jsx';
 import { LEVELS, LEVEL_LABEL, CONTRACT, FEE_TYPE, FEE_VAT, PERSON_KIND, eur } from '../format.js';
@@ -87,6 +88,25 @@ export function SiteSelect({ sites = [], value, onChange, placeholder = '–', s
 
 // Anagrafica unica della Suite: i campi generali (nome, contatti, tipo, sede, responsabile) vanno in public.people e compaiono
 // anche nella Rubrica; i campi del dossier HR (residenza, partita IVA, IBAN, matricola, note) restano riservati al modulo.
+// Sedi in cui la persona opera oltre alla sede di appartenenza (v0.99.20): con la sede di appartenenza decidono in quali sedi compare in Room Planning
+function AltreSedi({ sites, primary, value = [], onChange }) {
+  const altre = sites.filter((x) => x.id !== primary);
+  const [aperto, setAperto] = React.useState(false);
+  const scelte = altre.filter((x) => value.includes(x.id));
+  return (
+    <Field label="Altre sedi in cui opera" className="span2" help="Oltre alla sede di appartenenza. In Room Planning la persona compare nel personale di tutte queste sedi">
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {scelte.map((x) => <span key={x.id} className="badge b-grey">{x.name}</span>)}
+        {!scelte.length && <span className="small muted">nessuna</span>}
+        <button type="button" className="btn sm ghost" onClick={() => setAperto(!aperto)}>{aperto ? 'Chiudi' : 'Scegli le sedi'}</button>
+      </div>
+      {aperto && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '2px 12px', marginTop: 6, maxHeight: 180, overflow: 'auto' }}>
+        {altre.map((x) => <label key={x.id} className="row tight small" style={{ gap: 4 }}><input type="checkbox" checked={value.includes(x.id)} onChange={(e) => onChange(e.target.checked ? [...value, x.id] : value.filter((y) => y !== x.id))} />{x.name}</label>)}
+      </div>}
+    </Field>
+  );
+}
+
 export function PersonForm({ value: v, onChange, kind }) {
   const s = set(v, onChange);
   const areas = useApi('/areas');
@@ -102,6 +122,8 @@ export function PersonForm({ value: v, onChange, kind }) {
   return (
     <>
     <div className="subhead" style={{ marginTop: 0 }}>Anagrafica (visibile nella Rubrica della Suite)</div>
+    {/* v0.99.20: compila nome, email e telefoni da Outlook o Gmail (rubriche collegate in Amministrazione > Sistema) */}
+    <div style={{ marginBottom: 10 }}><CercaRubrica etichetta="Compila da rubrica (Outlook, Gmail)" suite={false} onScegli={(c) => { const k = campiDaContatto(c); onChange({ ...v, last_name: k.cognome || v.last_name, first_name: k.nome_proprio || v.first_name, email: k.email || v.email, phone: k.cellulare || v.phone, phone_office: k.telefono || v.phone_office }); }} /></div>
     <div className="form-grid">
       <Field label="Cognome *"><input value={v.last_name || ''} onChange={(e) => s('last_name', e.target.value)} required /></Field>
       <Field label="Nome *"><input value={v.first_name || ''} onChange={(e) => s('first_name', e.target.value)} required /></Field>
@@ -115,6 +137,16 @@ export function PersonForm({ value: v, onChange, kind }) {
       <Field label="Telefono fisso"><input value={v.phone_office || ''} placeholder="numero diretto" onChange={(e) => s('phone_office', e.target.value)} /></Field>
       <Field label="Interno"><input value={v.phone_ext || ''} maxLength={10} placeholder="centralino" onChange={(e) => s('phone_ext', e.target.value)} /></Field>
       <Field label="Sede" help="Sede di appartenenza (Amministrazione > Sedi)"><SiteSelect sites={sites.data || []} value={v.site_id} onChange={(id) => s('site_id', id)} /></Field>
+      {kind !== 'TIROCINANTE' && <AltreSedi sites={sites.data || []} primary={v.site_id} value={v.work_site_ids || []} onChange={(ids) => s('work_site_ids', ids)} />}
+      {!kind || kind === 'DIPENDENTE' ? <>
+        <Field label="Categoria per Room Planning" help="Accettazione e Personale sanitario compaiono nel personale delle loro sedi in Room Planning; senza categoria la persona non entra in Room">
+          <select value={v.staff_category || ''} onChange={(e) => onChange({ ...v, staff_category: e.target.value || null, ...(e.target.value === 'SANITARIO' ? {} : { profession: null, specialty: null }) })}>
+            <option value="">Nessuna</option><option value="ACCETTAZIONE">Accettazione</option><option value="SANITARIO">Personale sanitario</option>
+          </select>
+        </Field>
+        {v.staff_category === 'SANITARIO' && <DisciplinaPicker value={{ profession: v.profession || '', specialty: v.profession === ALTRO ? '' : (v.specialty || ''), discipline: v.profession === ALTRO ? (v.specialty || '') : '' }}
+          onChange={(n) => onChange({ ...v, profession: n.profession || null, specialty: n.profession === ALTRO ? (n.discipline || '') : (n.specialty || null) })} />}
+      </> : null}
       <AreaSelects areas={areas.data || []} value={v.area_id} onChange={(id) => s('area_id', id)} />
       <ExtraAreas areas={areas.data || []} primary={v.area_id} value={v.extra_area_ids || []} onChange={(ids) => s('extra_area_ids', ids)} />
       <Field label="Riporta a (responsabile gerarchico)" help="Definisce l'organigramma delle persone"><select value={v.manager_id || ''} onChange={(e) => s('manager_id', e.target.value ? Number(e.target.value) : null)}><option value="">–</option>{(people.data || []).filter((p) => p.id !== v.id).map((p) => <option key={p.id} value={p.id}>{p.last_name} {p.first_name}</option>)}</select></Field>

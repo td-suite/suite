@@ -69,3 +69,16 @@ filtro per persona elenca anche gli addetti all'accettazione.
 - In produzione dopo il rilascio: rapporto della migrazione (schede create)
   `SELECT person_id, tipo, profilo FROM room.person_ext WHERE dati->>'origine' LIKE 'personale di sede%';`; poi Turni > Genera dalla
   pianificazione del mese e leggere l'esito (persone non agganciabili da sistemare dalla sede o da D52).
+
+## Personale di sede da Gestione del Personale (v0.99.20)
+
+Richiesta del CEO del 29/11/2026: il personale di sede non si inserisce più in Room. Codice: `server/src/modules/room/lib/personaleHr.js`.
+
+- **Chi è nella sede**: persone attive con sede di appartenenza uguale alla sede, oppure con la sede fra le "Altre sedi in cui opera" (`contracts.person_ext.work_site_ids`), oppure con la sede come sede di lavoro del contratto.
+- **Sezione**: dipendente con categoria Accettazione → Personale di accettazione; dipendente con categoria Personale sanitario e libero professionista → dalla professione: aree L/SNT → Personale sanitario, ogni altra → Personale Medico, Attività Specialistica. Un dipendente senza categoria non entra in Room.
+- **Cosa resta a Room**: orari e disponibilità, ambulatorio, attrezzature, durata della prestazione, supporto, specialità usate per abbinare gli ambulatori (proposte da HR solo se vuote). Il rapporto di lavoro già scritto in Room resta; se diverso da HR compare un avviso.
+- **Quando si allinea**: all'apertura della sede, a ogni salvataggio (il server riallinea il documento ricevuto) e ogni ora.
+- **Chi non risulta più in HR** resta nell'elenco con l'avviso "non risulta in Gestione del Personale" e si elimina a mano: non si toglie da solo perché ha turni e pianificazioni.
+- **Primo avvio** (una volta, registro `ROOM_PERSONALE_IN_HR`): sede, categoria e professione di chi era nel personale delle sedi passano in Gestione del Personale, solo dove HR è vuota.
+
+In Gestione del Personale la scheda persona ha: "Altre sedi in cui opera", "Categoria per Room Planning" (dipendenti; con Personale sanitario le tendine Professione e Specializzazione dell'incarico LP) e "Compila da rubrica (Outlook, Gmail)". Le rubriche sono aperte anche ai profili ADMIN, HR e LP del modulo.

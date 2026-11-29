@@ -10,7 +10,7 @@ import { one, q } from '../db.js';
 // Colonne di public.people (anagrafica generale, visibile nella Rubrica) e di person_ext (dossier HR riservato)
 // Luogo di nascita, partita IVA e residenza sono dati personali dell'anagrafica unica (migrazione core 018, docs/IMPOSTAZIONI.md)
 export const PEOPLE_COLS = ['kind', 'status', 'last_name', 'first_name', 'sex', 'title', 'birth_date', 'birth_place', 'tax_code', 'vat_number', 'email', 'phone', 'phone_office', 'phone_ext', 'address', 'zip', 'city', 'province', 'manager_person_id', 'site_id', 'hired_at', 'terminated_at', 'job_title', 'discipline'];
-export const EXT_COLS = ['mobile_company', 'iban', 'badge_number', 'nationality', 'emergency_contact', 'area_id', 'approver_id', 'cv_attachment_id', 'termination_reason', 'termination_notes', 'interview_notes', 'notes'];
+export const EXT_COLS = ['mobile_company', 'iban', 'badge_number', 'nationality', 'emergency_contact', 'area_id', 'approver_id', 'cv_attachment_id', 'termination_reason', 'termination_notes', 'interview_notes', 'notes', 'staff_category', 'profession', 'specialty', 'work_site_ids'];
 // Nomi usati dall'app di origine (e dal front-end) che corrispondono a colonne di public.people con altro nome
 const ALIASES = { manager_id: 'manager_person_id' };
 // Tipo di persona dell'anagrafica unica: DIPENDENTE e DIRIGENTE hanno un rapporto subordinato (employments), il TIROCINANTE un

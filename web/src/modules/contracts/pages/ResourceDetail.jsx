@@ -298,7 +298,7 @@ function EditPerson({ r, onClose, onSaved }) {
   const save = async () => {
     setErr(null);
     // campi di public.people e di person_ext: il server li salva in un'unica transazione con audit PERSON_UPDATED della Suite
-    const keys = [...(r.kind === 'LP' ? [] : ['job_title']), 'kind', 'last_name', 'first_name', 'sex', 'title', 'birth_place', 'birth_date', 'tax_code', 'vat_number', 'phone', 'phone_office', 'phone_ext', 'mobile_company', 'email', 'address', 'zip', 'city', 'province', 'iban', 'badge_number', 'nationality', 'emergency_contact', 'site_id', 'area_id', 'manager_id', 'approver_id', 'notes', 'hired_at', 'extra_area_ids'];
+    const keys = [...(r.kind === 'LP' ? [] : ['job_title']), 'kind', 'last_name', 'first_name', 'sex', 'title', 'birth_place', 'birth_date', 'tax_code', 'vat_number', 'phone', 'phone_office', 'phone_ext', 'mobile_company', 'email', 'address', 'zip', 'city', 'province', 'iban', 'badge_number', 'nationality', 'emergency_contact', 'site_id', 'area_id', 'manager_id', 'approver_id', 'notes', 'hired_at', 'extra_area_ids', 'work_site_ids', ...(r.kind === 'DIPENDENTE' ? ['staff_category', 'profession', 'specialty'] : [])];
     const body = Object.fromEntries(keys.map((k) => [k, v[k] === '' ? null : v[k]]));
     try { await api.put(`/resources/${r.id}`, body); onSaved(); } catch (e) { setErr(e); }
   };

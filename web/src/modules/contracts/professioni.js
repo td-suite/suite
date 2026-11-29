@@ -463,3 +463,8 @@ export function sceltaDa(discipline) {
   const p = PROFESSIONI.find((x) => x.professione.toLowerCase() === t);
   return p ? { profession: p.professione, specialty: '' } : { profession: ALTRO, specialty: '' };
 }
+
+// Gruppo di Room Planning a cui porta una professione (CEO, 29/11/2026): le professioni delle aree L/SNT sono "Personale sanitario";
+// tutte le altre professioni sanitarie (ordini principali, Altro, non indicata) sono "Personale Medico, Attività Specialistica".
+export const eSnt = (nome) => /^L\/SNT/.test(professione(nome)?.gruppo || '');
+export const gruppoRoom = (nome) => (eSnt(nome) ? 'sanitario' : 'medico');

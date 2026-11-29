@@ -59,6 +59,11 @@ export const personSchema = z.object({
   manager_id: num(),
   approver_id: num(),
   notes: opt(z.string().max(4000)),
+  // v0.99.20: categoria del dipendente per Room Planning, con professione e specializzazione se sanitario; sedi in cui opera oltre alla propria
+  staff_category: opt(z.enum(['ACCETTAZIONE', 'SANITARIO'])),
+  profession: opt(z.string().max(120)),
+  specialty: opt(z.string().max(160)),
+  work_site_ids: z.array(z.number().int().positive()).max(60).optional(),
   hired_at: optDate(),
   terminated_at: optDate(),
 });
@@ -128,6 +133,20 @@ export const lpSchema = z.object({
   letter_date: optDate(),
   notes: opt(z.string().max(4000)),
 });
+
+/**
+ * Categoria del dipendente (v0.99.20): con SANITARIO la professione è obbligatoria e viene dall'elenco (Altro si scrive in specialty);
+ * senza SANITARIO professione e specializzazione si azzerano. Modifica d sul posto; non tocca nulla se la categoria non è nel corpo.
+ */
+function categoriaCoerente(d) {
+  if (d.staff_category === undefined) { if (d.profession !== undefined || d.specialty !== undefined) { delete d.profession; delete d.specialty; } return; }
+  if (d.staff_category !== 'SANITARIO') { d.profession = null; d.specialty = null; return; }
+  if (!d.profession) throw bad('Per il personale sanitario scegli la professione');
+  if (d.profession === ALTRO) { if (!String(d.specialty || '').trim()) throw bad('Con "Altro" scrivi la professione'); return; }
+  const r = disciplinaDa({ profession: d.profession, specialty: d.specialty || null });
+  if (!r.ok) throw bad(r.errore || 'Professione o specializzazione fuori elenco');
+  d.specialty = d.specialty || null;
+}
 
 const EMP_COLS = Object.keys(employmentSchema.shape);
 const LP_COLS = Object.keys(lpSchema.shape);
@@ -339,6 +358,7 @@ r.get('/:id', ah(async (req, res) => {
   if (!row) throw notFound('Risorsa non trovata');
   const S = await getSettings();
   const [res_] = await enrich([row], S);
+  Object.assign(res_, (await one('SELECT staff_category, profession, specialty, work_site_ids FROM person_ext WHERE person_id=$1', [id])) || { staff_category: null, profession: null, specialty: null, work_site_ids: [] });
   const employment = await one('SELECT e.*, ws.name AS work_site_name FROM employments e LEFT JOIN public.sites ws ON ws.id=e.work_site_id WHERE e.resource_id=$1', [id]);
   if (employment) employment.work_site = await siteLabel(employment.work_site_id);
   const lp = await one('SELECT * FROM lp_contracts WHERE resource_id=$1', [id]);
@@ -378,6 +398,7 @@ r.post('/parse-document', requireWrite, upload.single('file'), ah(async (req, re
 r.post('/', requireWrite, ah(async (req, res) => {
   const { extra_area_ids: extraNew, ...personIn } = req.body.person || {};
   const person = parse(personSchema, personIn);
+  categoriaCoerente(person);
   const extraIds = Array.isArray(extraNew) ? [...new Set(extraNew.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n !== person.area_id))] : [];
   const isEmp = hrKind(person.kind) === 'DIPENDENTE';
   const employment = isEmp && req.body.employment ? parse(employmentSchema, req.body.employment) : null;
@@ -404,6 +425,7 @@ r.put('/:id', requireWrite, ah(async (req, res) => {
   const { job_title: role, extra_area_ids: extra, ...rest } = req.body || {};
   const d = parse(personSchema.partial(), rest);
   if (!await one('SELECT 1 FROM resources_v WHERE id=$1', [id])) throw notFound('Risorsa non trovata');
+  categoriaCoerente(d);
   // public.people + person_ext + aree + ruolo in un'unica transazione, con audit PERSON_UPDATED della Suite
   await tx(async (c) => {
     if (Object.keys(d).length) await updatePerson(c, req, id, d);

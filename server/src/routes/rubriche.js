@@ -18,11 +18,14 @@ import {
 const r = Router();
 
 const conBusiness = (u) => isAdmin(u) || Boolean(u?.grants?.business);
+// v0.99.20 (CEO, 29/11/2026): le rubriche servono anche a compilare le anagrafiche di dipendenti e liberi professionisti, quindi le usa
+// anche chi scrive in Gestione del Personale (profili ADMIN, HR, LP). Mai i profili di sola lettura o ristretti (VIEWER, MDL, CV).
+const conPersonale = (u) => ['ADMIN', 'HR', 'LP'].includes(u?.grants?.contracts?.profile);
 // Interni con il Business Hub o amministratori: chi inserisce i referenti
 function richiediUso(req, _res, next) {
   const u = req.user;
   if (!u || u.is_external === true || !isInternal(u)) return next(forbidden('Rubriche esterne riservate al personale interno'));
-  if (!conBusiness(u)) return next(forbidden('Rubriche esterne disponibili a chi ha il Business Hub o agli amministratori'));
+  if (!conBusiness(u) && !conPersonale(u)) return next(forbidden('Rubriche esterne disponibili a chi ha il Business Hub, a chi gestisce il personale o agli amministratori'));
   next();
 }
 

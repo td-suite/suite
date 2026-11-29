@@ -50,6 +50,8 @@ async function nonAgganciatiDi(personale) {
 // Sede completa (senza PDF della planimetria, che si scarica a parte per non appesantire)
 r.get('/:id', ah(async (req, res) => {
   const id = siteId(req.params.id);
+  // v0.99.20: il personale di sede arriva da Gestione del Personale; all'apertura la sede si allinea (nuova versione solo se cambia qualcosa)
+  try { const { allineaSede } = await import('../lib/personaleHr.js'); await allineaSede(id, req.user); } catch (e) { console.error('[room] allineamento personale', e.message); }
   const { row, full, hasPdf } = await load(req, id);
   res.json({ nonAgganciati: await nonAgganciatiDi(full.personale), diagnostica: '/admin/diagnostica', struttura: full, version: row.version || 0, updatedAt: row.updated_at, updatedBy: row.updated_by_name, hasPlanPdf: hasPdf, deletedAt: null,
     configurata: Boolean(row.configurata), active: row.active, canEdit: canEditStruttura(req.user, id) && row.active });
@@ -88,6 +90,9 @@ r.put('/:id', ah(async (req, res) => {
     throw e;
   }
   const newVersion = version + 1;
+  // v0.99.20: chi è nel personale lo decide Gestione del Personale. Il documento che arriva dal client viene riallineato prima del
+  // salvataggio: nessuno si aggiunge o cambia sezione da qui, restano solo le impostazioni proprie di Room
+  try { const { personaleDaHr, allinea } = await import('../lib/personaleHr.js'); const hr = await personaleDaHr(id); if (hr) data.personale = allinea(data.personale, hr).personale; } catch (e) { console.error('[room] allineamento personale', e.message); }
   const ext = extData(data, site);   // B3: senza la copia degli orari della sede
   await tx(async (c) => {
     await c.query(`INSERT INTO site_ext (site_id, data, version, updated_by) VALUES ($1,$2,$3,$4)
