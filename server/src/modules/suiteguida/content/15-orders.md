@@ -1,7 +1,7 @@
 ---
 capitolo: 15
 titolo: Ordini e Magazzino
-intro: Gestisce il materiale di consumo della rete e dei clienti: ordine dal catalogo, verifica dell'Area Operations, trasmissione al Magazzino Centrale, consegna, carico e scarico, giacenza mensile di ogni struttura.
+intro: Gestisce il materiale di consumo della rete e dei clienti: ordine dal catalogo, verifica dell'Area Operations, trasmissione al Magazzino Esterno, consegna, carico e scarico, giacenza mensile di ogni struttura.
 ---
 
 === sezione
@@ -10,13 +10,13 @@ slug: orders-serve
 titolo: Ordini e Magazzino: a cosa serve
 percorso_gipo: /orders
 parole_chiave: ordini e magazzino, operations, a cosa serve, cos'è
-sintesi: Gestisce il materiale di consumo della rete e dei clienti: ordine dal catalogo, verifica dell'Area Operations, trasmissione al Magazzino Centrale, consegna, carico e scarico, giacenza mensile di ogni struttura.
+sintesi: Gestisce il materiale di consumo della rete e dei clienti: ordine dal catalogo, verifica dell'Area Operations, trasmissione al Magazzino Esterno, consegna, carico e scarico, giacenza mensile di ogni struttura.
 fonte: MANUALE_TD
 livello: OPERATIVO
 stato: VALIDATA
 validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 ===
-Gestisce il materiale di consumo della rete e dei clienti: ordine dal catalogo, verifica dell'Area Operations, trasmissione al Magazzino Centrale, consegna, carico e scarico, giacenza mensile di ogni struttura. La giacenza confermata genera da sola l'ordine del mese.
+Gestisce il materiale di consumo della rete e dei clienti: ordine dal catalogo, verifica dell'Area Operations, trasmissione al Magazzino Esterno, consegna, carico e scarico, giacenza mensile di ogni struttura. La giacenza confermata genera da sola l'ordine del mese.
 
 ### Da ricordare
 I numeri davanti alle voci del menu seguono l'ordine reale del flusso.
@@ -69,7 +69,7 @@ validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 ===
 **1 e 2, ordine e verifica.** La struttura o Operations compone l'ordine dal catalogo; in Verifica richieste Operations confronta le quantità con produzione e giacenza, corregge e approva.
 
-**3 e 4, magazzino e consegne.** L'ordine approvato viene trasmesso al Magazzino Centrale; lo stato passa a In preparazione e poi Spedito. La struttura conferma l'arrivo.
+**3 e 4, magazzino e consegne.** L'ordine approvato viene trasmesso al Magazzino Esterno; lo stato passa a In preparazione e poi Spedito. La struttura conferma l'arrivo.
 
 **5 e 6, carico e scarico.** Alla consegna la struttura registra le quantità ricevute; lo scarico registra il materiale uscito.
 

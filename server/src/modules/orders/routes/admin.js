@@ -106,12 +106,13 @@ export const visibleClause = (user, alias = 'a') => {
   if (isOps(user)) return 'TRUE';
   return clausolaVisibilita({ site_kind: user.struttura_site_kind, origin: user.struttura_origin, kind: user.struttura_kind }, alias);
 };
-// Il catalogo ordinabile è quello del Magazzino Centrale (articoli letti dall'API Silva): quando esiste almeno un articolo Silva, gli articoli caricati a mano
+// Il catalogo ordinabile è quello del Magazzino Esterno (articoli letti dall'API Silva): quando esiste almeno un articolo Silva, gli articoli caricati a mano
 // (MOD252/MANUALE) escono da "Nuovo ordine" anche se ancora attivi (restano per lo storico e in Catalogo articoli con all=1)
 // v0.91.2 (CEO, 20/11/2026): si vedono solo gli articoli sincronizzati con Silva e quelli creati a mano da ora in poi. Gli articoli non
 // Silva di prima sono stati eliminati o, se usati da ordini e giacenze, disattivati dalla migrazione 020: un articolo non Silva
 // disattivato è NASCOSTO in ogni elenco (anche in quello completo del catalogo).
-export const nascostoClause = (alias = 'a') => `(NOT ${alias}.active AND ${alias}.source <> 'SILVA')`;
+// v0.99.38: gli articoli del Magazzino Laboratorio (source 'LAB') sono solo suoi: nascosti in catalogo, ordini e correlazioni
+export const nascostoClause = (alias = 'a') => `((NOT ${alias}.active AND ${alias}.source <> 'SILVA') OR ${alias}.source = 'LAB')`;
 r.get('/articles', ah(async (req, res) => {
   const all = req.query.all === '1' && isOps(req.user);
   res.json(await many(`SELECT a.*, c.name AS category_name, c.icon,
@@ -190,7 +191,7 @@ r.get('/mappings/export.xlsx', requireRole(...OPS_ROLES), ah(async (_req, res) =
   for (const x of rows) ws.addRow([x.exam_code, x.exam_name, x.article_code, x.article_name, Number(x.qty_per_exam)]);
   ws.columns.forEach((c, i) => { c.width = [14, 60, 22, 50, 14][i]; });
   const arts = wb.addWorksheet('Articoli'); arts.addRow(['Codice', 'Articolo', 'Confezione']); arts.getRow(1).font = { bold: true };
-  for (const a of await many('SELECT code, name, pack_label FROM articles WHERE active ORDER BY sort')) arts.addRow([a.code, a.name, a.pack_label]);
+  for (const a of await many(`SELECT code, name, pack_label FROM articles WHERE active AND source <> 'LAB' ORDER BY sort`)) arts.addRow([a.code, a.name, a.pack_label]);
   arts.columns.forEach((c, i) => { c.width = [12, 60, 30][i]; });
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="correlazioni_esami_materiali.xlsx"');

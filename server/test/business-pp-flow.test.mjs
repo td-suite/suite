@@ -72,7 +72,7 @@ test('avvio: un passo riuscito non si ripete, Riprova agisce solo sui passi scel
   assert.equal(riepilogoAvvio('FLAGSHIP', { AVVIO_LAB: { stato: 'OK' }, PRIMO_ORDINE: { stato: 'OK' }, DOTAZIONE: { stato: 'OK' }, FONDO_CASSA: { stato: 'OK' }, RIFIUTI: { stato: 'OK' } }).completo, true, 'al flagship bastano c-g');
 });
 
-test('primo ordine: quantità 1 di ogni articolo del Magazzino Centrale destinato ai Punti Prelievo', () => {
+test('primo ordine: quantità 1 di ogni articolo del Magazzino Esterno destinato ai Punti Prelievo', () => {
   const art = [
     { id: 1, code: 'B', source: 'SILVA', active: true, visible_sedi: true, sort: 2 },
     { id: 2, code: 'A', source: 'SILVA', active: true, visible_sedi: true, sort: 1 },
@@ -83,9 +83,9 @@ test('primo ordine: quantità 1 di ogni articolo del Magazzino Centrale destinat
     { id: 2, code: 'A', source: 'SILVA', active: true, visible_sedi: true, sort: 1 },
   ];
   const r = composizionePrimoOrdine(art);
-  assert.deepEqual(r.map((x) => x.article_id), [2, 1], 'solo attivi, visibili ai Punti Prelievo, non riservati al laboratorio, del Magazzino Centrale, senza doppioni, in ordine di catalogo');
+  assert.deepEqual(r.map((x) => x.article_id), [2, 1], 'solo attivi, visibili ai Punti Prelievo, non riservati al laboratorio, del Magazzino Esterno, senza doppioni, in ordine di catalogo');
   assert.ok(r.every((x) => x.qty === 1));
-  assert.deepEqual(composizionePrimoOrdine([{ id: 9, code: 'X', source: 'MOD252', active: true, visible_sedi: true }]).map((x) => x.article_id), [9], 'senza catalogo del Magazzino Centrale valgono gli articoli presenti (come in Nuovo ordine)');
+  assert.deepEqual(composizionePrimoOrdine([{ id: 9, code: 'X', source: 'MOD252', active: true, visible_sedi: true }]).map((x) => x.article_id), [9], 'senza catalogo del Magazzino Esterno valgono gli articoli presenti (come in Nuovo ordine)');
   assert.deepEqual(composizionePrimoOrdine([]), []);
 });
 

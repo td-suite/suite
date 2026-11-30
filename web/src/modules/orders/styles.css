@@ -321,3 +321,21 @@ table.pr-consumo td:first-child { overflow-wrap: anywhere; }
 .st-codici { font-size: 12px; white-space: nowrap; }
 .t td.st-azioni { white-space: normal !important; text-align: right; width: 1%; }
 .t td.st-azioni .btn { display: flex; width: 100%; margin: 2px 0 !important; white-space: nowrap; }
+
+/* v0.99.38 · Magazzino Laboratorio */
+.lab-tessere { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.lab-tessera { background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+.lab-tessera.totale { background: var(--jet, #01212c); border-color: var(--jet, #01212c); }
+.lab-tessera .lbl { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.lab-tessera .val { font-size: 22px; font-weight: 780; color: var(--ink); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.lab-tessera .foot { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.lab-tessera .foot.avviso { color: var(--amber); font-weight: 650; }
+.lab-tessera.totale .lbl, .lab-tessera.totale .foot { color: #9cc4cc; }
+.lab-tessera.totale .val { color: var(--silk, #f5efd9); }
+.lab-scorri { max-height: 68vh; overflow-y: auto; }
+.lab-scorri thead th { position: sticky; top: 0; z-index: 1; }
+.lab-scorri tfoot td { position: sticky; bottom: 0; background: var(--card-2, #fafcfc); border-top: 1px solid var(--line); }
+.lab-importa { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); align-items: start; }
+.lab-anteprima { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-2, #fafcfc); font-size: 13.5px; line-height: 1.6; }
+.lab-scarti { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--red); font-size: 12.5px; max-height: 220px; overflow-y: auto; }
+.lab-avviso { color: var(--amber); font-weight: 650; }

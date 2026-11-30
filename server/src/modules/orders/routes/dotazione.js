@@ -1,9 +1,9 @@
-// Dotazione di avvio sedi (richiesta del CEO, 31/10/2026): sezione di impostazione dopo il Magazzino Centrale.
+// Dotazione di avvio sedi (richiesta del CEO, 31/10/2026): sezione di impostazione dopo il Magazzino Esterno.
 // a) Modelli per tipologia: l'elenco completo del materiale di avvio per Punto Prelievi, Centro Polidiagnostico, Laboratorio di
 //    Analisi e Cliente service / Legal entity (startup_templates, startup_template_lines; articoli attivi del catalogo Silva).
 // b) Sedi: sedi dell'anagrafica unica (public.sites dei tipi con dotazione) e Legal entity (clienti service e partner) con la data
 //    di effettiva apertura (public.sites.opened_at; per la Legal entity startup_loads.start_date), il piano della singola
-//    struttura (startup_loads, startup_load_lines), l'ordine facoltativo al Magazzino Centrale e la Giacenza 0: confezioni in
+//    struttura (startup_loads, startup_load_lines), l'ordine facoltativo al Magazzino Esterno e la Giacenza 0: confezioni in
 //    packages con origin 'INIZIALE' e stato RICEVUTO (stessa logica del carico iniziale, caricoIniziale in lib/orders.js).
 // Permessi: Area Operations (SUPERADMIN, PROCUREMENT); "Annulla Giacenza 0" solo SUPERADMIN. Audit su ogni scrittura.
 import { Router } from 'express';
@@ -34,7 +34,7 @@ function assertKind(kind) {
   if (!TIPOLOGIA_KINDS.includes(kind)) throw notFound('Tipologia inesistente');
   return kind;
 }
-// Articolo utilizzabile nella dotazione: attivo e del catalogo Silva (il catalogo del Magazzino Centrale)
+// Articolo utilizzabile nella dotazione: attivo e del catalogo Silva (il catalogo del Magazzino Esterno)
 async function assertArticolo(id, client) {
   const run = client ? (s, p) => client.query(s, p).then((x) => x.rows[0]) : one;
   const a = await run('SELECT id, code, name, active, source FROM articles WHERE id=$1', [id]);
@@ -47,7 +47,7 @@ async function assertArticolo(id, client) {
 r.get('/articoli', ah(async (req, res) => {
   const s = String(req.query.q || '').trim();
   res.json(await many(`SELECT a.id, ${ART} FROM articles a JOIN categories c ON c.code=a.category_code
-    WHERE a.active AND ($1 = '' OR a.code ILIKE '%'||$1||'%' OR a.silva_code ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%')
+    WHERE a.active AND a.source <> 'LAB' AND ($1 = '' OR a.code ILIKE '%'||$1||'%' OR a.silva_code ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%')
     ORDER BY c.sort, a.sort, a.name LIMIT 60`, [s]));
 }));
 
@@ -231,7 +231,7 @@ r.post('/sedi/:id/genera', ah(async (req, res) => {
 }));
 
 // "Genera ordine" dalla scheda Modelli (richiesta del CEO del 18/11/2026): scelta la struttura, in un passo solo il piano riparte dal
-// modello della tipologia, passa a PIANIFICATA e nasce l'ordine in BOZZA al Magazzino Centrale. Non tocca una dotazione già
+// modello della tipologia, passa a PIANIFICATA e nasce l'ordine in BOZZA al Magazzino Esterno. Non tocca una dotazione già
 // consegnata né una struttura che ha già un ordine di dotazione non annullato.
 r.post('/modelli/:kind/ordine', ah(async (req, res) => {
   const kind = assertKind(req.params.kind);
@@ -287,7 +287,7 @@ async function assertArticoloPiano(c, articleId, s) {
   await assertArticolo(articleId, c);
 }
 
-// "Crea ordine al Magazzino Centrale" (facoltativo): ordine in BOZZA del modulo per la struttura con le righe pianificate
+// "Crea ordine al Magazzino Esterno" (facoltativo): ordine in BOZZA del modulo per la struttura con le righe pianificate
 r.post('/sedi/:id/ordine', ah(async (req, res) => {
   const s = await strutturaDotazione(req.params.id);
   if (s.stato === 'NON_PIANIFICATA') throw bad('Salva prima il piano');

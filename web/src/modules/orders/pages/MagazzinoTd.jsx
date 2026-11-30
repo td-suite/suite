@@ -62,6 +62,7 @@ export default function MagazzinoTd() {
         <div><h1>Magazzino TD</h1><div className="sub">Magazzino interno dell'Area Operations: articoli che non passano da Silva. Gli ordini arrivano a {data.email}; la giacenza scala quando la merce esce verso il destinatario.</div></div>
         <div className="row"><button className="btn" onClick={() => setArt({ ...NUOVO })}><Icon name="plus" size={16} />Nuovo articolo interno</button></div>
       </div>
+      <SedeTd sede={data.sede} onChange={reload} />
       <div className="tabs" role="tablist">{SCHEDE.map(([k, l]) => <button key={k} role="tab" aria-selected={scheda === k} className={scheda === k ? 'on' : ''} onClick={() => setSp(k === 'ordini' ? {} : { scheda: k })}>{l}{k === 'ordini' && daEvadere.length > 0 ? ` (${daEvadere.length})` : ''}{k === 'giacenze' && data.sotto_scorta > 0 ? ` · ${data.sotto_scorta} sotto scorta` : ''}</button>)}</div>
       <ErrorBox error={!art && !mv && !uscita ? err : null} />
 
@@ -156,5 +157,25 @@ export default function MagazzinoTd() {
         </Modal>
       )}
     </div>
+  );
+}
+
+// v0.99.38 · Sede che ospita il Magazzino TD (Direzione Generale): la sua giacenza mensile conta anche gli articoli interni e, alla
+// conferma, aggiorna questa giacenza con una rettifica.
+function SedeTd({ sede, onChange }) {
+  const toast = useToast();
+  const [apri, setApri] = useState(false);
+  const strutture = useApi(apri ? '/strutture' : null, [apri]);
+  const [sid, setSid] = useState(sede?.id || '');
+  const elenco = (strutture.data || []).filter((x) => x.kind !== 'CLIENTE');
+  const salva = async () => { try { await api.put('/td/sede', { struttura_id: sid ? Number(sid) : null }); toast('Sede del Magazzino TD aggiornata'); setApri(false); onChange(); } catch (e) { toast(e.message, 'err'); } };
+  return (
+    <div className={`alert ${sede ? 'info' : 'warn'}`} style={{ marginBottom: 14 }}><div style={{ flex: 1 }}>
+      {sede ? <>Il Magazzino TD è presso <strong>{sede.name}</strong>: la giacenza mensile di questa sede conta anche gli articoli interni e, alla conferma, aggiorna la giacenza qui sotto.</> : <>Nessuna sede associata al Magazzino TD: la giacenza si aggiorna solo con carichi, uscite e rettifiche.</>}
+      {' '}<button className="btn sm ghost" onClick={() => { setSid(sede?.id || ''); setApri(true); }}>{sede ? 'Cambia sede' : 'Associa una sede'}</button>
+      {apri && <Modal title="Sede che ospita il Magazzino TD" onClose={() => setApri(false)} footer={<><button className="btn ghost" onClick={() => setApri(false)}>Annulla</button><button className="btn" onClick={salva}>Salva</button></>}>
+        <Field label="Sede" help="La giacenza mensile della sede scelta aggiorna la giacenza del Magazzino TD"><select value={sid} onChange={(e) => setSid(e.target.value)}><option value="">Nessuna</option>{elenco.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+      </Modal>}
+    </div></div>
   );
 }

@@ -8,7 +8,7 @@ import { itDate, itDateTime, today, SITE_KIND, ORG_KIND } from '../format.js';
 import { ArticlePicker, STATO_DOTAZIONE, giorniLabel } from './Dotazione.jsx';
 
 // Scheda della dotazione di avvio di una sede o Legal entity: parte dal modello della tipologia ("Genera dal modello"), si adatta
-// alla singola struttura (aggiungi, togli, cambia quantità), "Salva piano", ordine facoltativo al Magazzino Centrale, stampa PDF e
+// alla singola struttura (aggiungi, togli, cambia quantità), "Salva piano", ordine facoltativo al Magazzino Esterno, stampa PDF e
 // "Registra la Giacenza 0" (confezioni INIZIALE in giacenza alla data scelta); "Annulla Giacenza 0" solo super amministratore.
 export default function DotazioneSede() {
   const { id } = useParams();
@@ -58,7 +58,7 @@ export default function DotazioneSede() {
           <div className="foot">{giorniLabel(s.giorni) || 'da indicare'}{s.origin === 'SITE' && <> · <Link to="/admin/sites" style={{ color: 'inherit', textDecoration: 'underline' }}>Amministrazione › Sedi</Link></>}</div>
         </div>
         <div className="card kpi"><div className="lbl">Confezioni pianificate</div><div className="val">{det.totali.pianificate}</div><div className="foot">{det.totali.articoli} articoli{det.load?.planned_at ? ` · piano del ${itDateTime(det.load.planned_at)}${det.load.planned_by_name ? ` (${det.load.planned_by_name})` : ''}` : ''}</div></div>
-        <div className="card kpi"><div className="lbl">Ordine al Magazzino Centrale</div><div className="val" style={{ fontSize: 18 }}>{s.order_id ? <Link to={`${BASE}/ordini/${s.order_id}`}>{s.order_number}</Link> : '–'}</div><div className="foot">facoltativo: ordine in bozza con le righe pianificate</div></div>
+        <div className="card kpi"><div className="lbl">Ordine al Magazzino Esterno</div><div className="val" style={{ fontSize: 18 }}>{s.order_id ? <Link to={`${BASE}/ordini/${s.order_id}`}>{s.order_number}</Link> : '–'}</div><div className="foot">facoltativo: ordine in bozza con le righe pianificate</div></div>
         <div className="card kpi"><div className="lbl">Giacenza 0</div><div className="val" style={{ fontSize: 18 }}>{det.load?.delivered_at ? itDate(det.load.delivered_at) : 'da registrare'}</div><div className="foot">{det.load?.delivered_at ? <>{det.totali.consegnate} confezioni · {det.load.delivered_by_name} · <Link to={`${BASE}/giacenza?struttura_id=${s.id}`}>Giacenza della struttura</Link></> : 'confezioni in giacenza alla consegna'}</div></div>
       </div>
 
@@ -87,7 +87,7 @@ export default function DotazioneSede() {
 
       <Card title="Consegna" className="mt">
         <div className="row">
-          {s.stato !== 'NON_PIANIFICATA' && !locked && (!s.order_id || s.order_status === 'ANNULLATO') && <button className="btn ghost" disabled={dirty} title={dirty ? 'Salva prima il piano' : ''} onClick={() => setConfirm('ordine')}><Icon name="send" size={16} />Crea ordine al Magazzino Centrale</button>}
+          {s.stato !== 'NON_PIANIFICATA' && !locked && (!s.order_id || s.order_status === 'ANNULLATO') && <button className="btn ghost" disabled={dirty} title={dirty ? 'Salva prima il piano' : ''} onClick={() => setConfirm('ordine')}><Icon name="send" size={16} />Crea ordine al Magazzino Esterno</button>}
           {s.stato === 'PIANIFICATA' && <button className="btn" disabled={dirty} title={dirty ? 'Salva prima il piano' : ''} onClick={() => setG0({ date: s.opened_at || today(), lines: det.lines.map((l) => ({ article_id: l.article_id, article_name: l.article_name, icon: l.icon, color: l.color, pack_label: l.pack_label, packs_delivered: l.packs_planned, lot: l.lot || '', expiry: l.expiry || '' })) })}><Icon name="check" size={16} />Registra la Giacenza 0</button>}
           {locked && sup && <button className="btn danger ghost" onClick={() => setConfirm('annulla')}>Annulla Giacenza 0</button>}
           {locked && <Link className="btn ghost" to={`${BASE}/giacenza?struttura_id=${s.id}`}><Icon name="orders" size={16} />Giacenza per struttura</Link>}
@@ -98,8 +98,8 @@ export default function DotazioneSede() {
 
       {confirm === 'genera' && <Modal title="Genera dal modello" onClose={() => setConfirm(null)} footer={<><button className="btn ghost" onClick={() => setConfirm(null)}>Annulla</button><button className="btn" onClick={async () => { setConfirm(null); await genera(); }}>Sostituisci le righe</button></>}>
         <p className="small">Le righe attuali ({lines.length}) vengono sostituite dal modello {det.modello.name} ({det.modello.lines} articoli, {det.modello.packs} confezioni). Le modifiche fatte per questa struttura si perdono.</p></Modal>}
-      {confirm === 'ordine' && <Modal title="Ordine al Magazzino Centrale" onClose={() => setConfirm(null)} footer={<><button className="btn ghost" onClick={() => setConfirm(null)}>Annulla</button><button className="btn" onClick={async () => { setConfirm(null); const r = await run(() => api.post(`/dotazione/sedi/${s.id}/ordine`), (x) => `Ordine ${x.number} creato in bozza`); if (r) nav(`${BASE}/ordini/${r.id}`); }}>Crea l'ordine</button></>}>
-        <p className="small">Si crea un ordine in bozza per {s.name} con le {det.totali.articoli} righe pianificate ({det.totali.pianificate} confezioni) e nota "Dotazione di avvio". L'ordine segue poi il flusso normale: verifica, approvazione, trasmissione al Magazzino Centrale.</p></Modal>}
+      {confirm === 'ordine' && <Modal title="Ordine al Magazzino Esterno" onClose={() => setConfirm(null)} footer={<><button className="btn ghost" onClick={() => setConfirm(null)}>Annulla</button><button className="btn" onClick={async () => { setConfirm(null); const r = await run(() => api.post(`/dotazione/sedi/${s.id}/ordine`), (x) => `Ordine ${x.number} creato in bozza`); if (r) nav(`${BASE}/ordini/${r.id}`); }}>Crea l'ordine</button></>}>
+        <p className="small">Si crea un ordine in bozza per {s.name} con le {det.totali.articoli} righe pianificate ({det.totali.pianificate} confezioni) e nota "Dotazione di avvio". L'ordine segue poi il flusso normale: verifica, approvazione, trasmissione al Magazzino Esterno.</p></Modal>}
       {confirm === 'annulla' && <Modal title="Annulla Giacenza 0" onClose={() => setConfirm(null)} footer={<><button className="btn ghost" onClick={() => setConfirm(null)}>Indietro</button><button className="btn danger" onClick={async () => { setConfirm(null); await run(() => api.post(`/dotazione/sedi/${s.id}/annulla-giacenza-zero`), (r) => `Giacenza 0 annullata: ${r.tolte} confezioni tolte${r.restano_movimentate ? `, ${r.restano_movimentate} già movimentate restano` : ''}`); }}>Annulla la Giacenza 0</button></>}>
         <p className="small">Si tolgono le {det.packages.ricevute} confezioni della Giacenza 0 ancora in giacenza; quelle già messe in uso o rettificate restano. Il piano torna "Pianificata" e si può registrare di nuovo.</p></Modal>}
       {g0 && (

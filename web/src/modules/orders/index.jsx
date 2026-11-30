@@ -17,6 +17,7 @@ import Orders from './pages/Orders.jsx';
 import OrderDetail from './pages/OrderDetail.jsx';
 import Supplier from './pages/Supplier.jsx';
 import MagazzinoTd from './pages/MagazzinoTd.jsx';
+import MagazzinoLab from './pages/MagazzinoLab.jsx';
 import Deliveries from './pages/Deliveries.jsx';
 import LoadingPage from './pages/Loading.jsx';
 import Unload from './pages/Unload.jsx';
@@ -46,6 +47,7 @@ function Gate() {
       <Route index element={<Dashboard />} />
       <Route path="magazzino" element={ops ? <MagazzinoCentrale /> : <Forbidden />} />
       <Route path="magazzino-td" element={ops ? <MagazzinoTd /> : <Forbidden />} />
+      <Route path="magazzino-laboratorio" element={ops ? <MagazzinoLab /> : <Forbidden />} />
       <Route path="dotazione" element={ops ? <Dotazione /> : <Forbidden />} />
       <Route path="dotazione/sedi/:id" element={ops ? <DotazioneSede /> : <Forbidden />} />
       <Route path="catalogo" element={(ops || kind === 'CLIENTE') ? <Catalog /> : <Navigate to={BASE} replace />} />
@@ -65,7 +67,7 @@ function Gate() {
       <Route path="rete" element={ops ? <NetworkStock /> : <Forbidden />} />
       <Route path="correlazioni" element={ops ? <Mappings /> : <Forbidden />} />
       <Route path="strutture" element={ops ? <Strutture /> : <Forbidden />} />
-      {/* v0.68.4: "Catalogo articoli" è la scheda "Articoli ordinabili" del Magazzino Centrale */}
+      {/* v0.68.4: "Catalogo articoli" è la scheda "Articoli ordinabili" del Magazzino Esterno */}
       <Route path="articoli" element={ops ? <Navigate to={`${BASE}/${REDIRECT_ARTICOLI}`} replace /> : <Forbidden />} />
       <Route path="invii" element={ops ? <EmailLog /> : <Forbidden />} />
       <Route path="audit" element={ops ? <Audit /> : <Forbidden />} />

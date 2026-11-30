@@ -183,7 +183,7 @@ export async function elencoEtichette() {
   const codici = [...new Set([...esami.values()].flat().map((x) => x.code))];
   const descr = new Map((await many(`SELECT DISTINCT ON (trim(exam_code)) trim(exam_code) AS code, description FROM synclab.exams WHERE disponibilita = 'ATTIVO' AND trim(exam_code) = ANY($1::text[]) ORDER BY trim(exam_code), updated_at DESC`, [codici])).map((x) => [x.code, x.description]));
   const cat = new Map((await many(`SELECT code, description FROM exam_catalog WHERE code = ANY($1::text[])`, [codici])).map((x) => [x.code, x.description]));
-  const magazzino = await many(`SELECT id, name FROM articles WHERE active ORDER BY name`);
+  const magazzino = await many(`SELECT id, name FROM articles WHERE active AND source <> 'LAB' ORDER BY name`);
   return rows.map((r) => { const l = esami.get(r.chiave) || []; return { ...r, proposta: !r.articolo_id && r.chiave ? proponiArticolo(r.etichetta.replace(/^t\./i, 'Tappo '), magazzino) : null, esami: l.length, esami_elenco: l.slice(0, 12).map((x) => ({ ...x, descrizione: descr.get(x.code) || cat.get(x.code) || null })) }; });
 }
 

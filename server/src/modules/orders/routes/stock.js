@@ -6,6 +6,7 @@ import { requireRole, isOps, Params, assertStruttura, OPS_ROLES } from '../lib/a
 import { ARTICLE_COLS, stockByArticle, openStockCount, stockCountDetail, proposeQty, nextOrderNumber, enrichLines, caricoIniziale } from '../lib/orders.js';
 import { clausolaVisibilita } from '../lib/dotazione.js';
 import { consumptionByArticle } from '../lib/studiolab.js';
+import { sedeMagazzinoTd } from '../lib/magazzinoTd.js';
 import { sendMail, opsEmails } from '../lib/mailer.js';
 
 const r = Router();
@@ -209,7 +210,18 @@ r.post('/counts/:id/confirm', ah(async (req, res) => {
   const s = await one('SELECT * FROM strutture_v WHERE id=$1', [c.struttura_id]);
   const result = await tx(async (cl) => {
     let adjusted = 0;
+    // v0.99.38: se la struttura ospita il Magazzino TD, gli articoli interni si rettificano nel Magazzino TD (movimento legato a questa
+    // giacenza), non nelle confezioni della sede, e non entrano nell'ordine generato
+    const ospitaTd = (await sedeMagazzinoTd())?.id === c.struttura_id;
+    const interno = (l) => ospitaTd && l.article_source === 'TD';
+    let rettificheTd = 0;
+    for (const l of c.lines.filter(interno)) {
+      const g = Number((await cl.query('SELECT coalesce(sum(qty),0)::int AS g FROM td_stock_movements WHERE article_id=$1', [l.article_id])).rows[0].g);
+      const d = l.counted_qty - g;
+      if (d !== 0) { await cl.query(`INSERT INTO td_stock_movements (article_id, kind, qty, note, user_id, stock_count_id) VALUES ($1,'RETTIFICA',$2,$3,$4,$5)`, [l.article_id, d, `Giacenza ${s.name} ${c.month.slice(0, 7)}: contate ${l.counted_qty}, in giacenza ${g}`, req.user.id, c.id]); rettificheTd++; adjusted += Math.abs(d); }
+    }
     for (const l of c.lines) {
+      if (interno(l)) continue;
       const diff = l.counted_qty - l.system_qty;
       if (diff < 0) {
         await cl.query(`UPDATE packages SET status='RETTIFICATO', note=$4 WHERE id IN (SELECT id FROM packages WHERE struttura_id=$1 AND article_id=$2 AND status='RICEVUTO' ORDER BY expiry NULLS FIRST, received_at LIMIT $3)`,
@@ -228,6 +240,7 @@ r.post('/counts/:id/confirm', ah(async (req, res) => {
     const orderId = o.rows[0].id;
     let proposed = 0;
     for (const l of c.lines) {
+      if (interno(l)) continue;
       const p = cons.map.get(l.article_id);
       const qty = isSede ? proposeQty({ prodPacks: p?.packs || 0, stockPacks: l.counted_qty, factor: l.coverage_factor, formula }) : 0;
       proposed += qty;
@@ -236,7 +249,7 @@ r.post('/counts/:id/confirm', ah(async (req, res) => {
     }
     await cl.query("UPDATE stock_counts SET status='CONFERMATO', confirmed_by=$2, confirmed_at=now(), order_id=$3, updated_at=now() WHERE id=$1", [c.id, req.user.id, orderId]);
     await cl.query('INSERT INTO order_events (order_id, user_id, event, data) VALUES ($1,$2,$3,$4)', [orderId, req.user.id, isSede ? 'Ordine potenziale generato dalla giacenza' : 'Bozza aperta dalla giacenza del laboratorio', JSON.stringify({ formula, months: cons.months, proposed })]);
-    return { orderId, number, adjusted, proposed };
+    return { orderId, number, adjusted, proposed, rettifiche_magazzino_td: rettificheTd };
   });
   await audit(req, 'STOCK_COUNT_CONFIRM', 'stock_count', c.id, result);
   const to = await opsEmails();
@@ -258,6 +271,11 @@ async function stornaGiacenza(cl, c, userId, motivo) {
   const out = { tornate_in_giacenza: 0, tolte_dalla_giacenza: 0, gia_usate: 0, ordine: null };
   if (c.status !== 'CONFERMATO') return out;
   const nota = `Rettifica giacenza ${String(c.month).slice(0, 7)}`;
+  // v0.99.38: le rettifiche portate nel Magazzino TD da questa giacenza si tolgono (se la giacenza TD non scende sotto zero)
+  for (const m of (await cl.query('SELECT id, article_id, qty FROM td_stock_movements WHERE stock_count_id=$1', [c.id])).rows) {
+    const g = Number((await cl.query('SELECT coalesce(sum(qty),0)::int AS g FROM td_stock_movements WHERE article_id=$1', [m.article_id])).rows[0].g);
+    if (g - m.qty >= 0) { await cl.query('DELETE FROM td_stock_movements WHERE id=$1', [m.id]); out.rettifiche_td_tolte = (out.rettifiche_td_tolte || 0) + 1; } else out.rettifiche_td_rimaste = (out.rettifiche_td_rimaste || 0) + 1;
+  }
   out.tornate_in_giacenza = (await cl.query("UPDATE packages SET status='RICEVUTO', note=NULL WHERE struttura_id=$1 AND status='RETTIFICATO' AND note=$2", [c.struttura_id, nota])).rowCount;
   out.tolte_dalla_giacenza = (await cl.query("DELETE FROM packages WHERE struttura_id=$1 AND origin='RETTIFICA' AND status='RICEVUTO' AND note=$2", [c.struttura_id, nota])).rowCount;
   out.gia_usate = Number((await cl.query("SELECT count(*)::int AS n FROM packages WHERE struttura_id=$1 AND origin='RETTIFICA' AND status<>'RICEVUTO' AND note=$2", [c.struttura_id, nota])).rows[0].n);

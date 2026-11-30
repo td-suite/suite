@@ -38,7 +38,7 @@ export function proponiArticolo(nomeGenerico, articoli) {
   return out;
 }
 
-const SQL_MAGAZZINO = `SELECT id, code, name, pack_label FROM articles WHERE active ORDER BY name`;
+const SQL_MAGAZZINO = `SELECT id, code, name, pack_label FROM articles WHERE active AND source <> 'LAB' ORDER BY name`;
 
 /**
  * Elenco per la sezione "Transcodifica contenitori": gli articoli fuori dal catalogo di magazzino (disattivati e nascosti) ancora

@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import { itDate, itDateTime, dec } from '../format.js';
 import { linkArticolo } from '../lib/magazzino.js';
 
-// Fase 0 · Magazzino Centrale (gestito dal fornitore Silva, letto dall'API Silva): giacenze (lotti, scadenze, quantità) e visibilità
+// Fase 0 · Magazzino Esterno (gestito dal fornitore Silva, letto dall'API Silva): giacenze (lotti, scadenze, quantità) e visibilità
 // degli articoli per tipologia di struttura: Tutti, Punti Prelievo, Centro Polidiagnostico, Laboratorio di Analisi, Service
 const VIS = [
   { k: 'visible_all', label: 'Tutti', breve: 'Tutti', title: 'Visibile a tutte le strutture' },
@@ -18,7 +18,7 @@ const VIS = [
 ];
 const visibile = (r) => VIS.some((v) => r[v.k]);
 const TH = { padding: '10px 6px', whiteSpace: 'normal', lineHeight: 1.25 }; const TD = { padding: '10px 6px' };
-// v0.68.4: scheda "Giacenze Silva" del Magazzino Centrale (tabs = barra delle schede); per ogni articolo "Ordinabile" sì/no con il link
+// v0.68.4: scheda "Giacenze Silva" del Magazzino Esterno (tabs = barra delle schede); per ogni articolo "Ordinabile" sì/no con il link
 // alla riga nella scheda "Articoli ordinabili".
 export default function Warehouse({ tabs = null }) {
   const toast = useToast();
@@ -42,9 +42,9 @@ export default function Warehouse({ tabs = null }) {
   const Chk = ({ r, k }) => <input type="checkbox" checked={!!r[k]} onChange={(e) => setVis(r, k, e.target.checked)} title={VIS.find((v) => v.k === k)?.title} />;
   return (
     <div className="page">
-      <PhaseBanner n="0" title="Magazzino Centrale: materiale a disposizione" desc="Il magazzino centrale (gestito da Silva, letto dall'API Silva) aggiorna le giacenze: articoli, lotti, scadenze, quantità. Qui l'Area Operations decide a quali tipologie di struttura rendere visibile ogni articolo nel catalogo: le strutture vedono solo l'articolo, mai quantità, lotti o scadenze." next="Fase 1: le strutture ordinano dal catalogo" />
+      <PhaseBanner n="0" title="Magazzino Esterno: materiale a disposizione" desc="Il magazzino centrale (gestito da Silva, letto dall'API Silva) aggiorna le giacenze: articoli, lotti, scadenze, quantità. Qui l'Area Operations decide a quali tipologie di struttura rendere visibile ogni articolo nel catalogo: le strutture vedono solo l'articolo, mai quantità, lotti o scadenze." next="Fase 1: le strutture ordinano dal catalogo" />
       <div className="page-head">
-        <div><h1>Magazzino Centrale</h1><div className="sub">{data?.last_feed_at ? `Ultimo aggiornamento dal fornitore: ${itDateTime(data.last_feed_at)}` : 'Nessun aggiornamento ricevuto: leggi il catalogo Silva o importa il file'}{data?.last_poll_at ? ` · ultima lettura ordini: ${itDateTime(data.last_poll_at)}` : ''}</div>
+        <div><h1>Magazzino Esterno</h1><div className="sub">{data?.last_feed_at ? `Ultimo aggiornamento dal fornitore: ${itDateTime(data.last_feed_at)}` : 'Nessun aggiornamento ricevuto: leggi il catalogo Silva o importa il file'}{data?.last_poll_at ? ` · ultima lettura ordini: ${itDateTime(data.last_poll_at)}` : ''}</div>
           {data?.silva && <div className="small" style={{ marginTop: 4 }}>{data.silva.api_key ? <>API Silva attiva ({data.silva.base_url}) · anni {data.silva.years.join(', ')} · ogni {data.silva.sync_minutes} min{data.silva.last_sync_at ? <> · ultima lettura {itDateTime(data.silva.last_sync_at)} <Badge tone={data.silva.last_sync_status === 'OK' ? 'green' : 'red'}>{data.silva.last_sync_status || '–'}</Badge></> : ' · mai letta'}{data.silva.key_expires_at && <> · chiave valida fino al {itDate(data.silva.key_expires_at)}{(new Date(data.silva.key_expires_at) - Date.now()) < 30 * 86400000 && <Badge tone="red">{new Date(data.silva.key_expires_at) < Date.now() ? 'scaduta' : 'in scadenza'}: rinnovala su Silva e aggiornala in Connettori</Badge>}</>}{data.silva.last_sync_status === 'ERRORE' && data.silva.last_sync_message && <div className="red">{data.silva.last_sync_message}</div>}</> : <span className="muted">API Silva non attiva: inserisci la chiave X-API-KEY in Amministrazione › Connettori › Silva.</span>}</div>}</div>
         <div className="row">
           <Field label="Cerca"><input placeholder="Codice o descrizione" value={search} onChange={(e) => setSearch(e.target.value)} /></Field>

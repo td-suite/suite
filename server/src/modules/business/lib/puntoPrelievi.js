@@ -310,7 +310,7 @@ async function primoOrdine(a, p, userId) {
   if (!s) throw new Error('la sede non risulta tra le strutture di Ordini');
   if (!s.active) throw new Error('la sede è disattivata in anagrafica');
   const righe = composizionePrimoOrdine(await odb.many('SELECT id, code, name, active, lab_only, visible_sedi, source, sort FROM articles'));
-  if (!righe.length) throw new Error('nessun articolo del Magazzino Centrale visibile ai Punti Prelievo (Ordini > Catalogo articoli, visibilità Punti Prelievo)');
+  if (!righe.length) throw new Error('nessun articolo del Magazzino Esterno visibile ai Punti Prelievo (Ordini > Catalogo articoli, visibilità Punti Prelievo)');
   const out = await odb.tx(async (c) => {
     const number = await nextOrderNumber(c);
     const o = (await c.query(`INSERT INTO orders (number, struttura_id, kind, origin, status, notes, ops_notes, client_ref) VALUES ($1,$2,$3,'SISTEMA','BOZZA',$4,$5,$6) RETURNING id`,
@@ -358,7 +358,7 @@ async function eseguiPasso(key, ctx) {
     case 'PRIMO_ORDINE': {
       const o = await primoOrdine(a, p, userId);
       const act = await attivita(a.id, { tipo: 'AVVIO', sottotipo: 'PRIMO_ORDINE', esito: 'ESEGUITO', oggetto: `Primo ordine standard in Ordini: ${o.number}`,
-        testo: o.gia ? `L'ordine ${o.number} esisteva già per questo punto prelievi: non se ne crea un altro.` : `${o.righe} articoli del Magazzino Centrale destinati ai Punti Prelievo, quantità 1 ciascuno, nella sede ${p.sede?.name || ''}. Stato bozza: lo verifica e lo invia l'Area Operations.`,
+        testo: o.gia ? `L'ordine ${o.number} esisteva già per questo punto prelievi: non se ne crea un altro.` : `${o.righe} articoli del Magazzino Esterno destinati ai Punti Prelievo, quantità 1 ciascuno, nella sede ${p.sede?.name || ''}. Stato bozza: lo verifica e lo invia l'Area Operations.`,
         dati: { order_id: o.order_id, number: o.number, righe: o.righe } }, userId);
       return { stato: 'OK', esito: `ordine ${o.number}${o.gia ? ' (già presente)' : `, ${o.righe} articoli`}`, activity_id: act.id, dati: { order_id: o.order_id, number: o.number } };
     }

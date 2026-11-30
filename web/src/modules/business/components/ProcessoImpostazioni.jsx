@@ -54,7 +54,7 @@ export function ProcessoPuntiPrelievo({ f, setF }) {
         <Field label="g) Rifiuti speciali" className="span2"><input value={f.hub_pp_dest_rifiuti ?? ''} onChange={set('hub_pp_dest_rifiuti')} /></Field>
         <Field label="Elenco della dotazione (una voce per riga)" className="span2" help="Va nell'email e nell'oggetto della dotazione: niente prezzi né fornitori se non li scrivete qui"><textarea style={{ minHeight: 80 }} value={f.hub_pp_dotazione_elenco ?? ''} onChange={set('hub_pp_dotazione_elenco')} /></Field>
       </div>
-      <div className="small muted" style={{ marginTop: 6 }}>Fondo cassa nell'email all'amministrazione: quello della sede in Cash Management; se la sede non è ancora configurata, il "Fondo cassa predefinito" delle Impostazioni di Cash (indicato come predefinito). Primo ordine: quantità 1 di ogni articolo del Magazzino Centrale con la visibilità Punti Prelievo, in bozza per l'Area Operations.</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Fondo cassa nell'email all'amministrazione: quello della sede in Cash Management; se la sede non è ancora configurata, il "Fondo cassa predefinito" delle Impostazioni di Cash (indicato come predefinito). Primo ordine: quantità 1 di ogni articolo del Magazzino Esterno con la visibilità Punti Prelievo, in bozza per l'Area Operations.</div>
     </Card>
   );
 }

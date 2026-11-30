@@ -4,10 +4,10 @@ import { useAuth } from '../auth.jsx';
 import { useApi, Field, Loading, ErrorBox, Badge, Modal, Card, useToast } from '../components/ui.jsx';
 import { ProductArt } from '../components/art.jsx';
 
-// Visibilità a quattro tipologie di struttura più "Tutti" (stesse colonne del Magazzino Centrale)
+// Visibilità a quattro tipologie di struttura più "Tutti" (stesse colonne del Magazzino Esterno)
 const VIS = [['visible_all', 'Tutti'], ['visible_sedi', 'Punti Prelievo'], ['visible_poli', 'Centro Polidiagnostico'], ['visible_lab', 'Laboratorio di Analisi'], ['visible_service', 'Service']];
 
-// Magazzino Centrale · scheda "Articoli ordinabili" (v0.68.4, l'ex Catalogo articoli): visibilità, confezione, categoria, codice Silva ed
+// Magazzino Esterno · scheda "Articoli ordinabili" (v0.68.4, l'ex Catalogo articoli): visibilità, confezione, categoria, codice Silva ed
 // etichetta del gestionale abbinata (Correlazione esami e materiali). evidenzia = id dell'articolo da mostrare (link dalle giacenze).
 export default function Articles({ tabs = null, evidenzia = null }) {
   const { user } = useAuth();
@@ -29,7 +29,7 @@ export default function Articles({ tabs = null, evidenzia = null }) {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Magazzino Centrale</h1><div className="sub">Articoli ordinabili: gli articoli del Magazzino Centrale (letti dall'API Silva, con categoria e icona per interpretazione della descrizione). Visibilità, confezionamento, codice a barre, fattore di copertura e soglia di scorta si gestiscono qui; l'etichetta è quella del gestionale abbinata in Correlazione esami e materiali.</div></div>
+        <div><h1>Magazzino Esterno</h1><div className="sub">Articoli ordinabili: gli articoli del Magazzino Esterno (letti dall'API Silva, con categoria e icona per interpretazione della descrizione). Visibilità, confezionamento, codice a barre, fattore di copertura e soglia di scorta si gestiscono qui; l'etichetta è quella del gestionale abbinata in Correlazione esami e materiali.</div></div>
         {sup && <button className="btn ghost" title="Categoria, icona e colore dalla descrizione degli articoli Silva ancora in Altri articoli" onClick={reinterpreta}>Icone per interpretazione</button>}
         {sup && <button className="btn" onClick={() => setEdit({ code: '', category_code: 'PROVETTE', name: '', unit: 'n.', pack_size: 1, pack_label: '', color: '#71B1BD', gtin: '', silva_code: '', coverage_factor: 1.5, min_stock_packs: 0, lab_only: false, active: true, visible_all: true })}>+ Nuovo articolo</button>}
       </div>

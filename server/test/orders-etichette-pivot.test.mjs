@@ -1,7 +1,7 @@
 // v0.68.4 parte A (Ordini, richieste del CEO del 10/11/2026): 1) correlazione per TESTO DELL'ETICHETTA (synclab.samples.container, poi
 // ServiceNET exam_catalog.label_text), il materiale solo informativo; migrazione 017 che rifonde contenitori_synclab per etichetta
 // conservando gli abbinamenti; 2) produzione in pivot per ARTICOLO dai CAMPIONI (un campione = un contenitore) e consumo medio dai
-// campioni, con ricaduta su esami × correlazione; 3) Magazzino Centrale unico (redirect di /orders/articoli). Solo dati sintetici (forma
+// campioni, con ricaduta su esami × correlazione; 3) Magazzino Esterno unico (redirect di /orders/articoli). Solo dati sintetici (forma
 // degli esempi di CB Sistemi, nessun paziente). Il database del processo si fissa PRIMA di importare la Suite (mai il database "suite").
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,7 +59,7 @@ describe('Regole pure: chiave dell\'etichetta, testo da ServiceNET, pivot', () =
   });
 });
 
-describe('Magazzino Centrale unico: niente "Catalogo articoli" nel menu, redirect di /orders/articoli', () => {
+describe('Magazzino Esterno unico: niente "Catalogo articoli" nel menu, redirect di /orders/articoli', () => {
   test('voce unica, schede e redirect a magazzino?scheda=articoli', async () => {
     const meta = (await import(path.join(WEB, 'meta.js'))).default;
     const L = await import(path.join(WEB, 'lib', 'magazzino.js'));

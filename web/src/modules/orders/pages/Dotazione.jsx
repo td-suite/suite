@@ -6,7 +6,7 @@ import { ProductArt } from '../components/art.jsx';
 import { PhaseBanner } from '../components/phase.jsx';
 import { itDate, itDateTime, SITE_KIND, ORG_KIND } from '../format.js';
 
-// 0b · Dotazione di avvio sedi (richiesta del CEO, 31/10/2026): dopo il Magazzino Centrale, l'impostazione del materiale di
+// 0b · Dotazione di avvio sedi (richiesta del CEO, 31/10/2026): dopo il Magazzino Esterno, l'impostazione del materiale di
 // start up di ogni struttura. Due schede: Modelli per tipologia (elenco completo del materiale per Punto Prelievi, Centro
 // Polidiagnostico, Laboratorio di Analisi, Cliente service / Legal entity) e Sedi (sedi dell'anagrafica e Legal entity con data di
 // effettiva apertura e stato della dotazione: la scheda della singola struttura registra la Giacenza 0).
@@ -54,7 +54,7 @@ export default function Dotazione() {
   const tab = sp.get('tab') === 'sedi' ? 'sedi' : 'modelli';
   return (
     <div className="page">
-      <PhaseBanner n="0b" title="Dotazione di avvio sedi" desc="Il materiale di start up di ogni sede: un modello per tipologia (Punto Prelievi, Centro Polidiagnostico, Laboratorio di Analisi, Cliente service / Legal entity), poi per la singola sede o Legal entity il piano, l'eventuale ordine al Magazzino Centrale e la Giacenza 0, che apre la giacenza della struttura." next="Fase 1: le strutture ordinano dal catalogo" />
+      <PhaseBanner n="0b" title="Dotazione di avvio sedi" desc="Il materiale di start up di ogni sede: un modello per tipologia (Punto Prelievi, Centro Polidiagnostico, Laboratorio di Analisi, Cliente service / Legal entity), poi per la singola sede o Legal entity il piano, l'eventuale ordine al Magazzino Esterno e la Giacenza 0, che apre la giacenza della struttura." next="Fase 1: le strutture ordinano dal catalogo" />
       <div className="tabs">
         <button className={tab === 'modelli' ? 'on' : ''} onClick={() => setSp({})}>Modelli per tipologia</button>
         <button className={tab === 'sedi' ? 'on' : ''} onClick={() => setSp({ tab: 'sedi' })}>Sedi e Legal entity</button>
@@ -124,7 +124,7 @@ function Modelli() {
         )}
       </Card>
       {data?.lines?.length > 0 && <div className="card" style={{ marginTop: 16, padding: 16 }}><div className="row" style={{ justifyContent: 'space-between', gap: 16 }}>
-        <div><div className="strong">Genera l'ordine di avvio da questo modello</div><div className="small muted">Scegli la struttura: il suo piano viene compilato con i {data.totali.articoli} articoli del modello ({data.totali.pianificate} confezioni) e nasce l'ordine in bozza al Magazzino Centrale, da controllare e inviare.</div></div>
+        <div><div className="strong">Genera l'ordine di avvio da questo modello</div><div className="small muted">Scegli la struttura: il suo piano viene compilato con i {data.totali.articoli} articoli del modello ({data.totali.pianificate} confezioni) e nasce l'ordine in bozza al Magazzino Esterno, da controllare e inviare.</div></div>
         <button className="btn" onClick={() => setOrd({ id: '' })}><Icon name="truck" size={16} />Genera ordine</button>
       </div></div>}
       {ord && (() => { const scelta = candidate.find((x) => String(x.id) === String(ord.id)); const blocco = scelta && (scelta.stato === 'CONSEGNATA' ? 'Dotazione già consegnata (Giacenza 0 registrata).' : scelta.order_id && scelta.order_status !== 'ANNULLATO' ? `Ha già l'ordine di dotazione ${scelta.order_number}.` : null); return (

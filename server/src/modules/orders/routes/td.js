@@ -6,7 +6,7 @@ import { one, many, q } from '../db.js';
 import { ah, bad, notFound, audit, parse } from '../lib/util.js';
 import { requireRole, OPS_ROLES } from '../lib/access.js';
 import { ORDER_COLS, ORDER_JOINS } from '../lib/orderflow.js';
-import { giacenzeTd, registraMovimento, ordiniTd, registraUscita, avvisaMagazzinoTd, emailMagazzinoTd } from '../lib/magazzinoTd.js';
+import { giacenzeTd, registraMovimento, ordiniTd, registraUscita, avvisaMagazzinoTd, emailMagazzinoTd, sedeMagazzinoTd } from '../lib/magazzinoTd.js';
 
 const r = Router();
 r.use(requireRole(...OPS_ROLES));
@@ -14,7 +14,7 @@ const opt = (s) => s.optional().nullable().transform((v) => (v === '' || v === u
 
 r.get('/', ah(async (_req, res) => {
   const articoli = await giacenzeTd();
-  res.json({ email: await emailMagazzinoTd(), articoli, ordini: await ordiniTd(), categorie: await many('SELECT code, name FROM categories ORDER BY sort'),
+  res.json({ email: await emailMagazzinoTd(), sede: await sedeMagazzinoTd(), articoli, ordini: await ordiniTd(), categorie: await many('SELECT code, name FROM categories ORDER BY sort'),
     sotto_scorta: articoli.filter((a) => a.active && a.min_stock_packs > 0 && a.giacenza - a.impegnate < a.min_stock_packs).length });
 }));
 
@@ -81,6 +81,14 @@ r.post('/ordini/:id/email', ah(async (req, res) => {
   res.json({ ok: out.status === 'INVIATA', status: out.status, error: out.error || null, to: out.to });
 }));
 // Casella del Magazzino TD
+// Sede che ospita il Magazzino TD: la sua giacenza mensile aggiorna la giacenza del Magazzino TD
+r.put('/sede', requireRole('SUPERADMIN'), ah(async (req, res) => {
+  const d = parse(z.object({ struttura_id: z.coerce.number().int().positive().nullable() }), req.body);
+  if (d.struttura_id) { const st = await one('SELECT id, kind FROM strutture_v WHERE id=$1', [d.struttura_id]); if (!st) throw notFound('Struttura non trovata'); if (st.kind === 'CLIENTE') throw bad('Il Magazzino TD sta in una sede del network'); }
+  await q(`INSERT INTO app_settings (key, value) VALUES ('td_warehouse_struttura_id', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [d.struttura_id ? String(d.struttura_id) : '']);
+  await audit(req, 'TD_SEDE', 'struttura', d.struttura_id, d);
+  res.json({ ok: true, sede: await sedeMagazzinoTd() });
+}));
 r.put('/email', requireRole('SUPERADMIN'), ah(async (req, res) => {
   const d = parse(z.object({ email: z.string().trim().email().max(200) }), req.body);
   await q(`INSERT INTO app_settings (key, value) VALUES ('td_warehouse_email', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [d.email]);

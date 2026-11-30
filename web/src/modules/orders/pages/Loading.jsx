@@ -34,7 +34,7 @@ export default function LoadingPage() {
               <tbody>{consegnati.map((o) => <tr key={o.id} className="click" onClick={() => nav(`${BASE}/carico/${o.id}`)}><td className="mono strong">{o.number}</td><td className="small">{o.struttura_label || o.struttura_name}</td><td className="num">{o.packs_delivered}</td><td className="num">{o.packs_received}</td><td className="mono small">{o.ddt_number || '–'}</td><td className="small muted">{itDateTime(o.delivered_at)}</td><td className="num"><button className="btn sm"><Icon name="barcode" size={14} />Carica</button></td></tr>)}</tbody></table></div>
           )}
         </Card>
-        <Card title="Ordini in arrivo dal Magazzino Centrale" flush>
+        <Card title="Ordini in arrivo dal Magazzino Esterno" flush>
           {!data ? <Loading /> : !inArrivo.length ? <Empty>Nessun ordine in arrivo</Empty> : (
             <div className="table-wrap"><table className="t"><thead><tr><th>Ordine</th><th>Struttura</th><th>Stato</th><th className="num">Confezioni approvate</th><th>Aggiornato</th><th /></tr></thead>
               <tbody>{inArrivo.map((o) => <tr key={o.id} className="click" onClick={() => nav(`${BASE}/carico/${o.id}`)}><td className="mono strong">{o.number}</td><td className="small">{o.struttura_label || o.struttura_name}</td><td><Badge tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label || o.status}</Badge></td><td className="num">{o.packs_total ?? '–'}</td><td className="small muted">{itDateTime(o.updated_at)}</td><td className="num"><button className="btn sm" onClick={(e) => { e.stopPropagation(); nav(`${BASE}/carico/${o.id}`); }}>È arrivato</button></td></tr>)}</tbody></table></div>

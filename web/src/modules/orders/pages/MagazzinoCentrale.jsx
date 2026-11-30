@@ -4,7 +4,7 @@ import Warehouse from './Warehouse.jsx';
 import Articles from './Articles.jsx';
 import { SCHEDE_MAGAZZINO, schedaMagazzino } from '../lib/magazzino.js';
 
-// v0.68.4 · Magazzino Centrale unico: "Giacenze Silva" (giacenze, lotti, visibilità dal feed Silva) e "Articoli ordinabili" (visibilità,
+// v0.68.4 · Magazzino Esterno unico: "Giacenze Silva" (giacenze, lotti, visibilità dal feed Silva) e "Articoli ordinabili" (visibilità,
 // confezione, categoria, codice Silva, etichetta abbinata: l'ex Catalogo articoli). La scheda è nell'indirizzo (?scheda=articoli).
 export default function MagazzinoCentrale() {
   const [sp, setSp] = useSearchParams();

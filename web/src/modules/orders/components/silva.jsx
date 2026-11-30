@@ -82,7 +82,7 @@ export function SilvaCard({ o, onChanged }) {
         </div>
       )}
       {o.silva_send_status === 'ERRORE_DATI' && o.silva_error_code && <div className="small muted" style={{ marginTop: 6 }}>Codice di Silva: <span className="mono">{o.silva_error_code}</span>{o.silva_error_field ? <> · campo <span className="mono">{o.silva_error_field}</span></> : null}</div>}
-      {problemi?.length > 0 && <div className="alert err small" style={{ marginTop: 8 }}><div>Non si può trasmettere:<ul style={{ margin: '4px 0 0 18px', padding: 0 }}>{problemi.map((x) => <li key={x}>{x}</li>)}</ul><a href={`${BASE}/strutture?vista=silva`}>Destinazioni Silva</a> · <a href={`${BASE}/magazzino?scheda=articoli`}>Magazzino Centrale · Articoli ordinabili</a></div></div>}
+      {problemi?.length > 0 && <div className="alert err small" style={{ marginTop: 8 }}><div>Non si può trasmettere:<ul style={{ margin: '4px 0 0 18px', padding: 0 }}>{problemi.map((x) => <li key={x}>{x}</li>)}</ul><a href={`${BASE}/strutture?vista=silva`}>Destinazioni Silva</a> · <a href={`${BASE}/magazzino?scheda=articoli`}>Magazzino Esterno · Articoli ordinabili</a></div></div>}
       {p?.avvisi?.length > 0 && o.silva_send_status !== 'INVIATO' && <div className="small muted" style={{ marginTop: 6 }}>{p.avvisi.join(' · ')}</div>}
       {k && !k.chiave && <div className="small muted" style={{ marginTop: 6 }}>Chiave API Silva non impostata (Amministrazione &gt; Connettori &gt; Silva).</div>}
       {k && inviabile && !k.automatico && k.chiave && <div className="small muted" style={{ marginTop: 6 }}>{k.motivo_non_automatico}.</div>}

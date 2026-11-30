@@ -676,8 +676,8 @@ export function riepilogoAvvio(tipo, passi = {}) {
 }
 
 /**
- * Primo ordine standard: quantità 1 di tutti gli articoli del Magazzino Centrale destinati ai Punti Prelievo (visible_sedi), attivi, non
- * riservati al laboratorio. Come in "Nuovo ordine" di Ordini: se esiste almeno un articolo del Magazzino Centrale (source SILVA) valgono
+ * Primo ordine standard: quantità 1 di tutti gli articoli del Magazzino Esterno destinati ai Punti Prelievo (visible_sedi), attivi, non
+ * riservati al laboratorio. Come in "Nuovo ordine" di Ordini: se esiste almeno un articolo del Magazzino Esterno (source SILVA) valgono
  * solo quelli; gli articoli visibili "a tutti" ma non segnati per i Punti Prelievo non entrano (si aggiungono a mano dall'Area Operations).
  * articoli: [{ id, code, name, active, lab_only, visible_sedi, source, sort }]. Ritorna le righe [{ article_id, qty: 1, code, name }].
  */

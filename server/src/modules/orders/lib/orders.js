@@ -121,8 +121,12 @@ export async function openStockCount(strutturaId, monthIso) {
   // elenco della struttura: articoli visibili alla sua tipologia (quattro colonne, lib/dotazione.js) più quelli che ha comunque movimentato
   const arts = await many(`SELECT id FROM articles a WHERE a.active AND (${clausolaVisibilita(s)}
     OR EXISTS (SELECT 1 FROM packages p WHERE p.struttura_id=$1 AND p.article_id=a.id)) ORDER BY a.sort`, [strutturaId]);
+  // v0.99.38: la sede che ospita il Magazzino TD conta anche gli articoli interni; la loro giacenza "di sistema" è quella del Magazzino TD
+  const { sedeMagazzinoTd, giacenzaTdPerArticolo } = await import('./magazzinoTd.js');
+  const td = (await sedeMagazzinoTd())?.id === Number(strutturaId) ? await giacenzaTdPerArticolo() : new Map();
+  for (const id of td.keys()) if (!arts.some((a) => a.id === id)) arts.push({ id });
   for (const a of arts) {
-    const sys = stock.get(a.id)?.packs || 0;
+    const sys = td.has(a.id) ? td.get(a.id) : (stock.get(a.id)?.packs || 0);
     await q(`INSERT INTO stock_count_lines (count_id, article_id, last_order_qty, system_qty, counted_qty) VALUES ($1,$2,$3,$4,$4)
              ON CONFLICT (count_id, article_id) DO UPDATE SET last_order_qty=EXCLUDED.last_order_qty, system_qty=EXCLUDED.system_qty,
                counted_qty = CASE WHEN stock_count_lines.counted_qty = stock_count_lines.system_qty THEN EXCLUDED.system_qty ELSE stock_count_lines.counted_qty END`,

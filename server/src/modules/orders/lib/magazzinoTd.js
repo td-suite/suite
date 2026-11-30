@@ -11,6 +11,12 @@ import { sendMail } from './mailer.js';
 import { event, markShipped } from './orderflow.js';
 
 export const EMAIL_PREDEFINITA = 'acquisti@toscanadiagnostica.it';
+/** Sede che ospita il Magazzino TD (v0.99.38): la sua giacenza mensile conta anche gli articoli interni e, alla conferma, aggiorna la giacenza del Magazzino TD. null = nessuna. */
+export async function sedeMagazzinoTd() {
+  const id = Number(await getSetting('td_warehouse_struttura_id', '')) || null;
+  return id ? one('SELECT id, name, code, kind FROM strutture_v WHERE id=$1', [id]) : null;
+}
+export const giacenzaTdPerArticolo = async () => new Map((await many(`SELECT a.id, coalesce((SELECT sum(m.qty) FROM td_stock_movements m WHERE m.article_id=a.id),0)::int AS g FROM articles a WHERE a.source='TD' AND a.active`)).map((r) => [r.id, r.g]));
 export const emailMagazzinoTd = async () => String((await getSetting('td_warehouse_email', EMAIL_PREDEFINITA)) || EMAIL_PREDEFINITA).trim();
 
 /**

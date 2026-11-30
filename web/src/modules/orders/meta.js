@@ -14,9 +14,10 @@ export default {
     // Menu Operations riordinato dal CEO (31/10/2026): Set up, Ordini, Giacenze, Gestione
     { group: 'Set up', profiles: OPS },
     // v0.68.4: una sola voce con due schede, Giacenze Silva e Articoli ordinabili (l'ex Catalogo articoli, /orders/articoli rimanda qui)
-    { to: 'magazzino', icon: 'folder', label: 'Magazzino Centrale', profiles: OPS },
+    { to: 'magazzino', icon: 'folder', label: 'Magazzino Esterno', profiles: OPS },
     // v0.99.14: magazzino interno gestito dall'Area Operations (articoli che non passano da Silva); contatore = ordini da evadere
     { to: 'magazzino-td', icon: 'building', label: 'Magazzino TD', badge: 'magazzino_td', profiles: OPS },
+    { to: 'magazzino-laboratorio', icon: 'flask', label: 'Magazzino Laboratorio', profiles: OPS },
     // Dotazione di avvio delle sedi: modelli per tipologia, sedi e Legal entity con data di apertura e Giacenza 0 (badge: aperture entro 60 giorni senza Giacenza 0)
     { to: 'dotazione', icon: 'building', label: 'Dotazione di avvio', profiles: OPS },
     { group: 'Ordini', profiles: OPS },

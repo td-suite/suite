@@ -36,7 +36,7 @@ describe('Magazzino TD: articoli, divisione dell\'ordine, email, uscita e giacen
   }, { timeout: 240000 });
   after(async () => { await db?.end().catch(() => {}); await S?.stop(); });
 
-  test('articolo interno: codice assegnato, giacenza iniziale, carico e rettifica; fuori dal Magazzino Centrale, dentro "Nuovo ordine"', async () => {
+  test('articolo interno: codice assegnato, giacenza iniziale, carico e rettifica; fuori dal Magazzino Esterno, dentro "Nuovo ordine"', async () => {
     const r = await O.post('/api/orders/td/articoli', { name: 'Modulistica consenso', unit: 'blocchi', pack_size: 10, pack_label: 'Pacco da 10 blocchi', min_stock_packs: 8, giacenza_iniziale: 10 });
     assert.equal(r.s, 201, r.text); assert.equal(r.j.code, 'TD-0001'); id.td = r.j.id;
     assert.equal((await O.post('/api/orders/td/articoli', { name: 'modulistica CONSENSO', unit: 'blocchi', pack_size: 10, pack_label: 'x' })).s, 400, 'stesso nome');

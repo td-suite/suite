@@ -43,7 +43,7 @@ describe('Ordini: catalogo solo Silva, creazione a mano sempre possibile', { ski
     assert.equal((await db.query(`SELECT count(*)::int AS n FROM orders.packages WHERE article_id=$1`, [id.usato])).rows[0].n, 1, 'lo storico resta');
     const log = (await db.query(`SELECT data FROM orders.audit_log WHERE action='CATALOGO_SOLO_SILVA' ORDER BY id DESC LIMIT 1`)).rows[0].data;
     assert.equal(log.eliminati, 2); assert.equal(log.disattivati, 1); assert.equal(log.articoli.length, 3);
-    // nessun elenco mostra più l'articolo non Silva disattivato: catalogo ordinabile, elenco completo, Magazzino Centrale, giacenza di sede
+    // nessun elenco mostra più l'articolo non Silva disattivato: catalogo ordinabile, elenco completo, Magazzino Esterno, giacenza di sede
     assert.deepEqual(await codici('/api/orders/articles'), ['SILVA-1']);
     assert.deepEqual(await codici('/api/orders/articles?all=1'), ['SILVA-1']);
     assert.deepEqual(await codici('/api/orders/warehouse'), ['SILVA-1']);
