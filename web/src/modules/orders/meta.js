@@ -18,6 +18,8 @@ export default {
     // v0.99.14: magazzino interno gestito dall'Area Operations (articoli che non passano da Silva); contatore = ordini da evadere
     { to: 'magazzino-td', icon: 'building', label: 'Magazzino TD', badge: 'magazzino_td', profiles: OPS },
     { to: 'magazzino-laboratorio', icon: 'flask', label: 'Magazzino Laboratorio', profiles: OPS },
+    // v0.99.40: i tre magazzini con il loro valore, prezzi e chiusure per il bilancio
+    { to: 'valore-magazzino', icon: 'cash', label: 'Valore di magazzino', profiles: OPS },
     // Dotazione di avvio delle sedi: modelli per tipologia, sedi e Legal entity con data di apertura e Giacenza 0 (badge: aperture entro 60 giorni senza Giacenza 0)
     { to: 'dotazione', icon: 'building', label: 'Dotazione di avvio', profiles: OPS },
     { group: 'Ordini', profiles: OPS },

@@ -23,6 +23,7 @@ import statsRoutes from './routes/stats.js';
 import warehouseRoutes from './routes/warehouse.js';
 import tdRoutes from './routes/td.js';
 import labRoutes from './routes/lab.js';
+import valoreRoutes from './routes/valore.js';
 import integrationRoutes from './routes/integrations.js';
 import dotazioneRoutes, { badgeDotazione } from './routes/dotazione.js';
 // Importazione del catalogo articoli dall'app originale (Amministrazione > Attivazione moduli > Importa i contenuti)
@@ -114,6 +115,7 @@ export default function mount(app) {
   r.use('/warehouse', warehouseRoutes);
   r.use('/td', tdRoutes);   // Magazzino TD: articoli interni, giacenza a movimenti, ordini da evadere (v0.99.14)
   r.use('/lab', labRoutes);   // Magazzino Laboratorio: Cold Room e Warm Room (v0.99.38)
+  r.use('/valore', valoreRoutes);   // Valore di magazzino: i tre magazzini, prezzi e chiusure per il bilancio (v0.99.40)
   r.use('/dotazione', dotazioneRoutes);
   r.post('/alerts/run', requireRole(...OPS_ROLES), ah(async (_req, res) => res.json(await runDailyAlerts({ force: true }))));
   app.use(`/api/${KEY}`, r);

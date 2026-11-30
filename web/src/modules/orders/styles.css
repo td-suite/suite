@@ -339,3 +339,8 @@ table.pr-consumo td:first-child { overflow-wrap: anywhere; }
 .lab-anteprima { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-2, #fafcfc); font-size: 13.5px; line-height: 1.6; }
 .lab-scarti { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); color: var(--red); font-size: 12.5px; max-height: 220px; overflow-y: auto; }
 .lab-avviso { color: var(--amber); font-weight: 650; }
+
+/* v0.99.40 · Valore di magazzino */
+.lab-tessera .foot.val-grave, .val-grave { color: var(--red); font-weight: 650; }
+.val-sostituita td { opacity: .62; }
+.val-impronta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; margin-top: 4px; }

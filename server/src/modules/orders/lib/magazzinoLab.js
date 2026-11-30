@@ -109,7 +109,7 @@ export async function leggiGiacenze(buffer) {
   if (!h) throw bad('Nel file non trovo le colonne "Codice Prodotto" e "Giacenze"');
   const cCod = h.trova('codice prodotto'), cQ = h.trova('giacenze'), cDesc = h.trova('descrizione prodotto');
   const cScad = []; h.ws.getRow(h.riga).eachCell((cell, n) => { if (intest(valore(cell)).startsWith('scadenza')) cScad.push(n); });
-  const righe = []; const scarti = []; const visti = new Map(); let collegate = 0, codiciCollegati = 0, vuote = 0, conGiacenza = 0;
+  const righe = []; const scarti = []; const visti = new Map(); const dateErrate = []; let collegate = 0, codiciCollegati = 0, vuote = 0, conGiacenza = 0;
   for (let r = h.riga + 1; r <= h.ws.rowCount; r++) {
     const row = h.ws.getRow(r); const cellQ = row.getCell(cQ); const cellC = row.getCell(cCod);
     const codice = pulito(valore(cellC)); const grezza = valore(cellQ); const txt = pulito(grezza);
@@ -128,7 +128,10 @@ export async function leggiGiacenze(buffer) {
     if (n < 0 || !Number.isInteger(n)) { scarti.push({ riga: r, codice, motivo: `giacenza non valida: ${txt} (servono confezioni intere, non negative)`, descrizione }); continue; }
     (visti.get(chiave(codice)) || visti.set(chiave(codice), []).get(chiave(codice))).push(r);
     const lotti = [];
-    for (const k of cScad) { const t = pulito(valore(row.getCell(k)) instanceof Date ? valore(row.getCell(k)).toISOString().slice(0, 10).split('-').reverse().join('/') : valore(row.getCell(k))); const m = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s*\((\d+)\))?/); if (m) lotti.push({ scadenza: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, qty: m[4] ? Number(m[4]) : null }); else if (t) lotti.push({ testo: t }); }
+    for (const k of cScad) { const t = pulito(valore(row.getCell(k)) instanceof Date ? valore(row.getCell(k)).toISOString().slice(0, 10).split('-').reverse().join('/') : valore(row.getCell(k))); const m = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s*\((\d+)\))?/); const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null; const d = iso ? new Date(`${iso}T00:00:00Z`) : null;
+      // data impossibile (29/02 di un anno non bisestile, giorno 80): resta scritta com'è nelle note e viene segnalata, non blocca la giacenza
+      if (m && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso && m[3] >= '2000' && m[3] <= '2100') lotti.push({ scadenza: iso, qty: m[4] ? Number(m[4]) : null });
+      else if (t) { lotti.push({ testo: t, qty: m && m[4] ? Number(m[4]) : null }); if (m) dateErrate.push(`riga ${r} (${codice}): "${t}"`); } }
     righe.push({ riga: r, codice, descrizione, qty: n, lotti });
   }
   // codice presente su più righe: non si sa se sono due giacenze da sommare o la stessa contata due volte (o un codice sbagliato).
@@ -142,7 +145,8 @@ export async function leggiGiacenze(buffer) {
   scarti.sort((p, q) => p.riga - q.riga);
   // il file si rifiuta quando le giacenze sono in gran parte formule verso un altro file; poche celle collegate finiscono tra le righe da sistemare
   if (collegate > 0 && collegate * 2 > conGiacenza) throw bad(`In questo file ${collegate} giacenze sono formule collegate a un altro file ("=[...]Foglio!H..."): i numeri seguono la posizione delle righe dell'altro file e possono finire sull'articolo sbagliato. Carica il file delle giacenze originale, quello in cui le quantità sono scritte accanto al codice.`);
-  return { foglio: h.ws.name, righe, scarti, avvisi: codiciCollegati ? [`In questo file ${codiciCollegati} codici sono formule collegate a un altro file: i codici letti sono gli ultimi valori salvati. Controlla a campione che quantità e codice siano sulla stessa riga prima di confermare.`] : [], senza_giacenza: vuote };
+  const avvisiDate = dateErrate.length ? [`${dateErrate.length} ${dateErrate.length === 1 ? 'scadenza ha una data impossibile' : 'scadenze hanno una data impossibile'}: la giacenza si registra, la scadenza resta scritta com'è nelle note. ${dateErrate.join('; ')}`] : [];
+  return { foglio: h.ws.name, righe, scarti, avvisi: [...avvisiDate, ...(codiciCollegati ? [`In questo file ${codiciCollegati} codici sono formule collegate a un altro file: i codici letti sono gli ultimi valori salvati. Controlla a campione che quantità e codice siano sulla stessa riga prima di confermare.`] : [])], senza_giacenza: vuote };
 }
 
 /**
