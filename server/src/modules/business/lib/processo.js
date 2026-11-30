@@ -575,7 +575,9 @@ export function pianoAccessi({ contatti = [], accessi = [], soloPrincipale = fal
 }
 
 export function referentiTesto(voci = []) {
-  return voci.map((v) => `- ${v.ruolo}: ${[v.nome, v.email, v.telefono].filter(Boolean).join(' · ')}${v.nota ? ` (${v.nota})` : ''}`).join('\n');
+  // nelle email (CEO, 30/11/2026) la nota resta solo dove è un'informazione di servizio: gli orari del supporto clienti e le caselle di linea
+  const conNota = (v) => v.nota && !/^(laboratorio di analisi|service.*back office.*)$/i.test(String(v.ruolo || ''));
+  return voci.map((v) => `- ${v.ruolo}: ${[v.nome, v.email, v.telefono].filter(Boolean).join(' · ')}${conNota(v) ? ` (${v.nota})` : ''}`).join('\n');
 }
 
 // ================================================================ linea Punti Prelievo (richiesta del CEO del 06/11/2026)

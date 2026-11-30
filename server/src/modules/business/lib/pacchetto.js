@@ -181,6 +181,10 @@ const unaRiga = (s) => pulito(s).split(/\n+/).map((x) => x.trim()).filter(Boolea
  * clienti, direttore sanitario come riserva). Per PP e MDL: la casella della linea al posto del service. Ogni voce: { ruolo, nome,
  * email, telefono, nota }; una voce senza alcun recapito si omette.
  */
+/** Logistica e Magazzino (CEO, 30/11/2026): materiale, ordini e consegne. Dalla rubrica del Portale Service se la voce c'è, altrimenti le due caselle. */
+export const CASELLE_LOGISTICA = 'logistica@toscanadiagnostica.it, acquisti@toscanadiagnostica.it';
+const logistica = (v) => { const tel = [pulito(v?.tel), pulito(v?.cell) ? `cell. ${pulito(v.cell)}` : ''].filter(Boolean).join(' · ');
+  return { ruolo: 'Logistica e Magazzino', nome: pulito(v?.nome), email: pulito(v?.email2 || v?.email) || CASELLE_LOGISTICA, telefono: tel || null, telefoni: telefoni({ fisso: v?.tel, cellulare: v?.cell }), nota: null }; };
 export function referentiDedicati({ contatti = null, company = {}, linea = 'SRV', casella = null } = {}) {
   const voci = (contatti?.gruppi || []).flatMap((g) => g.contatti || []);
   const trova = (re) => voci.find((v) => re.test(String(v.ruolo || '')));
@@ -195,8 +199,10 @@ export function referentiDedicati({ contatti = null, company = {}, linea = 'SRV'
   if (linea === 'SRV') {
     add('Laboratorio di Analisi', trova(/^laboratorio di analisi$/i), { nota: 'campioni, richieste, referti e preparazioni' });
     add(pulito(trova(/service.*back office/i)?.ruolo) || 'Service, Flow & Back Office Manager', trova(/service.*back office/i), { nota: 'organizzazione del service e ritiri' });
+    out.push(logistica(trova(/logistic|magazzino/i)));
   } else if (casella) {
     out.push({ ruolo: linea === 'PP' ? 'Linea Punti Prelievo' : 'Medicina del Lavoro', nome: '', email: casella, telefono: null, telefoni: [], nota: linea === 'PP' ? 'la casella della rete dei punti prelievo' : 'elenchi dei lavoratori e appuntamenti' });
+    if (linea === 'PP') out.push(logistica(trova(/logistic|magazzino/i)));
   }
   const ds = trova(/direzione sanitaria/i);
   if (ds) add('Direzione Sanitaria', ds);

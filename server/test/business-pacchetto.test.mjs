@@ -100,6 +100,13 @@ test('credenziali: password solo se l\'operatore la include, altrimenti "comunic
   assert.equal(paginaCredenziali({ suiteUrl: 'x', portale: null }).referti, null);
 });
 
+// email dopo la firma (CEO, 30/11/2026): riga Logistica e Magazzino, note solo per supporto clienti e caselle di linea
+test('referenti nell\'email: Logistica e Magazzino dopo il service, senza le note di laboratorio e service', async () => {
+  const { referentiTesto } = await import('../src/modules/business/lib/processo.js');
+  const t = referentiTesto(referentiDedicati({ contatti: { gruppi: [{ contatti: [{ ruolo: 'Laboratorio di Analisi', email: 'laboratorio@toscanadiagnostica.it', tel: '055 7765108' }, { ruolo: 'Service, Flow & Back Office Manager', nome: 'Rosetta Greco', email: 'rosetta.greco@toscanadiagnostica.it', tel: '055 7765103', cell: '393 8543181' }] }] }, company: { support_email: 'supporto.clienti@toscanadiagnostica.it', support_phone: '055 776511', support_hours: 'Lun – Ven: dalle 7:30 alle 19:00\nSabato: dalle 7:30 alle 12:00' }, linea: 'SRV' }));
+  assert.equal(t, ['- Laboratorio di Analisi: laboratorio@toscanadiagnostica.it · 055 7765108', '- Service, Flow & Back Office Manager: Rosetta Greco · rosetta.greco@toscanadiagnostica.it · 055 7765103 · cell. 393 8543181', '- Logistica e Magazzino: logistica@toscanadiagnostica.it, acquisti@toscanadiagnostica.it', '- Supporto clienti: supporto.clienti@toscanadiagnostica.it · 055 776511 (Lun – Ven: dalle 7:30 alle 19:00 · Sabato: dalle 7:30 alle 12:00)'].join('\n'));
+});
+
 test('referenti: solo dati presenti (contatti.json e Dati aziendali), righe senza recapiti omesse', () => {
   const contatti = { gruppi: [{ contatti: [
     { ruolo: 'Laboratorio di Analisi', nome: '', email: 'laboratorio@toscanadiagnostica.it', tel: '055 7765108' },
@@ -108,14 +115,16 @@ test('referenti: solo dati presenti (contatti.json e Dati aziendali), righe senz
   ] }, { contatti: [{ ruolo: 'Service, Flow & Back Office Manager', nome: 'Rosetta Greco', email: 'service@toscanadiagnostica.it', email2: 'rosetta.greco@toscanadiagnostica.it', tel: '055 7765103', cell: '393 0000000' }] }] };
   const company = { support_email: 'supporto.clienti@toscanadiagnostica.it', support_phone: '055 776511', support_hours: 'Lun – Ven\nSabato', health_director: 'prof. Gian Luigi Taddei', phone: '055776511' };
   const r = referentiDedicati({ contatti, company, linea: 'SRV' });
-  assert.deepEqual(r.map((x) => x.ruolo), ['Laboratorio di Analisi', 'Service, Flow & Back Office Manager', 'Direzione Sanitaria', 'Supporto clienti']);
+  assert.deepEqual(r.map((x) => x.ruolo), ['Laboratorio di Analisi', 'Service, Flow & Back Office Manager', 'Logistica e Magazzino', 'Direzione Sanitaria', 'Supporto clienti']);
+  assert.equal(r[2].email, 'logistica@toscanadiagnostica.it, acquisti@toscanadiagnostica.it');
   assert.equal(r[1].email, 'rosetta.greco@toscanadiagnostica.it');
   assert.match(r[1].telefono, /cell\. 393/);
-  assert.equal(r[3].nota, 'Lun – Ven · Sabato');
+  assert.equal(r[4].nota, 'Lun – Ven · Sabato');
   const pp = referentiDedicati({ contatti: null, company, linea: 'PP', casella: 'network@toscanadiagnostica.it' });
-  assert.deepEqual(pp.map((x) => x.ruolo), ['Linea Punti Prelievo', 'Direzione Sanitaria', 'Supporto clienti']);
-  assert.equal(pp[1].email, null, 'senza specchio: direttore sanitario dai Dati aziendali, nessuna email inventata');
-  assert.deepEqual(referentiDedicati({ contatti: null, company: {}, linea: 'SRV' }), []);
+  assert.deepEqual(pp.map((x) => x.ruolo), ['Linea Punti Prelievo', 'Logistica e Magazzino', 'Direzione Sanitaria', 'Supporto clienti']);
+  assert.equal(pp[2].email, null, 'senza specchio: direttore sanitario dai Dati aziendali, nessuna email inventata');
+  assert.deepEqual(referentiDedicati({ contatti: null, company: {}, linea: 'SRV' }).map((x) => x.ruolo), ['Logistica e Magazzino'], 'senza dati restano solo le due caselle fisse della logistica');
+  assert.deepEqual(referentiDedicati({ contatti: null, company: {}, linea: 'MDL', casella: null }), []);
   assert.deepEqual(certificazioniIso({ certificazioni: [{ norma: 'ISO 9001:2015', titolo: 'Q', numero: 'N1', scadenza: '03/09/2029' }, { norma: 'PAS 24000:2022', titolo: 'R' }, { norma: 'ISO 7101:2024', titolo: 'S' }] }).map((x) => x.norma), ['ISO 9001:2015']);
 });
 
@@ -214,12 +223,12 @@ test('tabella dei referenti: CEO in prima riga, telefoni su righe separate, owne
   assert.deepEqual(ref[1].telefoni.map((t) => t.etichetta), ['tel.', 'cell.']);
   const ceo = { nome: 'Francesco Epifani', ruolo: 'Chief Executive Officer', email: 'francesco.epifani@toscanadiagnostica.it', telefoni: [] };
   const r = righeReferenti({ ceo, referenti: ref, owner: { nome: 'Mario Rossi', email: 'mario.rossi@toscanadiagnostica.it', ruolo: 'Commerciale', telefoni: [] } });
-  assert.deepEqual(r.map((x) => x.ruolo), ['Chief Executive Officer', 'Laboratorio di Analisi', 'Service, Flow & Back Office Manager', 'Il vostro referente dedicato']);
+  assert.deepEqual(r.map((x) => x.ruolo), ['Chief Executive Officer', 'Laboratorio di Analisi', 'Service, Flow & Back Office Manager', 'Logistica e Magazzino', 'Il vostro referente dedicato']);
   assert.equal(r[0].ceo, true);
   assert.deepEqual(r[0].telefoni, [], 'telefono del CEO assente in anagrafica: cella vuota');
-  assert.equal(r[3].nota, 'Commerciale');
+  assert.equal(r[4].nota, 'Commerciale');
   const r2 = righeReferenti({ ceo, referenti: ref, owner: { nome: 'Rosetta Greco', email: 'rosetta.greco@toscanadiagnostica.it' } });
-  assert.equal(r2.length, 3, 'owner già tra i referenti: nessuna riga in più');
+  assert.equal(r2.length, 4, 'owner già tra i referenti: nessuna riga in più');
   assert.equal(righeReferenti({ ceo, referenti: [{ ruolo: 'X', email: 'francesco.epifani@toscanadiagnostica.it' }] }).length, 1, 'il CEO non si ripete');
   const xml = bloccoReferenti(r);
   assert.equal(COLONNE_REFERENTI.reduce((a, b) => a + b, 0), LARGHEZZA);
