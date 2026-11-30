@@ -109,26 +109,39 @@ export async function leggiGiacenze(buffer) {
   if (!h) throw bad('Nel file non trovo le colonne "Codice Prodotto" e "Giacenze"');
   const cCod = h.trova('codice prodotto'), cQ = h.trova('giacenze'), cDesc = h.trova('descrizione prodotto');
   const cScad = []; h.ws.getRow(h.riga).eachCell((cell, n) => { if (intest(valore(cell)).startsWith('scadenza')) cScad.push(n); });
-  const righe = []; const scarti = []; const visti = new Map(); let collegate = 0, codiciCollegati = 0, vuote = 0;
+  const righe = []; const scarti = []; const visti = new Map(); let collegate = 0, codiciCollegati = 0, vuote = 0, conGiacenza = 0;
   for (let r = h.riga + 1; r <= h.ws.rowCount; r++) {
     const row = h.ws.getRow(r); const cellQ = row.getCell(cQ); const cellC = row.getCell(cCod);
     const codice = pulito(valore(cellC)); const grezza = valore(cellQ); const txt = pulito(grezza);
-    if (esterna(cellQ)) collegate++;
+    const qCollegata = esterna(cellQ);
+    if (qCollegata) collegate++;
     if (esterna(cellC) && codice) codiciCollegati++;
     if (!codice && !txt) continue;
+    conGiacenza++;
     const descrizione = cDesc ? pulito(valore(row.getCell(cDesc))) : '';
-    if (!codice) { if (numero(grezza)) scarti.push({ riga: r, motivo: `giacenza ${txt} senza codice del prodotto`, descrizione }); continue; }
+    // codice vuoto, oppure "0": è ciò che resta di un collegamento a una cella vuota
+    if (!codice || codice === '0') { if (numero(grezza)) scarti.push({ riga: r, motivo: `giacenza ${txt} senza codice del prodotto`, descrizione }); continue; }
+    if (qCollegata) { if (numero(grezza)) scarti.push({ riga: r, codice, motivo: `giacenza ${txt} letta da una formula collegata a un altro file: va scritta a mano`, descrizione }); else vuote++; continue; }
     if (!txt) { vuote++; continue; }
     const n = numero(grezza);
     if (n == null) { if (!/^[-/–]$/.test(txt)) scarti.push({ riga: r, codice, motivo: `giacenza non numerica: "${txt}"`, descrizione }); else vuote++; continue; }
     if (n < 0 || !Number.isInteger(n)) { scarti.push({ riga: r, codice, motivo: `giacenza non valida: ${txt} (servono confezioni intere, non negative)`, descrizione }); continue; }
-    if (visti.has(chiave(codice))) { scarti.push({ riga: r, codice, motivo: `codice ripetuto (già alla riga ${visti.get(chiave(codice))}): le due righe vanno sommate o corrette nel file`, descrizione }); continue; }
-    visti.set(chiave(codice), r);
+    (visti.get(chiave(codice)) || visti.set(chiave(codice), []).get(chiave(codice))).push(r);
     const lotti = [];
     for (const k of cScad) { const t = pulito(valore(row.getCell(k)) instanceof Date ? valore(row.getCell(k)).toISOString().slice(0, 10).split('-').reverse().join('/') : valore(row.getCell(k))); const m = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s*\((\d+)\))?/); if (m) lotti.push({ scadenza: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, qty: m[4] ? Number(m[4]) : null }); else if (t) lotti.push({ testo: t }); }
     righe.push({ riga: r, codice, descrizione, qty: n, lotti });
   }
-  if (collegate > 0) throw bad(`In questo file ${collegate} giacenze sono formule collegate a un altro file ("=[...]Foglio!H..."): i numeri seguono la posizione delle righe dell'altro file e possono finire sull'articolo sbagliato. Carica il file delle giacenze originale, quello in cui le quantità sono scritte accanto al codice.`);
+  // codice presente su più righe: non si sa se sono due giacenze da sommare o la stessa contata due volte (o un codice sbagliato).
+  // Nessuna delle righe con giacenza entra: si decide nel file. Le righe a zero non contano.
+  const ripetuti = new Set([...visti.entries()].filter(([, rr]) => rr.length > 1).map(([k]) => k));
+  for (let i = righe.length - 1; i >= 0; i--) {
+    const x = righe[i]; if (!ripetuti.has(chiave(x.codice))) continue;
+    const altre = righe.filter((y) => y !== x && chiave(y.codice) === chiave(x.codice));
+    if (x.qty > 0 || altre.some((y) => y.qty > 0)) { if (x.qty > 0) scarti.push({ riga: x.riga, codice: x.codice, descrizione: x.descrizione, motivo: `codice presente su più righe (${visti.get(chiave(x.codice)).join(', ')}), giacenza ${x.qty}: decidere se sommare, tenerne una o correggere il codice` }); righe.splice(i, 1); }
+  }
+  scarti.sort((p, q) => p.riga - q.riga);
+  // il file si rifiuta quando le giacenze sono in gran parte formule verso un altro file; poche celle collegate finiscono tra le righe da sistemare
+  if (collegate > 0 && collegate * 2 > conGiacenza) throw bad(`In questo file ${collegate} giacenze sono formule collegate a un altro file ("=[...]Foglio!H..."): i numeri seguono la posizione delle righe dell'altro file e possono finire sull'articolo sbagliato. Carica il file delle giacenze originale, quello in cui le quantità sono scritte accanto al codice.`);
   return { foglio: h.ws.name, righe, scarti, avvisi: codiciCollegati ? [`In questo file ${codiciCollegati} codici sono formule collegate a un altro file: i codici letti sono gli ultimi valori salvati. Controlla a campione che quantità e codice siano sulla stessa riga prima di confermare.`] : [], senza_giacenza: vuote };
 }
 

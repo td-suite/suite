@@ -34,14 +34,17 @@ describe('Magazzino Laboratorio: letture dei file (senza database)', () => {
     const g = await L.leggiGiacenze(await libro([['Codice Prodotto', 'Descrizione Prodotto', 'Tipo', 'Fornitore', null, 'Piattaforma', 'Settore', 'Giacenze', 'Ordine', 'SCADENZA', 'SCADENZA II'],
       [30300, 'Consumabile C', null, null, null, null, null, 7], ['AA-100', 'Reagente A', null, null, null, null, null, 4, null, '31/10/2027 (1)', '31/01/2028 (3)'], ['BB-200', 'Calibratore B', null, null, null, null, null, '13 FLACONI'],
       ['DD-400', 'D', null, null, null, null, null, '-'], [null, null, null, null, null, null, null, 2], ['ZZ-999', 'Non in anagrafica', null, null, null, null, null, 5], ['AA-100', 'Reagente A bis', null, null, null, null, null, 1], ['FF-600', 'Vuota', null, null, null, null, null, null]], { nome: 'Foglio1' }));
-    assert.deepEqual(g.righe.map((x) => [x.codice, x.qty]), [['30300', 7], ['AA-100', 4], ['ZZ-999', 5]]);
-    assert.deepEqual(g.righe[1].lotti, [{ scadenza: '2027-10-31', qty: 1 }, { scadenza: '2028-01-31', qty: 3 }]);
-    assert.deepEqual(g.scarti.map((s) => s.motivo.split(':')[0].split(' (')[0]), ['giacenza non numerica', 'giacenza 2 senza codice del prodotto', 'codice ripetuto']);
+    assert.deepEqual(g.righe.map((x) => [x.codice, x.qty]), [['30300', 7], ['ZZ-999', 5]], 'il codice ripetuto con giacenza non entra con nessuna delle sue righe');
+    assert.deepEqual(g.scarti.map((s) => [s.riga, s.motivo.split(':')[0].split(' (')[0]]), [[7, 'codice presente su più righe'], [8, 'giacenza non numerica'], [10, 'giacenza 2 senza codice del prodotto'], [12, 'codice presente su più righe']]);
     assert.equal(g.senza_giacenza, 2);
     // stesso foglio, ma le giacenze sono formule verso un altro file (come "Elenco reagenti v.3"): rifiutato
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Elenco'); ws.getCell('A5').value = 'Codice Prodotto'; ws.getCell('S5').value = 'Giacenze';
     ws.getCell('A6').value = 'AA-100'; ws.getCell('S6').value = { formula: '[1]Foglio1!$H6', result: 4 };
     await assert.rejects(async () => L.leggiGiacenze(Buffer.from(await wb.xlsx.writeBuffer())), /collegate a un altro file/);
+    // poche celle collegate in un file di numeri scritti: non si rifiuta il file, quelle righe vanno sistemate; codice "0" = codice mancante
+    const m = await L.leggiGiacenze(await libro([['Codice Prodotto', 'Descrizione Prodotto', null, null, null, null, null, 'Giacenze'], ['AA-100', 'A', null, null, null, null, null, 4], [30300, 'C', null, null, null, null, null, 2], ['BB-200', 'B', null, null, null, null, null, { formula: "'[1]Elenco'!$H9", result: 3 }], [0, 'Senza codice', null, null, null, null, null, 1], ['DD-400', 'D', null, null, null, null, null, { formula: "'[1]Elenco'!$H9", result: 0 }]], { nome: 'Foglio1' }));
+    assert.deepEqual(m.righe.map((x) => [x.codice, x.qty]), [['AA-100', 4], ['30300', 2]]);
+    assert.deepEqual(m.scarti.map((s) => [s.riga, s.motivo.split(':')[0].replace(/ \d+ /, ' N ')]), [[8, 'giacenza N letta da una formula collegata a un altro file'], [9, 'giacenza N senza codice del prodotto']]);
   });
 });
 
