@@ -43,7 +43,7 @@ export default function Dettaglio() {
             {t.valutazione && <div className="row tight" style={{ marginTop: 10 }}><span className="small muted">Valutazione del richiedente</span><Stelle value={t.valutazione} size={16} />{t.valutazione_nota && <span className="small">{t.valutazione_nota}</span>}</div>}
           </Card>
 
-          {(p.prendi_in_carico || p.assegna || p.gira || p.priorita || p.in_attesa || p.riprendi || p.risolvi || p.chiudi || p.riapri || p.annulla) && (
+          {(p.prendi_in_carico || p.assegna || p.gira || p.priorita || p.in_attesa || p.riprendi || p.risolvi || p.chiudi || p.riapri || p.annulla || p.elimina) && (
             <Card title="Azioni" icon="sparkle">
               <div className="row tight tk-actions">
                 {p.prendi_in_carico && <button className="btn" disabled={busy} onClick={() => post('/prendi-in-carico', {}, 'Ticket preso in carico')}><Icon name="check" />Prendi in carico</button>}
@@ -56,6 +56,7 @@ export default function Dettaglio() {
                 {p.in_attesa && <button className="btn ghost" disabled={busy} onClick={() => setModal('attesa')}><Icon name="clock" />Metti in attesa</button>}
                 {p.riprendi && <button className="btn ghost" disabled={busy} onClick={() => post('/stato', { stato: 'IN_CORSO' }, 'Ticket ripreso: scadenza spostata del tempo di attesa')}><Icon name="clock" />Riprendi</button>}
                 {p.annulla && <button className="btn danger" disabled={busy} onClick={() => setModal('annulla')}><Icon name="x" />Annulla ticket</button>}
+                {p.elimina && <button className="btn danger" disabled={busy} title="Cancellazione definitiva, riservata all'amministratore" onClick={() => setModal('elimina')}><Icon name="x" />Cancella ticket</button>}
               </div>
             </Card>
           )}
@@ -132,6 +133,7 @@ export default function Dettaglio() {
       {modal === 'risolvi' && <TextModal title="Risolvi il ticket" label="Messaggio al richiedente" help="Spiega come è stata risolta la richiesta. Il richiedente potrà confermare la chiusura o riaprire entro sette giorni." confirm="Segna come risolto" busy={busy} onClose={() => setModal(null)} onConfirm={(v) => post('/stato', { stato: 'RISOLTO', messaggio: v }, 'Ticket risolto')} />}
       {modal === 'attesa' && <TextModal title="Metti in attesa" label="Motivo (facoltativo)" help="Il tempo in attesa non conta per lo SLA di risoluzione: la scadenza si sposta quando il ticket riprende." confirm="Metti in attesa" optional busy={busy} onClose={() => setModal(null)} onConfirm={(v) => post('/stato', { stato: 'IN_ATTESA', messaggio: v || undefined }, 'Ticket in attesa')} />}
       {modal === 'riapri' && <TextModal title="Riapri il ticket" label="Motivo" confirm="Riapri" busy={busy} onClose={() => setModal(null)} onConfirm={(v) => post('/riapri', { motivo: v }, 'Ticket riaperto')} />}
+      {modal === 'elimina' && <TextModal title="Cancella il ticket in modo definitivo" label="Motivo (obbligatorio). Il ticket sparisce con commenti e allegati e non si recupera: nel registro restano protocollo, titolo e motivo" confirm="Cancella definitivamente" danger busy={busy} onClose={() => setModal(null)} onConfirm={async (v) => { setBusy(true); try { await api.post(`/tickets/${id}/elimina`, { motivo: v }); toast('Ticket cancellato'); nav(`${base}/archivio`); } catch (e) { toast(e, 'err'); setBusy(false); } }} />}
       {modal === 'annulla' && <TextModal title="Annulla il ticket" label="Motivo (facoltativo)" confirm="Annulla il ticket" danger optional busy={busy} onClose={() => setModal(null)} onConfirm={(v) => post('/annulla', { motivo: v }, 'Ticket annullato')} />}
       {modal === 'chiudi' && <ChiudiModal richiedente={p.richiedente} busy={busy} onClose={() => setModal(null)} onConfirm={(b) => post('/chiudi', b, 'Ticket chiuso')} />}
       {modal === 'assegna' && <AssegnaModal unitId={t.unit_id} busy={busy} onClose={() => setModal(null)} onConfirm={(uid) => post('/assegna', { user_id: uid }, 'Ticket assegnato')} />}

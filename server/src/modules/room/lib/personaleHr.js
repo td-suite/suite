@@ -53,7 +53,8 @@ export function rigaDaHr(p) {
 }
 
 /** Persone che HR colloca nella sede, già tradotte in righe di Room */
-export async function personaleDaHr(sedeId) {
+export async function personaleDaHr(sedeId, idsRighe = null) {
+  if (idsRighe == null) idsRighe = ((await one('SELECT data FROM site_ext WHERE site_id=$1', [Number(sedeId)]))?.data?.personale || []).filter((r) => r?.tipo === 'accettazione' && r.person_id != null).map((r) => r.person_id);
   if (!(await hrPronto())) return null;   // Gestione del Personale non ancora travasata: Room resta com'è
   const rows = await many(`SELECT p.id, p.kind, p.last_name, p.first_name, p.email, x.staff_category, x.profession, x.specialty,
         l.profession AS lp_profession, l.specialty AS lp_specialty, l.discipline AS lp_discipline,
@@ -63,7 +64,21 @@ export async function personaleDaHr(sedeId) {
       LEFT JOIN contracts.lp_contracts l ON l.resource_id = p.id LEFT JOIN contracts.employments e ON e.resource_id = p.id
      WHERE p.status IN ('ATTIVO','IMPEGNO') AND (p.site_id = $1 OR $1 = ANY(coalesce(x.work_site_ids, '{}')) OR e.work_site_id = $1)
      ORDER BY p.last_name, p.first_name`, [Number(sedeId)]);
-  return rows.map(rigaDaHr).filter(Boolean);
+  const out = rows.map(rigaDaHr).filter(Boolean);
+  // v0.99.34 (CEO): fa parte dell'organico della sede anche un UTENTE ESTERNO scelto da Room (il gestore del punto che svolge
+  // l'accettazione). Non è in Gestione del Personale: vale finché la persona è un esterno attivo con un utente attivo.
+  const ids = [...new Set((idsRighe || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].filter((id) => !out.some((x) => x.person_id === id));
+  if (ids.length) for (const e of await esterni({ ids })) out.push({ person_id: e.id, nome: e.nome, tipo: 'accettazione', contratto: 'lp', email: e.email || null, sospeso: false, sospesoFino: null, esterno: true, profilo: null, specialita: null });
+  return out;
+}
+
+/** Utenti esterni attivi (persona ESTERNO attiva con un utente attivo). ids: solo quelli; sedeId: prima quelli della sede. */
+export async function esterni({ ids = null, sedeId = null } = {}) {
+  return many(`SELECT p.id, trim(coalesce(p.last_name, '') || ' ' || coalesce(p.first_name, '')) AS nome, p.email, p.site_id, o.name AS organizzazione, (p.site_id = $2) AS di_questa_sede
+      FROM public.people p LEFT JOIN public.organizations o ON o.id = p.organization_id
+     WHERE p.kind = 'ESTERNO' AND p.status = 'ATTIVO' AND ($1::int[] IS NULL OR p.id = ANY($1::int[]))
+       AND EXISTS (SELECT 1 FROM public.users u WHERE u.person_id = p.id AND u.status = 'ACTIVE')
+     ORDER BY (p.site_id = $2) DESC NULLS LAST, lower(p.last_name), lower(p.first_name)`, [ids, sedeId ? Number(sedeId) : null]);
 }
 
 /**
@@ -81,11 +96,12 @@ export function allinea(personale, hr) {
     let r = out.find((x) => x.person_id != null && Number(x.person_id) === h.person_id) || out.find((x) => x.person_id == null && x.nome && personKey(x.nome) === personKey(h.nome));
     if (!r) { r = { id: uid(), nome: h.nome, tipo: h.tipo, disciplina: '', attrezzature: [], richiedeSanitario: false, dispositivi: [], supporto: '', disp: emptyDisp() }; out.push(r); cambiato = true; }
     visti.add(r.id);
-    set(r, 'person_id', h.person_id); set(r, 'nome', h.nome); set(r, 'tipo', h.tipo); set(r, 'daHr', true);
+    set(r, 'person_id', h.person_id); set(r, 'nome', h.nome); set(r, 'tipo', h.tipo); set(r, 'daHr', true); set(r, 'fuoriHr', null);   // v0.99.34: chi torna a risultare non resta segnalato
     // anagrafica tutta da HR (CEO, 29/11/2026: "anche i dati anagrafici, tutti, mail inclusa"): rapporto di lavoro ed email
     set(r, 'contratto', h.contratto); set(r, 'contrattoHr', null); set(r, 'email', h.email || null);
     if (h.tipo === 'sanitario' || h.ancheSanitario) set(r, 'profilo', h.profilo);
     set(r, 'ancheSanitario', h.ancheSanitario ? true : null);
+    set(r, 'esterno', h.esterno ? true : null);
     set(r, 'specialitaHr', h.specialita);
     set(r, 'sospeso', h.sospeso ? true : null); set(r, 'sospesoFino', h.sospeso ? h.sospesoFino : null);
     // orario contrattuale: con il contratto registrato in HR vale quello (in Room non si modifica più); senza contratto resta quello di Room
@@ -100,7 +116,7 @@ export function allinea(personale, hr) {
       set(r, 'disciplina', tutte[0] || '');
     }
   }
-  for (const r of out) if (!visti.has(r.id) && r.person_id != null && ['medico', 'sanitario', 'accettazione'].includes(r.tipo)) { set(r, 'fuoriHr', true); set(r, 'daHr', null); }
+  for (const r of out) if (!visti.has(r.id) && r.person_id != null && ['medico', 'sanitario', 'accettazione'].includes(r.tipo)) { set(r, 'fuoriHr', true); set(r, 'daHr', null); set(r, 'esterno', null); }
   return { personale: out, cambiato };
 }
 

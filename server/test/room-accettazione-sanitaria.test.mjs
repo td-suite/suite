@@ -46,6 +46,30 @@ describe('HR e Room: categoria Accettazione e attività sanitaria', { skip: SALT
   }, { timeout: 240000 });
   after(async () => { await S?.stop(); });
 
+  test('utente esterno nel personale di accettazione: si sceglie da Room, non viene segnalato, sparisce dai disponibili se non è più attivo', async () => {
+    const pg = (await import('pg')).default; const db = new pg.Client({ connectionString: S.url }); await db.connect();
+    try {
+      const pe = (await db.query(`INSERT INTO public.people (kind, status, last_name, first_name, email, site_id) VALUES ('ESTERNO','ATTIVO','Gestore','Esterno','gestore.esterno@example.test',$1) RETURNING id`, [sede])).rows[0].id;
+      const senza = (await db.query(`INSERT INTO public.people (kind, status, last_name, first_name) VALUES ('ESTERNO','ATTIVO','Senza','Utente') RETURNING id`)).rows[0].id;
+      const u = await O.post('/api/users', { email: 'gestore.esterno@example.test', first_name: 'Esterno', last_name: 'Gestore', person_id: pe });
+      if (u.s >= 300) await db.query(`INSERT INTO public.users (email, full_name, first_name, last_name, level, status, person_id, auth_provider) VALUES ('gestore.esterno@example.test','Gestore Esterno','Esterno','Gestore','USER','ACTIVE',$1,'LOCAL')`, [pe]);
+      else await db.query(`UPDATE public.users SET status='ACTIVE', person_id=$2 WHERE id=$1`, [u.j.id, pe]);
+      const el = await O.get(`/api/room/strutture/${sede}/esterni`); assert.equal(el.s, 200, el.text);
+      assert.deepEqual(el.j.filter((x) => [pe, senza].includes(x.id)).map((x) => [x.nome, x.di_questa_sede]), [['Gestore Esterno', true]], 'solo chi ha un utente attivo');
+      const g = await O.get(`/api/room/strutture/${sede}`); const doc = g.j.struttura;
+      doc.personale.push({ id: 'est1', nome: 'Gestore Esterno', tipo: 'accettazione', person_id: pe, esterno: true, contratto: 'lp', oreContratto: 18, giorniSett: 5, attrezzature: [], dispositivi: [], disp: {} });
+      assert.equal((await O.put(`/api/room/strutture/${sede}`, { data: doc, version: g.j.version })).s, 200);
+      let r = (await O.get(`/api/room/strutture/${sede}`)).j.struttura.personale.find((x) => x.id === 'est1');
+      assert.deepEqual([r.esterno, r.fuoriHr ?? null, r.daHr, r.oreContratto, r.email], [true, null, true, 18, 'gestore.esterno@example.test'], 'in organico della sede, ore indicate in Room');
+      await db.query(`UPDATE public.people SET status='CESSATO' WHERE id=$1`, [pe]);
+      r = (await O.get(`/api/room/strutture/${sede}`)).j.struttura.personale.find((x) => x.id === 'est1');
+      assert.deepEqual([r.fuoriHr, r.esterno ?? null], [true, null], 'non più attivo: resta, segnalato');
+      await db.query(`UPDATE public.people SET status='ATTIVO' WHERE id=$1`, [pe]);
+      r = (await O.get(`/api/room/strutture/${sede}`)).j.struttura.personale.find((x) => x.id === 'est1');
+      assert.deepEqual([r.fuoriHr ?? null, r.esterno], [null, true], 'di nuovo attivo: la segnalazione sparisce da sola (caso di chi era già nel personale della sede)');
+    } finally { await db.end(); }
+  });
+
   test('libera professionista con la sola disciplina scritta a mano: in Room è personale sanitario e la professione viene riempita una volta sola', async () => {
     const c = await O.post('/api/contracts/resources', { person: { kind: 'LP', last_name: 'Verdi', first_name: 'Lia', status: 'ATTIVO', site_id: sede }, lp: { discipline: 'Infermiere (prelievi e assistenza sanitaria)' } });
     assert.equal(c.s, 201, c.text);

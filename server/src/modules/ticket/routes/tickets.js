@@ -203,6 +203,7 @@ r.get('/tickets/:id', ah(async (req, res) => {
     chiudi: (mine || g) && t.stato === 'RISOLTO',
     riapri: (mine || g) && t.stato === 'RISOLTO' && giorniRiapertura != null && giorniRiapertura <= config.riaperturaGiorni,
     annulla: (mine && t.stato === 'APERTO') || (ctx.isAdmin && aperto(t)),
+    elimina: ctx.isAdmin,
     commenta: aperto(t) || t.stato === 'CHIUSO', nota_interna: g, allega: aperto(t) && t.n_allegati < config.maxFilesPerTicket,
     osservatori: !t.riservato && (mine || g),
   };
@@ -369,6 +370,18 @@ r.post('/tickets/:id/riapri', ah(async (req, res) => {
   await audit(req, 'TICKET_RIAPERTO', { module: KEY, entity: 'ticket', entityId: t.id, label: t.protocollo });
   await indexTicket(full);
   res.json(pubTicket(full));
+}));
+
+// v0.99.34 (CEO): cancellazione definitiva di un ticket, SOLO per l'amministratore del modulo. Toglie il ticket con commenti, allegati,
+// eventi e osservatori; resta la traccia nel registro (protocollo, titolo, stato, motivo). Il numero di protocollo non viene riusato.
+r.post('/tickets/:id/elimina', ah(async (req, res) => {
+  const { t, ctx } = await visibile(req, req.params.id);
+  if (!ctx.isAdmin) throw forbidden('Solo l\'amministratore può cancellare un ticket');
+  const motivo = String(req.body?.motivo || '').trim().slice(0, 1000);
+  if (motivo.length < 3) throw bad('Indica il motivo della cancellazione');
+  await q('DELETE FROM tickets WHERE id=$1', [t.id]);
+  await audit(req, 'TICKET_ELIMINATO', { module: KEY, entity: 'ticket', entityId: t.id, label: t.protocollo, data: { motivo, titolo: t.titolo, stato: t.stato, richiedente_user_id: t.richiedente_user_id, aperto_il: t.created_at } });
+  res.json({ ok: true });
 }));
 
 r.post('/tickets/:id/annulla', ah(async (req, res) => {

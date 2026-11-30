@@ -42,7 +42,7 @@ export default function Sedi() {
 
 function SedeCard({ s, onOpen }) {
   const plan = useMemo(() => { try { return computePlan(s); } catch { return null; } }, [s]);
-  const med = (s.personale || []).filter((p) => p.tipo === 'medico').length, san = (s.personale || []).filter((p) => p.tipo === 'sanitario').length, acc = (s.personale || []).filter((p) => p.tipo === 'accettazione').length;
+  const med = (s.personale || []).filter((p) => p.tipo === 'medico').length, san = (s.personale || []).filter((p) => p.tipo === 'sanitario' || (p.tipo === 'accettazione' && p.ancheSanitario)).length, acc = (s.personale || []).filter((p) => p.tipo === 'accettazione').length;
   const alte = plan ? plan.crit.filter((c) => c.lv === 'alta').length : 0;
   return (
     <div className="card sede-card" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>

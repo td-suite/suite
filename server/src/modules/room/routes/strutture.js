@@ -67,6 +67,14 @@ r.get('/:id/blob/:kind', ah(async (req, res) => {
 
 const blobsSchema = z.object({ logo: z.string().nullable().optional(), planPdf: z.string().nullable().optional(), planImg: z.string().nullable().optional() }).optional();
 
+// v0.99.34: utenti esterni che si possono mettere nel personale di accettazione della sede (prima quelli già collegati alla sede)
+r.get('/:id/esterni', ah(async (req, res) => {
+  const id = siteId(req.params.id);
+  if (!canEditStruttura(req.user, id)) throw forbidden('Non puoi modificare questa sede');
+  const { esterni } = await import('../lib/personaleHr.js');
+  res.json(await esterni({ sedeId: id }));
+}));
+
 // Le sedi si creano in Amministrazione > Sedi (anagrafica unica)
 r.post('/', ah(async () => { throw new HttpError(405, 'Le sedi si creano in Amministrazione > Sedi: qui si configurano ambulatori, personale e planimetria'); }));
 
@@ -92,7 +100,7 @@ r.put('/:id', ah(async (req, res) => {
   const newVersion = version + 1;
   // v0.99.20: chi è nel personale lo decide Gestione del Personale. Il documento che arriva dal client viene riallineato prima del
   // salvataggio: nessuno si aggiunge o cambia sezione da qui, restano solo le impostazioni proprie di Room
-  try { const { personaleDaHr, allinea } = await import('../lib/personaleHr.js'); const hr = await personaleDaHr(id); if (hr) data.personale = allinea(data.personale, hr).personale; } catch (e) { console.error('[room] allineamento personale', e.message); }
+  try { const { personaleDaHr, allinea } = await import('../lib/personaleHr.js'); const hr = await personaleDaHr(id, (data.personale || []).filter((x) => x?.tipo === 'accettazione' && x.person_id != null).map((x) => x.person_id)); if (hr) data.personale = allinea(data.personale, hr).personale; } catch (e) { console.error('[room] allineamento personale', e.message); }
   const ext = extData(data, site);   // B3: senza la copia degli orari della sede
   await tx(async (c) => {
     await c.query(`INSERT INTO site_ext (site_id, data, version, updated_by) VALUES ($1,$2,$3,$4)

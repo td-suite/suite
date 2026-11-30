@@ -868,7 +868,7 @@ function Anagrafica({
   upd
 }) {
   const set = p => upd(s => Object.assign(s, p));
-  const n = t => str.personale.filter(p => p.tipo === t).length;
+  const n = t => str.personale.filter(p => p.tipo === t || t === 'sanitario' && p.tipo === 'accettazione' && p.ancheSanitario).length;
   // Denominazione, indirizzo, contatti e site manager vengono dall'anagrafica unica della Suite (public.sites): qui in sola lettura
   const ro = (l, v, placeholder) => React.createElement(Field, {
     l
@@ -1766,12 +1766,33 @@ function PersonEditor({
     hours: str.hours
   }))));
 }
+// v0.99.34: scelta di un utente esterno per il personale di accettazione (prima quelli collegati alla sede)
+function SceltaEsterno({ str, onClose, onPick }) {
+  const [lista, setLista] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => { api.get('/strutture/' + str.id + '/esterni').then(setLista).catch(e => setErr(e.message || String(e))); }, [str.id]);
+  const gia = id => str.personale.some(x => Number(x.person_id) === id);
+  return React.createElement("div", { className: "modal-bg", onClick: onClose }, React.createElement("div", { className: "modal", onClick: e => e.stopPropagation(), style: { maxWidth: 560 } },
+    React.createElement("h3", null, "Aggiungi un utente esterno all'accettazione"),
+    React.createElement("div", { className: "note", style: { marginBottom: 10 } }, "Utenti esterni attivi della Suite: non fanno parte dell'organico di Gestione del Personale. Ore settimanali e disponibilità si indicano poi qui, con Modifica."),
+    err && React.createElement("div", { className: "note", style: { color: 'var(--red)' } }, err),
+    !lista && !err && React.createElement("div", { className: "empty" }, "Caricamento…"),
+    lista && lista.length === 0 && React.createElement("div", { className: "empty" }, "Nessun utente esterno attivo. Si creano in Amministrazione > Utenti."),
+    lista && lista.map(e => React.createElement("div", { className: "list-item", key: e.id }, React.createElement("div", { style: { flex: 1 } },
+      React.createElement("div", { className: "ti" }, e.nome, " ", e.di_questa_sede && React.createElement("span", { className: "pill grn" }, "di questa sede")),
+      React.createElement("div", { className: "su" }, [e.organizzazione, e.email].filter(Boolean).join(' · '))),
+      gia(e.id) ? React.createElement("span", { className: "note" }, "già nel personale") : React.createElement("button", { className: "btn sm pri", onClick: () => onPick(e) }, "Aggiungi"))),
+    React.createElement("div", { style: { textAlign: 'right', marginTop: 12 } }, React.createElement("button", { className: "btn", onClick: onClose }, "Chiudi"))));
+}
 function PersonaleTab({
   str,
   upd
 }) {
   const [edit, setEdit] = useState(null);
+  const [esterni, setEsterni] = useState(false);
   const groups = [['accettazione', 'Personale di accettazione'], ['sanitario', 'Personale sanitario'], ['medico', 'Personale Medico, Attività Specialistica']];
+  // v0.99.34 (CEO): chi fa accettazione e attività sanitaria figura in ENTRAMBI i riquadri, accettazione e personale sanitario
+  const delGruppo = (p, t) => p.tipo === t || t === 'sanitario' && p.tipo === 'accettazione' && p.ancheSanitario;
   const [sort, setSort] = useState({});
   const coll = new Intl.Collator('it', {
     sensitivity: 'base'
@@ -1804,7 +1825,19 @@ function PersonaleTab({
       [t]: o[t] === k ? null : k
     }))
   }, label);
-  return React.createElement("div", null, groups.map(([t, label]) => React.createElement("div", {
+  return React.createElement("div", null, esterni && React.createElement(SceltaEsterno, {
+    str: str,
+    onClose: () => setEsterni(false),
+    onPick: e => {
+      upd(s => {
+        if (s.personale.some(x => Number(x.person_id) === e.id)) return;
+        const n = newPerson('accettazione');
+        Object.assign(n, { nome: e.nome, person_id: e.id, contratto: 'lp', esterno: true, daHr: true, email: e.email || null, disp: dispFromHours(s.hours) });
+        s.personale.push(n);
+      });
+      setEsterni(false);
+    }
+  }), groups.map(([t, label]) => React.createElement("div", {
     className: "card",
     key: t
   }, React.createElement("div", {
@@ -1814,7 +1847,7 @@ function PersonaleTab({
     }
   }, React.createElement("h3", null, label), React.createElement("span", {
     className: "sp"
-  }), str.personale.filter(p => p.tipo === t).length > 1 && React.createElement(React.Fragment, null, React.createElement("span", {
+  }), str.personale.filter(p => delGruppo(p, t)).length > 1 && React.createElement(React.Fragment, null, React.createElement("span", {
     className: "note",
     style: {
       marginRight: 2
@@ -1835,9 +1868,14 @@ function PersonaleTab({
     className: "btn sm ghost",
     href: t === 'accettazione' ? '/contracts/dipendenti' : '/contracts/risorse',
     title: "Il personale di sede arriva da Gestione del Personale: lì si indicano sede, categoria e professione. Qui restano orari, ambulatorio e attrezzature"
-  }, "Si gestisce in Gestione del Personale")), str.personale.filter(p => p.tipo === t).length === 0 && React.createElement("div", {
+  }, "Si gestisce in Gestione del Personale"), t === 'accettazione' && React.createElement("button", {
+    className: "btn sm",
+    style: { marginLeft: 6 },
+    title: "Aggiunge al personale di accettazione un utente esterno (ad esempio il gestore del punto che svolge l'accettazione)",
+    onClick: () => setEsterni(true)
+  }, "+ Utente esterno")), str.personale.filter(p => delGruppo(p, t)).length === 0 && React.createElement("div", {
     className: "empty"
-  }, t === 'accettazione' ? "Nessuno. Compaiono qui i dipendenti di questa sede con categoria Accettazione, oppure Accettazione e attività sanitaria, in Gestione del Personale." : t === 'sanitario' ? "Nessuno. Compaiono qui dipendenti e liberi professionisti di questa sede con una professione delle aree L/SNT (infermieri, ostetriche, fisioterapisti, tecnici sanitari)." : "Nessuno. Compaiono qui medici e altri professionisti sanitari di questa sede indicati in Gestione del Personale."), sorted(str.personale.filter(p => p.tipo === t), t).map(p => React.createElement("div", {
+  }, t === 'accettazione' ? "Nessuno. Compaiono qui i dipendenti di questa sede con categoria Accettazione, oppure Accettazione e attività sanitaria, in Gestione del Personale." : t === 'sanitario' ? "Nessuno. Compaiono qui dipendenti e liberi professionisti di questa sede con una professione delle aree L/SNT (infermieri, ostetriche, fisioterapisti, tecnici sanitari)." : "Nessuno. Compaiono qui medici e altri professionisti sanitari di questa sede indicati in Gestione del Personale."), sorted(str.personale.filter(p => delGruppo(p, t)), t).map(p => React.createElement("div", {
     className: "list-item",
     key: p.id
   }, React.createElement("div", {
@@ -1852,16 +1890,19 @@ function PersonaleTab({
       background: '#EEF2F4',
       color: 'var(--mut)'
     }
-  }, p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.sospeso && React.createElement("span", {
+  }, p.esterno ? 'Esterno' : p.contratto === 'lp' ? 'LP' : 'Dipendente'), p.esterno && React.createElement("span", {
+    className: "pill",
+    title: "Utente esterno scelto in Room: non è in Gestione del Personale. Ore e disponibilità si indicano qui"
+  }, "utente esterno"), p.sospeso && React.createElement("span", {
     className: "pill red",
     title: "Sospeso in Gestione del Personale: non entra nella pianificazione finché non rientra"
   }, p.sospesoFino ? "sospeso fino al " + p.sospesoFino.split('-').reverse().join('/') : "sospeso"), p.fuoriHr && React.createElement("span", {
     className: "pill red",
     title: "In Gestione del Personale questa persona non risulta più in questa sede, oppure non ha categoria o non è attiva. Sistemala lì, oppure eliminala da qui"
   }, "non risulta in Gestione del Personale"), p.ancheSanitario && React.createElement("span", {
-    className: "pill green",
+    className: "pill grn",
     title: "Categoria Accettazione e attività sanitaria in Gestione del Personale: copre il desk e, nello stesso orario, affianca i medici come personale sanitario"
-  }, "accettazione e attività sanitaria"), (p.tipo === 'sanitario' || p.ancheSanitario) && p.profilo && React.createElement("span", {
+  }, t === 'sanitario' ? "anche in accettazione" : "anche attività sanitaria"), (p.tipo === 'sanitario' || p.ancheSanitario) && p.profilo && React.createElement("span", {
     className: "pill amb"
   }, p.profilo), medDisc(p).map(d => React.createElement("span", {
     key: d,
@@ -1878,7 +1919,7 @@ function PersonaleTab({
   }, p.tipo === 'accettazione' || p.tipo === 'sanitario' && p.contratto === 'dipendente' ? 'Contratto: ' + (contractMin(p) ? durTxt(contractMin(p)) + '/settimana · max ' + (p.maxOreGiorno || 8) + 'h/giorno' : 'ore da definire') + (p.turnazione ? (p.turnoPref || 'indifferente') === 'indifferente' ? ' · turnazione mattina/pomeriggio alternata' : ' · turnazione A: ' + (p.turnoPref === 'pomeriggio' ? 'pomeriggio' : 'mattina') + ' / B: ' + (p.turnoPref === 'pomeriggio' ? 'mattina' : 'pomeriggio') : p.turnoPref && p.turnoPref !== 'indifferente' ? ' · turno ' + (p.turnoPref === 'pomeriggio' ? 'pomeriggio/sera' : 'mattina') : '') : 'Disponibile: ' + (DAYS_S.filter((_, d) => (p.disp[d] || []).length > 0).join(', ') || 'da definire'), p.attrezzature.length > 0 && (p.tipo === 'sanitario' ? ' · Skill: ' : ' · Richiede: ') + p.attrezzature.join(', '), isMedP(p) && p.durataPrestazione ? ' · prestazione ' + p.durataPrestazione + "'" : '', p.note ? ' · ' + p.note : '', p.dispositivi.length > 0 && ' · Dispositivi: ' + p.dispositivi.join(', '))), React.createElement("button", {
     className: "btn sm",
     onClick: () => setEdit(p.id)
-  }, "Modifica"), (p.fuoriHr || p.person_id == null) && React.createElement("button", {
+  }, "Modifica"), (p.fuoriHr || p.esterno || p.person_id == null) && React.createElement("button", {
     className: "btn sm danger",
     onClick: () => {
       if (confirm('Eliminare ' + (p.nome || 'profilo') + '?')) upd(s => {
