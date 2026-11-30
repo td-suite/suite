@@ -19,7 +19,10 @@ describe('Regole pure', () => {
     assert.equal(r({ kind: 'DIPENDENTE', staff_category: 'SANITARIO', profession: 'Medico chirurgo', specialty: 'Radiodiagnostica' }).tipo, 'medico');
     assert.deepEqual([r({ kind: 'LP', lp_profession: 'Medico chirurgo', lp_specialty: 'Oftalmologia' }).tipo, r({ kind: 'LP', lp_profession: 'Medico chirurgo', lp_specialty: 'Oftalmologia' }).specialita], ['medico', 'Oftalmologia']);
     assert.equal(r({ kind: 'LP', lp_profession: 'Fisioterapista' }).tipo, 'sanitario');
-    assert.equal(r({ kind: 'LP' }).tipo, 'medico', 'libero professionista senza professione: attività specialistica');
+    assert.equal(r({ kind: 'LP' }), null, 'libero professionista senza professione né disciplina riconoscibile: non entra in Room');
+    assert.deepEqual([r({ kind: 'LP', lp_discipline: 'Infermiere (prelievi e assistenza sanitaria)' }).tipo, r({ kind: 'LP', lp_discipline: 'Infermiere (prelievi e assistenza sanitaria)' }).profilo], ['sanitario', 'Infermiere'], 'professione letta dalla disciplina scritta a mano');
+    assert.deepEqual([r({ kind: 'LP', lp_discipline: 'Anatomia Patologica e Direzione Sanitaria' }).tipo, r({ kind: 'LP', lp_discipline: 'Anatomia Patologica e Direzione Sanitaria' }).specialita], ['medico', 'Anatomia patologica']);
+    assert.equal(r({ kind: 'LP', lp_discipline: 'Elaborazione contabilità (consulente esterna)' }), null, 'consulente non sanitario: non entra in Room');
     assert.equal(r({ kind: 'ESTERNO' }), null);
   });
   test('allineamento: aggiunge, aggiorna i soli campi di HR, segnala chi non risulta, non tocca le impostazioni di Room', () => {

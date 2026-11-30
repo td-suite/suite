@@ -222,8 +222,9 @@ function computePlan(str) {
   const chiusa = (d, m) => gaps[d].some(g => g[0] <= m && m < g[1]);
   // v0.99.24: chi è sospeso in Gestione del Personale (maternità, malattia, aspettativa) non entra nella pianificazione
   const staff = t => str.personale.filter(p => p.tipo === t && p.nome.trim() && !p.sospeso);
+  // v0.99.33: chi fa accettazione e attività sanitaria (ancheSanitario) resta nel desk e in più è sanitario per l'affiancamento dei medici
   const acc = staff('accettazione'),
-    san = staff('sanitario'),
+    san = staff('sanitario').concat(staff('accettazione').filter(p => p.ancheSanitario)),
     med = staff('medico');
   const byId = {};
   str.personale.forEach(p => byId[p.id] = p);
@@ -344,13 +345,13 @@ function computePlan(str) {
         if (m.richiedeSanitario) {
           const pref = (m.supportoIds || []).map(id => byId[id]).filter(p => p && p.nome && p.nome.trim() && (p.tipo === 'sanitario' || p.tipo === 'accettazione'));
           const pool = pref.length ? pref : san;
-          const skillOK = p => p.tipo !== 'sanitario' || m.attrezzature.every(e => (p.attrezzature || []).includes(e));
+          const skillOK = p => p.tipo !== 'sanitario' && !p.ancheSanitario || m.attrezzature.every(e => (p.attrezzature || []).includes(e));
           const cands = pool.filter(p => {
             if (!skillOK(p)) return false;
             const free = subtractM(open[d] ? intersectM(sanRanges(p, d, open[d]), open[d]) : [], bS(p.id, d));
             return free.some(([a, b]) => a <= best.s2 && b >= best.e2);
           }).sort((a, b) => sumM(bS(a.id, d)) - sumM(bS(b.id, d)));
-          if (!cands.length && pool.some(p => !skillOK(p)) && pool.every(p => p.tipo !== 'sanitario' || !skillOK(p))) {
+          if (!cands.length && pool.some(p => !skillOK(p)) && pool.every(p => p.tipo !== 'sanitario' && !p.ancheSanitario || !skillOK(p))) {
             unassigned.push({
               medId: m.id,
               d,
@@ -784,6 +785,22 @@ function computePlan(str) {
     lv: 'alta',
     t: h.nome + ': ' + durTxt(h.residue) + ' a contratto NON collocabili nell\'orario (assegnate ' + durTxt(h.assegnate) + ' su ' + durTxt(h.contratto) + '): aumentare il massimo ore/giorno, i giorni lavorativi o l\'orario di apertura. Il contratto va rispettato per intero.'
   });
+  // v0.99.33: chi fa accettazione e attività sanitaria affianca il medico mentre è di turno al desk. Se l'affiancamento cade fuori dal
+  // suo turno (o nella sua pausa) le due attività non sono in contemporanea: va segnalato, non nascosto.
+  const fuoriTurno = new Set();
+  deskWeeks.forEach(wk => assigns.forEach(a => {
+    const p = a.sanId && byId[a.sanId];
+    if (!p || !p.ancheSanitario) return;
+    const mine = wk.deskShifts.filter(x => x.personId === p.id && x.d === a.d);
+    if (mine.some(x => x.s <= a.s && x.e >= a.e && !(x.pausa && x.pausa[0] < a.e && x.pausa[1] > a.s))) return;
+    const k = p.id + '|' + a.d + '|' + a.s + '|' + a.e + '|' + (deskWeeks.length > 1 ? wk.label : '');
+    if (fuoriTurno.has(k)) return;
+    fuoriTurno.add(k);
+    crit.push({
+      lv: 'alta',
+      t: p.nome + ' (accettazione e attività sanitaria): affianca ' + byId[a.medId].nome + ' ' + (deskWeeks.length > 1 ? wk.label + ' ' : '') + DAYS[a.d] + ' ' + m2t(a.s) + '-' + m2t(a.e) + ' ma ' + (mine.length ? 'il suo turno al desk è ' + mine.map(x => m2t(x.s) + '-' + m2t(x.e) + (x.pausa ? ' con pausa ' + m2t(x.pausa[0]) + '-' + m2t(x.pausa[1]) : '')).join(', ') : 'quel giorno non è di turno') + '. Rivedere il turno preferito, le ore a contratto o indicare un altro sanitario di supporto.'
+    });
+  }));
   deskWeeks.forEach(wk => {
     if (wk.shortages.some(x => x.missingMin > 0)) return;
     const cand = [...wk.deskHours].filter(h => h.reducible >= 120).sort((a, b) => b.reducible - a.reducible)[0];

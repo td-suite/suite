@@ -128,6 +128,12 @@ export default function mount(app) {
     if (st.mode !== 'LIVE') return { skipped: true, mode: st.mode };
     return pollRecruitingInbox();
   }, { runAtStart: true });
+  // v0.99.33: professione degli incarichi professionali letta, una volta sola, dalla disciplina scritta a mano
+  registerJob(`${KEY}:lp-professioni`, 24 * 60, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: true, mode: st.mode };
+    return (await import('./lib/lpProfessioni.js')).professioniLpDaTesto();
+  }, { runAtStart: true });
   // v0.99.31: sintesi del profilo non riuscite all'arrivo (file non letto, API in errore): si ritentano ogni 30 minuti, al massimo 5 volte per CV
   registerJob(`${KEY}:cv-sintesi`, 30, async () => {
     const st = await getModuleState(KEY);

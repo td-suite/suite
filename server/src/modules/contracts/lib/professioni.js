@@ -464,6 +464,24 @@ export function sceltaDa(discipline) {
   return p ? { profession: p.professione, specialty: '' } : { profession: ALTRO, specialty: '' };
 }
 
+/**
+ * Professione dell'elenco riconosciuta in un testo libero scritto in passato ("Infermiere (prelievi e assistenza sanitaria)",
+ * "Anatomia Patologica e Direzione Sanitaria"): il testo intero, poi la parte prima della parentesi, poi il primo elemento di un elenco.
+ * Ritorna { profession, specialty } oppure null se nessuna parte corrisponde a una professione o a una specialità dell'elenco. Pura.
+ */
+export function professioneDaTesto(testo) {
+  const t = String(testo || '').trim();
+  if (!t) return null;
+  const prove = [t, t.split('(')[0], t.split('(')[0].split(/\s+e\s+|,|\/|;|·| - /i)[0]].map((x) => x.trim()).filter(Boolean);
+  for (const x of prove) { const s = sceltaDa(x); if (s.profession && s.profession !== ALTRO) return { profession: s.profession, specialty: s.specialty || null }; }
+  return null;
+}
+/** Dove finisce in Room Planning un libero professionista: 'sanitario', 'medico' oppure null (professione non indicata né riconoscibile: non entra). */
+export function gruppoRoomLp({ profession, discipline }) {
+  const prof = profession || professioneDaTesto(discipline)?.profession || null;
+  return prof ? gruppoRoom(prof) : null;
+}
+
 // Gruppo di Room Planning a cui porta una professione (CEO, 29/11/2026): le professioni delle aree L/SNT sono "Personale sanitario";
 // tutte le altre professioni sanitarie (ordini principali, Altro, non indicata) sono "Personale Medico, Attività Specialistica".
 export const eSnt = (nome) => /^L\/SNT/.test(professione(nome)?.gruppo || '');

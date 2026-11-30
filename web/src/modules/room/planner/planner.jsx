@@ -1405,7 +1405,7 @@ function PersonEditor({
       fontSize: 17,
       color: 'var(--p)'
     }
-  }, isMed ? 'Medico' : p.tipo === 'sanitario' ? 'Personale sanitario' : 'Personale di accettazione'), React.createElement("span", {
+  }, isMed ? 'Medico' : p.tipo === 'sanitario' ? 'Personale sanitario' : p.ancheSanitario ? 'Accettazione e attività sanitaria' : 'Personale di accettazione'), React.createElement("span", {
     className: "sp"
   }), React.createElement("button", {
     className: "btn sm",
@@ -1625,7 +1625,7 @@ function PersonEditor({
     value: p.note || '',
     onChange: e => set(x => x.note = e.target.value),
     placeholder: "Facoltativo"
-  })), p.tipo === 'sanitario' && p.daHr && React.createElement(Field, { l: "Profilo professionale", style: { marginTop: 10 } }, React.createElement("div", null, React.createElement("span", { className: "pill amb" }, p.profilo || 'da indicare'), React.createElement("span", { className: "note" }, " da Gestione del Personale"))), p.tipo === 'sanitario' && !p.daHr && React.createElement(Field, {
+  })), (p.tipo === 'sanitario' || p.ancheSanitario) && p.daHr && React.createElement(Field, { l: "Profilo professionale", style: { marginTop: 10 } }, React.createElement("div", null, React.createElement("span", { className: "pill amb" }, p.profilo || 'da indicare'), React.createElement("span", { className: "note" }, " da Gestione del Personale"))), p.tipo === 'sanitario' && !p.daHr && React.createElement(Field, {
     l: "Profilo professionale",
     style: {
       marginTop: 10
@@ -1645,7 +1645,7 @@ function PersonEditor({
     value: p.profilo && !PROFILI_SAN.includes(p.profilo) ? p.profilo : '',
     placeholder: "+ altro profilo",
     onChange: e => set(x => x.profilo = e.target.value)
-  })))), p.tipo === 'sanitario' && React.createElement(Field, {
+  })))), (p.tipo === 'sanitario' || p.ancheSanitario) && React.createElement(Field, {
     l: "Competenze sui dispositivi medici (skill)",
     style: {
       marginTop: 10
@@ -1837,7 +1837,7 @@ function PersonaleTab({
     title: "Il personale di sede arriva da Gestione del Personale: lì si indicano sede, categoria e professione. Qui restano orari, ambulatorio e attrezzature"
   }, "Si gestisce in Gestione del Personale")), str.personale.filter(p => p.tipo === t).length === 0 && React.createElement("div", {
     className: "empty"
-  }, t === 'accettazione' ? "Nessuno. Compaiono qui i dipendenti di questa sede con categoria Accettazione in Gestione del Personale." : t === 'sanitario' ? "Nessuno. Compaiono qui dipendenti e liberi professionisti di questa sede con una professione delle aree L/SNT (infermieri, ostetriche, fisioterapisti, tecnici sanitari)." : "Nessuno. Compaiono qui medici e altri professionisti sanitari di questa sede indicati in Gestione del Personale."), sorted(str.personale.filter(p => p.tipo === t), t).map(p => React.createElement("div", {
+  }, t === 'accettazione' ? "Nessuno. Compaiono qui i dipendenti di questa sede con categoria Accettazione, oppure Accettazione e attività sanitaria, in Gestione del Personale." : t === 'sanitario' ? "Nessuno. Compaiono qui dipendenti e liberi professionisti di questa sede con una professione delle aree L/SNT (infermieri, ostetriche, fisioterapisti, tecnici sanitari)." : "Nessuno. Compaiono qui medici e altri professionisti sanitari di questa sede indicati in Gestione del Personale."), sorted(str.personale.filter(p => p.tipo === t), t).map(p => React.createElement("div", {
     className: "list-item",
     key: p.id
   }, React.createElement("div", {
@@ -1858,7 +1858,10 @@ function PersonaleTab({
   }, p.sospesoFino ? "sospeso fino al " + p.sospesoFino.split('-').reverse().join('/') : "sospeso"), p.fuoriHr && React.createElement("span", {
     className: "pill red",
     title: "In Gestione del Personale questa persona non risulta più in questa sede, oppure non ha categoria o non è attiva. Sistemala lì, oppure eliminala da qui"
-  }, "non risulta in Gestione del Personale"), p.tipo === 'sanitario' && p.profilo && React.createElement("span", {
+  }, "non risulta in Gestione del Personale"), p.ancheSanitario && React.createElement("span", {
+    className: "pill green",
+    title: "Categoria Accettazione e attività sanitaria in Gestione del Personale: copre il desk e, nello stesso orario, affianca i medici come personale sanitario"
+  }, "accettazione e attività sanitaria"), (p.tipo === 'sanitario' || p.ancheSanitario) && p.profilo && React.createElement("span", {
     className: "pill amb"
   }, p.profilo), medDisc(p).map(d => React.createElement("span", {
     key: d,

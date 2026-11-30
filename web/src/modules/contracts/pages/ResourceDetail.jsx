@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { gruppoRoomLp } from '../professioni.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, BASE, API_BASE } from '../api.js';
 import { useAuth, canWrite, isAdmin, canDelete, seesCosts } from '../auth.jsx';
@@ -38,7 +39,7 @@ export default function ResourceDetail() {
         <div className="row"><Link className="btn ghost" to={`${BASE}/dipendenti`}>Elenco dipendenti</Link><button className="btn" onClick={() => setModal('person')}>Modifica anagrafica</button></div></div>
       <div className="alert info small" style={{ marginBottom: 12 }}>Con il tuo profilo vedi e modifichi anagrafica, sede, categoria e ruolo. Contratto di lavoro, retribuzione e dossier sono riservati a chi gestisce le Risorse umane.</div>
       <Card title="Anagrafica">
-        <Row k="Sede" v={r.site_name} /><Row k="Area" v={r.area_path || r.area_name} /><Row k="Ruolo" v={e?.job_title} /><Row k="Categoria per Room Planning" v={r.staff_category === 'ACCETTAZIONE' ? 'Accettazione' : r.staff_category === 'SANITARIO' ? `Personale sanitario · ${[r.profession, r.specialty].filter(Boolean).join(' · ')}` : 'Nessuna'} />
+        <Row k="Sede" v={r.site_name} /><Row k="Area" v={r.area_path || r.area_name} /><Row k="Ruolo" v={e?.job_title} /><Row k="Categoria per Room Planning" v={r.staff_category === 'ACCETTAZIONE' ? 'Accettazione' : ['SANITARIO', 'ACCETTAZIONE_SANITARIA'].includes(r.staff_category) ? `${r.staff_category === 'SANITARIO' ? 'Personale sanitario' : 'Accettazione e attività sanitaria'} · ${[r.profession, r.specialty].filter(Boolean).join(' · ')}` : 'Nessuna'} />
         <Row k="Email" v={r.email} /><Row k="Cellulare" v={r.phone} /><Row k="Telefono" v={r.phone_office} /><Row k="Codice fiscale" v={r.tax_code} /><Row k="Riporta a" v={r.manager_name} /><Row k="Ingresso" v={itDate(r.hired_at)} />
       </Card>
       {modal === 'person' && <EditPerson r={{ ...r, job_title: e?.job_title || '' }} ristretto onClose={() => setModal(null)} onSaved={() => { setModal(null); d.reload(); toast('Anagrafica aggiornata'); }} />}
@@ -154,6 +155,7 @@ export default function ResourceDetail() {
               {!lp ? <Empty>Dati dell'incarico non ancora inseriti</Empty> : <>
                 <Row k="Professione" v={lp.profession || (lp.discipline ? '–' : '')} />
                 <Row k={lp.specialty ? 'Specializzazione' : 'Disciplina'} v={lp.specialty || lp.discipline} />
+                <Row k="In Room Planning" v={(() => { const g = gruppoRoomLp({ profession: lp.profession, discipline: lp.discipline }); return g === 'sanitario' ? 'Personale sanitario' : g === 'medico' ? 'Personale Medico, Attività Specialistica' : 'Non compare: scegli la professione nell\'incarico'; })()} />
                 <Row k="Oggetto" v={lp.role_description} />
                 <Row k="Durata" v={`${itDate(lp.start_date)} – ${itDate(lp.end_date)}${lp.auto_renew ? ` · rinnovo automatico, preavviso ${lp.notice_days} gg` : ''}`} />
                 <Row k="Ordine" v={[lp.order_name, lp.order_province, lp.order_number ? `n. ${lp.order_number}` : '', lp.order_since ? `dal ${itDate(lp.order_since)}` : ''].filter(Boolean).join(' ')} />

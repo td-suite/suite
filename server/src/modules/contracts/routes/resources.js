@@ -1,4 +1,4 @@
-import { disciplinaDa, ALTRO, PROFESSIONI, professione } from '../lib/professioni.js';
+import { disciplinaDa, ALTRO, PROFESSIONI, professione, eSnt } from '../lib/professioni.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import multer from 'multer';
@@ -60,7 +60,7 @@ export const personSchema = z.object({
   approver_id: num(),
   notes: opt(z.string().max(4000)),
   // v0.99.20: categoria del dipendente per Room Planning, con professione e specializzazione se sanitario; sedi in cui opera oltre alla propria
-  staff_category: opt(z.enum(['ACCETTAZIONE', 'SANITARIO'])),
+  staff_category: opt(z.enum(['ACCETTAZIONE', 'SANITARIO', 'ACCETTAZIONE_SANITARIA'])),
   profession: opt(z.string().max(120)),
   specialty: opt(z.string().max(160)),
   work_site_ids: z.array(z.number().int().positive()).max(60).optional(),
@@ -141,8 +141,10 @@ export const lpSchema = z.object({
  */
 function categoriaCoerente(d) {
   if (d.staff_category === undefined) { if (d.profession !== undefined || d.specialty !== undefined) { delete d.profession; delete d.specialty; } return; }
-  if (d.staff_category !== 'SANITARIO') { d.profession = null; d.specialty = null; return; }
+  if (d.staff_category !== 'SANITARIO' && d.staff_category !== 'ACCETTAZIONE_SANITARIA') { d.profession = null; d.specialty = null; return; }
   if (!d.profession) throw bad('Per il personale sanitario scegli la professione');
+  // v0.99.33: accettazione e attività sanitaria è per le professioni sanitarie delle aree SNT (infermiere, ostetrica, tecnico...), non per i medici
+  if (d.staff_category === 'ACCETTAZIONE_SANITARIA' && !eSnt(d.profession)) throw bad('"Accettazione e attività sanitaria" vale per le professioni sanitarie (infermiere, ostetrica, tecnici): per questa professione scegli "Personale sanitario"');
   if (d.profession === ALTRO) { if (!String(d.specialty || '').trim()) throw bad('Con "Altro" scrivi la professione'); return; }
   const r = disciplinaDa({ profession: d.profession, specialty: d.specialty || null });
   if (!r.ok) throw bad(r.errore || 'Professione o specializzazione fuori elenco');

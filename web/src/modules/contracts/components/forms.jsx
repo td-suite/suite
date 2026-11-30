@@ -141,11 +141,12 @@ export function PersonForm({ value: v, onChange, kind, ristretto = false, dopoSe
       {kind !== 'TIROCINANTE' && <AltreSedi sites={sites.data || []} primary={v.site_id} value={v.work_site_ids || []} onChange={(ids) => s('work_site_ids', ids)} />}
       {!kind || kind === 'DIPENDENTE' ? <>
         <Field label="Categoria per Room Planning" help="Accettazione e Personale sanitario compaiono nel personale delle loro sedi in Room Planning; senza categoria la persona non entra in Room">
-          <select value={v.staff_category || ''} onChange={(e) => onChange({ ...v, staff_category: e.target.value || null, ...(e.target.value === 'SANITARIO' ? {} : { profession: null, specialty: null }) })}>
-            <option value="">Nessuna</option><option value="ACCETTAZIONE">Accettazione</option><option value="SANITARIO">Personale sanitario</option>
+          <select value={v.staff_category || ''} onChange={(e) => onChange({ ...v, staff_category: e.target.value || null, ...(['SANITARIO', 'ACCETTAZIONE_SANITARIA'].includes(e.target.value) ? {} : { profession: null, specialty: null }) })}>
+            <option value="">Nessuna</option><option value="ACCETTAZIONE">Accettazione</option><option value="SANITARIO">Personale sanitario</option><option value="ACCETTAZIONE_SANITARIA">Accettazione e attività sanitaria</option>
           </select>
         </Field>
-        {v.staff_category === 'SANITARIO' && <DisciplinaPicker value={{ profession: v.profession || '', specialty: v.profession === ALTRO ? '' : (v.specialty || ''), discipline: v.profession === ALTRO ? (v.specialty || '') : '' }}
+        {v.staff_category === 'ACCETTAZIONE_SANITARIA' && <div className="small muted" style={{ gridColumn: '1 / -1' }}>Per i centri in cui il personale sanitario esegue anche l'accettazione: in Room Planning copre il desk e, nello stesso orario, l'attività sanitaria. Vale per le professioni sanitarie (infermiere, ostetrica, tecnici).</div>}
+        {['SANITARIO', 'ACCETTAZIONE_SANITARIA'].includes(v.staff_category) && <DisciplinaPicker value={{ profession: v.profession || '', specialty: v.profession === ALTRO ? '' : (v.specialty || ''), discipline: v.profession === ALTRO ? (v.specialty || '') : '' }}
           onChange={(n) => onChange({ ...v, profession: n.profession || null, specialty: n.profession === ALTRO ? (n.discipline || '') : (n.specialty || null) })} />}
       </> : null}
       <AreaSelects areas={areas.data || []} value={v.area_id} onChange={(id) => s('area_id', id)} />

@@ -15,7 +15,7 @@ import { many, one, q } from '../db.js';
 import { personKey } from './personale.js';
 import { mutateStruttura } from './strutture.js';
 import { discKey } from './engine.js';
-import { professione, gruppoRoom, sceltaDa, ALTRO } from '../../contracts/lib/professioni.js';
+import { professione, gruppoRoom, sceltaDa, professioneDaTesto, ALTRO } from '../../contracts/lib/professioni.js';
 
 const DIPENDENTI = ['DIPENDENTE', 'DIRIGENTE'];
 const PROFESSIONISTI = ['LP', 'MEDICO', 'SANITARIO'];
@@ -35,13 +35,21 @@ export function rigaDaHr(p) {
   if (dip && p.ha_contratto) base.orario = { ore: p.weekly_hours != null ? Number(p.weekly_hours) : null, giorni: p.weekly_days != null ? Number(p.weekly_days) : null, max: p.max_daily_hours != null ? Number(p.max_daily_hours) : null };
   if (dip) {
     if (p.staff_category === 'ACCETTAZIONE') return { ...base, tipo: 'accettazione', profilo: null, specialita: null };
+    // v0.99.33: accettazione e attività sanitaria. In Room resta nel personale di accettazione (turni del desk) e in più è personale
+    // sanitario per l'affiancamento dei medici: stesso orario, le due attività in contemporanea
+    if (p.staff_category === 'ACCETTAZIONE_SANITARIA') { const et = p.profession === ALTRO ? p.specialty : p.profession; return { ...base, tipo: 'accettazione', ancheSanitario: true, profilo: et || null, specialita: p.profession === ALTRO ? p.specialty : (p.specialty || p.profession || null) }; }
     if (p.staff_category !== 'SANITARIO') return null;
     const etichetta = p.profession === ALTRO ? p.specialty : p.profession;
     return { ...base, tipo: gruppoRoom(p.profession), profilo: etichetta || null, specialita: p.profession === ALTRO ? p.specialty : (p.specialty || p.profession || null) };
   }
-  const prof = p.lp_profession || null;
+  // v0.99.33 (caso segnalato dal CEO: un'infermiera libera professionista compariva tra i medici): senza professione scelta si legge
+  // quella scritta a mano nella disciplina; se non è riconoscibile la persona NON entra in Room (prima finiva tra i medici, consulenti
+  // non sanitari compresi). Chi era già nel personale della sede resta, segnalato "non risulta in Gestione del Personale".
+  const letta = p.lp_profession ? null : professioneDaTesto(p.lp_discipline);
+  const prof = p.lp_profession || letta?.profession || null;
+  if (!prof) return null;
   const etichetta = prof === ALTRO ? p.lp_discipline : prof;
-  return { ...base, tipo: gruppoRoom(prof), profilo: etichetta || null, specialita: p.lp_specialty || p.lp_discipline || prof || null };
+  return { ...base, tipo: gruppoRoom(prof), profilo: etichetta || null, specialita: p.lp_specialty || letta?.specialty || (letta ? prof : p.lp_discipline) || prof || null };
 }
 
 /** Persone che HR colloca nella sede, già tradotte in righe di Room */
@@ -76,7 +84,8 @@ export function allinea(personale, hr) {
     set(r, 'person_id', h.person_id); set(r, 'nome', h.nome); set(r, 'tipo', h.tipo); set(r, 'daHr', true);
     // anagrafica tutta da HR (CEO, 29/11/2026: "anche i dati anagrafici, tutti, mail inclusa"): rapporto di lavoro ed email
     set(r, 'contratto', h.contratto); set(r, 'contrattoHr', null); set(r, 'email', h.email || null);
-    if (h.tipo === 'sanitario') set(r, 'profilo', h.profilo);
+    if (h.tipo === 'sanitario' || h.ancheSanitario) set(r, 'profilo', h.profilo);
+    set(r, 'ancheSanitario', h.ancheSanitario ? true : null);
     set(r, 'specialitaHr', h.specialita);
     set(r, 'sospeso', h.sospeso ? true : null); set(r, 'sospesoFino', h.sospeso ? h.sospesoFino : null);
     // orario contrattuale: con il contratto registrato in HR vale quello (in Room non si modifica più); senza contratto resta quello di Room
