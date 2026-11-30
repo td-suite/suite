@@ -192,9 +192,75 @@ function Detail() {
         {p.address && <><dt>Residenza</dt><dd>{p.address}{p.zip || p.city ? `, ${[p.zip, p.city].filter(Boolean).join(' ')}` : ''}{p.province ? ` (${p.province})` : ''}</dd></>}
         {p.needs_review && <><dt>Stato</dt><dd><Badge tone="amber">Da verificare</Badge></dd></>}
       </dl></Card>}
+      {isAdmin(user) && <FunzioniPersona p={p} onChange={reload} />}
       {edit && <EditPersonModal p={p} onClose={() => setEdit(false)} onSaved={reload} />}
       {pos && <PersonPositionsModal person={p} onClose={() => setPos(false)} onChange={reload} />}
     </div>
+  );
+}
+
+// v0.99.35 · Una persona, più funzioni: ogni funzione ha la sua mail e il suo accesso. Da qui si aggiunge una funzione, si crea il suo
+// accesso e si unisce un'altra scheda della stessa persona (la mail dell'altra diventa una funzione, il suo utente resta).
+function FunzioniPersona({ p, onChange }) {
+  const toast = useToast();
+  const nav = useNavigate();
+  const f = useApi(`/people/${p.id}/functions`, [p.id]);
+  const [nuova, setNuova] = useState(null);
+  const [unisci, setUnisci] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const omonimi = useApi(unisci ? `/people${qs({ qtext: p.last_name })}` : null, [unisci ? 1 : 0]);
+  const ricarica = () => { f.reload(); onChange?.(); };
+  const fai = async (fn, ok) => { setBusy(true); try { const r = await fn(); if (ok) toast(typeof ok === 'function' ? ok(r) : ok); ricarica(); return r; } catch (e) { toast(e, 'err'); return null; } finally { setBusy(false); } };
+  const righe = f.data || [];
+  const candidati = (Array.isArray(omonimi.data) ? omonimi.data : omonimi.data?.rows || omonimi.data?.items || []).filter((x) => x.id !== p.id);
+  return (
+    <Card title="Funzioni e accessi" icon="users" className="mt2" actions={<div className="row tight"><button className="btn sm ghost" onClick={() => setUnisci({ from_id: '', label: '', label_keep: righe[0]?.label && righe[0].label !== 'Funzione principale' ? righe[0].label : '', anteprima: null })}>Unisci con un'altra scheda</button><button className="btn sm" onClick={() => setNuova({ label: '', email: '', crea_accesso: true })}>+ Funzione</button></div>}>
+      <p className="small muted" style={{ marginTop: 0 }}>Una persona può avere più funzioni, ciascuna con la propria mail e il proprio accesso alla Suite: le autorizzazioni di ogni accesso si danno in Amministrazione &gt; Utenti.</p>
+      {f.loading ? <Skeleton lines={2} /> : (
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Funzione</th><th>Mail</th><th>Accesso</th><th /></tr></thead>
+          <tbody>{righe.map((x) => (
+            <tr key={x.id ?? 'p'}>
+              <td><span className="strong">{x.label}</span>{x.principale && <div className="tiny muted">principale</div>}{x.site_name && <div className="tiny muted">{x.site_name}</div>}</td>
+              <td>{x.email || <span className="muted">nessuna</span>}</td>
+              <td>{x.accesso ? <><Link to={`/admin/users/${x.accesso.user_id}`}>{x.accesso.email}</Link> <Badge tone={x.accesso.status === 'ACTIVE' ? 'green' : 'grey'}>{x.accesso.status === 'ACTIVE' ? 'attivo' : x.accesso.status === 'PENDING' ? 'in attesa' : 'disattivato'}</Badge></> : <span className="muted">nessun accesso</span>}</td>
+              <td className="actions">
+                {!x.accesso && x.email && <button className="btn sm ghost" disabled={busy} onClick={() => fai(() => api.post(x.principale ? `/people/${p.id}/account` : `/people/${p.id}/functions/${x.id}/account`, {}), (r) => (r?.temporaryPassword ? `Accesso creato. Password provvisoria: ${r.temporaryPassword}` : 'Accesso creato'))}>Crea accesso</button>}
+                {!x.principale && <button className="btn sm ghost" disabled={busy} onClick={() => fai(() => api.del(`/people/${p.id}/functions/${x.id}`), 'Funzione tolta')}>Togli</button>}
+              </td>
+            </tr>))}</tbody>
+        </table></div>
+      )}
+      {nuova && (
+        <Modal title="Nuova funzione della persona" onClose={() => setNuova(null)} footer={<><button className="btn ghost" onClick={() => setNuova(null)}>Annulla</button><button className="btn" disabled={busy || nuova.label.trim().length < 2 || !nuova.email.includes('@')} onClick={async () => { const r = await fai(() => api.post(`/people/${p.id}/functions`, { label: nuova.label.trim(), email: nuova.email.trim(), crea_accesso: nuova.crea_accesso }), (x) => (x?.accesso?.temporaryPassword ? `Funzione e accesso creati. Password provvisoria: ${x.accesso.temporaryPassword}` : x?.accesso?.errore ? `Funzione creata; accesso non creato: ${x.accesso.errore}` : 'Funzione aggiunta')); if (r) setNuova(null); }}>Aggiungi</button></>}>
+          <div className="form-grid">
+            <Field label="Funzione" help="es. Accettazione, Referente della sede ospitante"><input value={nuova.label} onChange={(e) => setNuova({ ...nuova, label: e.target.value })} autoFocus /></Field>
+            <Field label="Mail della funzione" help="Diversa dalla mail principale e non usata da altri"><input type="email" value={nuova.email} onChange={(e) => setNuova({ ...nuova, email: e.target.value })} /></Field>
+          </div>
+          <label className="check" style={{ marginTop: 10 }}><input type="checkbox" checked={nuova.crea_accesso} onChange={(e) => setNuova({ ...nuova, crea_accesso: e.target.checked })} /> Crea subito l'accesso con questa mail e invia l'invito</label>
+        </Modal>
+      )}
+      {unisci && (
+        <Modal title={`Unisci un'altra scheda in ${fullName(p)}`} wide onClose={() => setUnisci(null)} footer={<><button className="btn ghost" onClick={() => setUnisci(null)}>Annulla</button>
+          {!unisci.anteprima ? <button className="btn" disabled={busy || !unisci.from_id} onClick={async () => { setBusy(true); try { const a = await api.post(`/people/${p.id}/merge`, { from_id: Number(unisci.from_id), label: unisci.label.trim() || undefined, label_keep: unisci.label_keep.trim() || undefined, dry: true, nomi_diversi_ok: unisci.nomi_diversi_ok }); setUnisci({ ...unisci, anteprima: a }); } catch (e) { toast(e, 'err'); } setBusy(false); }}>Anteprima</button>
+            : <button className="btn danger" disabled={busy} onClick={async () => { const r = await fai(() => api.post(`/people/${p.id}/merge`, { from_id: Number(unisci.from_id), label: unisci.label.trim() || undefined, label_keep: unisci.label_keep.trim() || undefined, nomi_diversi_ok: unisci.nomi_diversi_ok }), 'Schede unite'); if (r) { setUnisci(null); nav(`/people/${p.id}`); } }}>Unisci in modo definitivo</button>}</>}>
+          <p className="small muted" style={{ marginTop: 0 }}>Serve quando la stessa persona è stata inserita due volte, una per funzione. Resta questa scheda; la mail dell'altra diventa una funzione, il suo accesso resta com'è con le sue autorizzazioni, e tutto ciò che era collegato all'altra scheda passa a questa. L'altra scheda viene eliminata: l'operazione non si annulla.</p>
+          <div className="form-grid">
+            <Field label="Scheda da assorbire" help="Persone con lo stesso cognome"><select value={unisci.from_id} onChange={(e) => setUnisci({ ...unisci, from_id: e.target.value, anteprima: null })}><option value="">Scegli…</option>{candidati.map((x) => <option key={x.id} value={x.id}>{fullName(x)} · {x.email || 'senza mail'} · scheda n. {x.id}</option>)}</select></Field>
+            <Field label="Funzione della scheda assorbita" help="es. Accettazione"><input value={unisci.label} onChange={(e) => setUnisci({ ...unisci, label: e.target.value, anteprima: null })} /></Field>
+            <Field label="Funzione di questa scheda" help="es. Referente della sede ospitante (facoltativo)"><input value={unisci.label_keep} onChange={(e) => setUnisci({ ...unisci, label_keep: e.target.value, anteprima: null })} /></Field>
+          </div>
+          <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={!!unisci.nomi_diversi_ok} onChange={(e) => setUnisci({ ...unisci, nomi_diversi_ok: e.target.checked, anteprima: null })} /> I nomi sono scritti in modo diverso ma è la stessa persona</label>
+          {unisci.anteprima && <div className="alert info" style={{ marginTop: 12 }}><div>
+            <div><strong>Resta:</strong> {unisci.anteprima.tenuta.nome} · {unisci.anteprima.tenuta.email || 'senza mail'}</div>
+            <div><strong>Viene assorbita:</strong> {unisci.anteprima.assorbita.nome} · {unisci.anteprima.assorbita.email || 'senza mail'} (scheda n. {unisci.anteprima.assorbita.id})</div>
+            {unisci.anteprima.nuova_funzione && <div><strong>Nuova funzione:</strong> {unisci.anteprima.nuova_funzione.label} · {unisci.anteprima.nuova_funzione.email}</div>}
+            <div><strong>Accessi che passano a questa persona:</strong> {unisci.anteprima.utenti_spostati.length ? unisci.anteprima.utenti_spostati.map((u) => u.email).join(', ') : 'nessuno'}</div>
+            <div><strong>Dati collegati che passano a questa persona:</strong> {unisci.anteprima.riferimenti.length ? unisci.anteprima.riferimenti.map((r) => `${r.tabella} (${r.righe})`).join(', ') : 'nessuno'}{unisci.anteprima.sedi_room.length ? ` · personale di ${unisci.anteprima.sedi_room.length} ${unisci.anteprima.sedi_room.length === 1 ? 'sede' : 'sedi'} in Room Planning` : ''}</div>
+          </div></div>}
+        </Modal>
+      )}
+    </Card>
   );
 }
 

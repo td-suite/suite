@@ -54,7 +54,7 @@ export function rigaDaHr(p) {
 
 /** Persone che HR colloca nella sede, già tradotte in righe di Room */
 export async function personaleDaHr(sedeId, idsRighe = null) {
-  if (idsRighe == null) idsRighe = ((await one('SELECT data FROM site_ext WHERE site_id=$1', [Number(sedeId)]))?.data?.personale || []).filter((r) => r?.tipo === 'accettazione' && r.person_id != null).map((r) => r.person_id);
+  if (idsRighe == null) idsRighe = ((await one('SELECT data FROM site_ext WHERE site_id=$1', [Number(sedeId)]))?.data?.personale || []).filter((r) => r?.tipo === 'accettazione' && r.person_id != null).map((r) => ({ person_id: r.person_id, utente_id: r.utente_id }));
   if (!(await hrPronto())) return null;   // Gestione del Personale non ancora travasata: Room resta com'è
   const rows = await many(`SELECT p.id, p.kind, p.last_name, p.first_name, p.email, x.staff_category, x.profession, x.specialty,
         l.profession AS lp_profession, l.specialty AS lp_specialty, l.discipline AS lp_discipline,
@@ -67,14 +67,22 @@ export async function personaleDaHr(sedeId, idsRighe = null) {
   const out = rows.map(rigaDaHr).filter(Boolean);
   // v0.99.34 (CEO): fa parte dell'organico della sede anche un UTENTE ESTERNO scelto da Room (il gestore del punto che svolge
   // l'accettazione). Non è in Gestione del Personale: vale finché la persona è un esterno attivo con un utente attivo.
-  const ids = [...new Set((idsRighe || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].filter((id) => !out.some((x) => x.person_id === id));
-  if (ids.length) for (const e of await esterni({ ids })) out.push({ person_id: e.id, nome: e.nome, tipo: 'accettazione', contratto: 'lp', email: e.email || null, sospeso: false, sospesoFino: null, esterno: true, profilo: null, specialita: null });
+  // ogni riga può indicare l'accesso scelto (utente_id): la mail della riga è quella di quella funzione
+  const scelto = new Map((idsRighe || []).filter((x) => x && typeof x === 'object').map((x) => [Number(x.person_id), Number(x.utente_id) || null]));
+  const ids = [...new Set((idsRighe || []).map((x) => Number(x && typeof x === 'object' ? x.person_id : x)).filter((n) => Number.isInteger(n) && n > 0))].filter((id) => !out.some((x) => x.person_id === id));
+  if (ids.length) for (const e of await esterni({ ids })) out.push({ person_id: e.id, nome: e.nome, tipo: 'accettazione', contratto: 'lp', email: (e.accessi || []).find((a) => a.user_id === scelto.get(e.id))?.email || e.email || (e.accessi || [])[0]?.email || null, sospeso: false, sospesoFino: null, esterno: true, profilo: null, specialita: null });
   return out;
 }
 
-/** Utenti esterni attivi (persona ESTERNO attiva con un utente attivo). ids: solo quelli; sedeId: prima quelli della sede. */
+/**
+ * Utenti esterni attivi (persona ESTERNO attiva con almeno un utente attivo). ids: solo quelle persone; sedeId: prima quelle della sede.
+ * v0.99.35: una persona può avere più funzioni, ognuna con la sua mail e il suo accesso: `accessi` le elenca tutte, così in Room si
+ * sceglie la funzione (di norma "Accettazione") e le comunicazioni vanno a quella mail.
+ */
 export async function esterni({ ids = null, sedeId = null } = {}) {
-  return many(`SELECT p.id, trim(coalesce(p.last_name, '') || ' ' || coalesce(p.first_name, '')) AS nome, p.email, p.site_id, o.name AS organizzazione, (p.site_id = $2) AS di_questa_sede
+  return many(`SELECT p.id, trim(coalesce(p.last_name, '') || ' ' || coalesce(p.first_name, '')) AS nome, p.email, p.site_id, o.name AS organizzazione, (p.site_id = $2) AS di_questa_sede,
+        (SELECT json_agg(json_build_object('user_id', u.id, 'email', u.email, 'funzione', coalesce(f.label, p.function_label, p.job_title)) ORDER BY u.id)
+           FROM public.users u LEFT JOIN public.person_functions f ON f.id = u.function_id WHERE u.person_id = p.id AND u.status = 'ACTIVE') AS accessi
       FROM public.people p LEFT JOIN public.organizations o ON o.id = p.organization_id
      WHERE p.kind = 'ESTERNO' AND p.status = 'ATTIVO' AND ($1::int[] IS NULL OR p.id = ANY($1::int[]))
        AND EXISTS (SELECT 1 FROM public.users u WHERE u.person_id = p.id AND u.status = 'ACTIVE')

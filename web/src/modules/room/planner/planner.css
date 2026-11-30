@@ -166,3 +166,17 @@
 .rp .modal.persona > .grid2{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 24px}
 .rp .modal.persona input:disabled{background:#F0F6F7;color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:default}
 @media (max-width: 900px){ .rp .modal.persona{grid-template-columns:1fr} }
+
+/* v0.99.36 · finestra dell'ambulatorio in orizzontale: a sinistra identità, specialità, regole d'uso, attrezzature e note; a destra gli orari */
+.rp .modal.ambulatorio{max-width:1240px;width:96vw}
+.rp .amb-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 32px;align-items:start}
+.rp .amb-col{min-width:0}
+.rp .amb-col + .amb-col{border-left:1px solid var(--line,#DCE6E8);padding-left:32px}
+.rp .amb-col > :first-child{margin-top:0 !important}
+@media (max-width: 980px){ .rp .amb-cols{grid-template-columns:1fr} .rp .amb-col + .amb-col{border-left:0;padding-left:0;border-top:1px solid var(--line,#DCE6E8);padding-top:14px;margin-top:10px} }
+/* orari più fitti nelle finestre larghe (ambulatorio e persona): sette giorni e due orari stanno in una schermata */
+.rp .modal.ambulatorio .avrow, .rp .modal.persona .avrow{padding:2px 0;grid-template-columns:40px 1fr;align-items:center}
+.rp .modal.ambulatorio .avrow .dn, .rp .modal.persona .avrow .dn{padding-top:0}
+.rp .modal.ambulatorio .avrow .rng, .rp .modal.persona .avrow .rng{padding:3px 6px}
+.rp .modal.ambulatorio .avrow input[type=time], .rp .modal.persona .avrow input[type=time]{padding:4px 8px;min-height:0;height:30px;font-size:13px}
+.rp .modal.ambulatorio .amb-col > div{margin-top:8px}

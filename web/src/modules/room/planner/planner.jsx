@@ -1121,7 +1121,7 @@ function RoomEditor({
     className: "modal-bg",
     onClick: onClose
   }, React.createElement("div", {
-    className: "modal",
+    className: "modal ambulatorio",
     onClick: e => e.stopPropagation()
   }, React.createElement("div", {
     className: "rowline",
@@ -1139,6 +1139,10 @@ function RoomEditor({
     className: "btn sm",
     onClick: onClose
   }, "Chiudi")), React.createElement("div", {
+    className: "amb-cols"
+  }, React.createElement("div", {
+    className: "amb-col"
+  }, React.createElement("div", {
     className: "grid3"
   }, React.createElement(Field, {
     l: "Nome"
@@ -1229,7 +1233,30 @@ function RoomEditor({
   }, '(' + str.personale.filter(p => p.tipo === 'medico' && p.roomMode === 'req' && p.roomId === r.id && p.nome.trim()).length + ' medici vincolati)')), React.createElement("div", {
     className: "note",
     style: { marginTop: 4 }
-  }, r.soloVincolati ? 'La programmazione oraria include solo i medici che hanno questo ambulatorio come assegnazione obbligatoria (Personale → Ambulatorio → Obbligatorio). Tutti gli altri medici non vengono allocati qui.' : 'Se attivo, l\'ambulatorio è riservato ai soli medici con vincolo obbligatorio di assegnazione a questa stanza.'))), isPrelievi(r) && React.createElement(Field, {
+  }, r.soloVincolati ? 'La programmazione oraria include solo i medici che hanno questo ambulatorio come assegnazione obbligatoria (Personale → Ambulatorio → Obbligatorio). Tutti gli altri medici non vengono allocati qui.' : 'Se attivo, l\'ambulatorio è riservato ai soli medici con vincolo obbligatorio di assegnazione a questa stanza.'))), React.createElement(Field, {
+    l: "Attrezzature assegnate",
+    style: {
+      marginTop: 10
+    }
+  }, React.createElement(ChipPicker, {
+    value: r.attrezzature,
+    onChange: v => set(x => x.attrezzature = v),
+    options: EQUIP,
+    extra: str.extraEquip || [],
+    onExtraChange: v => upd(x => x.extraEquip = v),
+    addLabel: "+ altra attrezzatura, Invio"
+  })), React.createElement(Field, {
+    l: "Note",
+    style: {
+      marginTop: 10
+    }
+  }, React.createElement("textarea", {
+    rows: "2",
+    value: r.note,
+    onChange: e => set(x => x.note = e.target.value)
+  }))), React.createElement("div", {
+    className: "amb-col"
+  }, isPrelievi(r) && React.createElement(Field, {
     l: "Orario attività Punto Prelievi",
     style: {
       marginTop: 10
@@ -1244,18 +1271,6 @@ function RoomEditor({
     onChange: v => set(x => x.prelievi = v),
     hours: str.hours
   })), React.createElement(Field, {
-    l: "Attrezzature assegnate",
-    style: {
-      marginTop: 10
-    }
-  }, React.createElement(ChipPicker, {
-    value: r.attrezzature,
-    onChange: v => set(x => x.attrezzature = v),
-    options: EQUIP,
-    extra: str.extraEquip || [],
-    onExtraChange: v => upd(x => x.extraEquip = v),
-    addLabel: "+ altra attrezzatura, Invio"
-  })), React.createElement(Field, {
     l: "Disponibilità settimanale dell'ambulatorio",
     style: {
       marginTop: 10
@@ -1264,16 +1279,7 @@ function RoomEditor({
     value: r.disp,
     onChange: v => set(x => x.disp = v),
     hours: str.hours
-  })), React.createElement(Field, {
-    l: "Note",
-    style: {
-      marginTop: 10
-    }
-  }, React.createElement("textarea", {
-    rows: "2",
-    value: r.note,
-    onChange: e => set(x => x.note = e.target.value)
-  }))));
+  }))))));
 }
 function AmbulatoriTab({
   str,
@@ -1780,8 +1786,10 @@ function SceltaEsterno({ str, onClose, onPick }) {
     lista && lista.length === 0 && React.createElement("div", { className: "empty" }, "Nessun utente esterno attivo. Si creano in Amministrazione > Utenti."),
     lista && lista.map(e => React.createElement("div", { className: "list-item", key: e.id }, React.createElement("div", { style: { flex: 1 } },
       React.createElement("div", { className: "ti" }, e.nome, " ", e.di_questa_sede && React.createElement("span", { className: "pill grn" }, "di questa sede")),
-      React.createElement("div", { className: "su" }, [e.organizzazione, e.email].filter(Boolean).join(' · '))),
-      gia(e.id) ? React.createElement("span", { className: "note" }, "già nel personale") : React.createElement("button", { className: "btn sm pri", onClick: () => onPick(e) }, "Aggiungi"))),
+      React.createElement("div", { className: "su" }, [e.organizzazione, (e.accessi || []).map(a => (a.funzione ? a.funzione + ': ' : '') + a.email).join(' · ') || e.email].filter(Boolean).join(' · '))),
+      gia(e.id) ? React.createElement("span", { className: "note" }, "già nel personale") : (e.accessi || []).length > 1
+        ? React.createElement("div", { style: { display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' } }, React.createElement("span", { className: "note" }, "Con quale funzione?"), e.accessi.map(a => React.createElement("button", { key: a.user_id, className: "btn sm pri", title: a.email, onClick: () => onPick({ ...e, email: a.email, utente_id: a.user_id }) }, a.funzione || a.email)))
+        : React.createElement("button", { className: "btn sm pri", onClick: () => onPick({ ...e, email: (e.accessi || [])[0]?.email || e.email, utente_id: (e.accessi || [])[0]?.user_id || null }) }, "Aggiungi"))),
     React.createElement("div", { style: { textAlign: 'right', marginTop: 12 } }, React.createElement("button", { className: "btn", onClick: onClose }, "Chiudi"))));
 }
 function PersonaleTab({
@@ -1832,7 +1840,7 @@ function PersonaleTab({
       upd(s => {
         if (s.personale.some(x => Number(x.person_id) === e.id)) return;
         const n = newPerson('accettazione');
-        Object.assign(n, { nome: e.nome, person_id: e.id, contratto: 'lp', esterno: true, daHr: true, email: e.email || null, disp: dispFromHours(s.hours) });
+        Object.assign(n, { nome: e.nome, person_id: e.id, utente_id: e.utente_id || null, contratto: 'lp', esterno: true, daHr: true, email: e.email || null, disp: dispFromHours(s.hours) });
         s.personale.push(n);
       });
       setEsterni(false);

@@ -100,7 +100,7 @@ r.put('/:id', ah(async (req, res) => {
   const newVersion = version + 1;
   // v0.99.20: chi è nel personale lo decide Gestione del Personale. Il documento che arriva dal client viene riallineato prima del
   // salvataggio: nessuno si aggiunge o cambia sezione da qui, restano solo le impostazioni proprie di Room
-  try { const { personaleDaHr, allinea } = await import('../lib/personaleHr.js'); const hr = await personaleDaHr(id, (data.personale || []).filter((x) => x?.tipo === 'accettazione' && x.person_id != null).map((x) => x.person_id)); if (hr) data.personale = allinea(data.personale, hr).personale; } catch (e) { console.error('[room] allineamento personale', e.message); }
+  try { const { personaleDaHr, allinea } = await import('../lib/personaleHr.js'); const hr = await personaleDaHr(id, (data.personale || []).filter((x) => x?.tipo === 'accettazione' && x.person_id != null).map((x) => ({ person_id: x.person_id, utente_id: x.utente_id }))); if (hr) data.personale = allinea(data.personale, hr).personale; } catch (e) { console.error('[room] allineamento personale', e.message); }
   const ext = extData(data, site);   // B3: senza la copia degli orari della sede
   await tx(async (c) => {
     await c.query(`INSERT INTO site_ext (site_id, data, version, updated_by) VALUES ($1,$2,$3,$4)

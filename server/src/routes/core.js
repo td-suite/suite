@@ -2,6 +2,7 @@
 import { getSetting, normName } from '../lib/util.js';
 import { getCompany, COMPANY_FIELDS, companyOrgId, propostaCompanyOrg, orgFieldsFromCompany, aggiornaOrgTd } from '../lib/company.js';
 import { ensureUserForPerson, autoAccountForPerson, createMissingAccounts, syncUserFromPerson } from '../lib/accounts.js';
+import { funzioniDi, aggiungiFunzione, togliFunzione, unisciPersone } from '../lib/funzioni.js';
 import { syncPositionFromPerson, ensureSiteNodes } from './orgcat.js';
 import { geocodeAddress, autoGeocodeSite } from '../lib/geocode.js';
 import { applyCentralino } from '../lib/centralino.js';
@@ -390,6 +391,48 @@ r.post('/people/:id/account', requireAdmin, ah(async (req, res) => {
     res.status(out.created ? 201 : 200).json({ user_id: out.user.id, created: out.created, provider: out.provider, temporaryPassword: out.temporaryPassword });
   } catch (e) { throw bad(e.message); }
 }));
+// ---- v0.99.35 · Funzioni della persona: una persona, più funzioni, ciascuna con la propria mail e il proprio accesso
+r.get('/people/:id/functions', requireAdmin, ah(async (req, res) => { res.json(await funzioniDi(Number(req.params.id))); }));
+r.post('/people/:id/functions', requireAdmin, ah(async (req, res) => {
+  const b = parse(z.object({ label: z.string().trim().min(2).max(120), email: z.string().trim().email(), site_id: z.number().int().nullable().optional(), crea_accesso: z.boolean().optional(), send_invite: z.boolean().optional() }), req.body);
+  const id = Number(req.params.id);
+  const f = await aggiungiFunzione(id, b, req.user);
+  await audit(req, 'PERSON_FUNCTION_ADDED', { entity: 'person', entityId: id, label: `${b.label} · ${f.email}`, data: { function_id: f.id } });
+  let accesso = null;
+  if (b.crea_accesso) { try { const out = await ensureUserForPerson(id, { actor: req.user, onlyIfActive: false, sendInvite: b.send_invite !== false, functionId: f.id }); accesso = { user_id: out.user.id, created: out.created, temporaryPassword: out.temporaryPassword }; } catch (e) { accesso = { errore: e.message }; } }
+  res.status(201).json({ ...f, accesso });
+}));
+r.put('/people/:id/function-label', requireAdmin, ah(async (req, res) => {
+  const b = parse(z.object({ label: z.string().trim().max(120).nullable() }), req.body);
+  const r2 = await q('UPDATE people SET function_label=$2, updated_at=now() WHERE id=$1', [Number(req.params.id), b.label || null]);
+  if (!r2.rowCount) throw notFound();
+  res.json({ ok: true });
+}));
+r.post('/people/:id/functions/:fid/account', requireAdmin, ah(async (req, res) => {
+  try {
+    const out = await ensureUserForPerson(Number(req.params.id), { actor: req.user, onlyIfActive: false, sendInvite: req.body?.send_invite !== false, functionId: Number(req.params.fid) });
+    res.status(out.created ? 201 : 200).json({ user_id: out.user.id, created: out.created, provider: out.provider, temporaryPassword: out.temporaryPassword });
+  } catch (e) { throw bad(e.message); }
+}));
+r.delete('/people/:id/functions/:fid', requireAdmin, ah(async (req, res) => {
+  const f = await togliFunzione(Number(req.params.id), Number(req.params.fid));
+  await audit(req, 'PERSON_FUNCTION_REMOVED', { entity: 'person', entityId: Number(req.params.id), label: `${f.label} · ${f.email}` });
+  res.json({ ok: true });
+}));
+// Unisce un'altra scheda della stessa persona in questa: la mail dell'altra diventa una funzione, il suo utente resta. dry: anteprima.
+r.post('/people/:id/merge', requireAdmin, ah(async (req, res) => {
+  const b = parse(z.object({ from_id: z.number().int().positive(), label: z.string().trim().max(120).optional(), label_keep: z.string().trim().max(120).optional(), dry: z.boolean().optional(), nomi_diversi_ok: z.boolean().optional() }), req.body);
+  const id = Number(req.params.id);
+  const out = await unisciPersone(id, b.from_id, b, req.user);
+  if (!out.dry) {
+    await removeFromIndex('person', b.from_id).catch(() => {});
+    await syncUserFromPerson(id).catch(() => {});
+    await indexPersonById(id).catch(() => {});
+    await audit(req, 'PEOPLE_MERGED', { entity: 'person', entityId: id, label: `${out.assorbita.nome} (#${out.assorbita.id}) unita a #${id}`, data: out });
+  }
+  res.json(out);
+}));
+
 // ---- Eliminazioni (amministratori). Un elemento referenziato da dati operativi non si elimina: si disattiva.
 async function moduleRefs(table, col, id, estensioni = null) {
   // tabelle di qualsiasi schema (moduli compresi) con FK verso public.<table>: quante righe puntano a questo id

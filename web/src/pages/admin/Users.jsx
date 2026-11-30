@@ -68,7 +68,7 @@ export function UsersList() {
               <td><Badge tone={u.level === 'USER' ? 'grey' : u.level === 'OWNER' ? 'teal' : 'blue'}>{LEVEL[u.level]}</Badge></td>
               <td><Badge tone={STATUS_TONE[u.status]}>{STATUS[u.status]}</Badge></td>
               <td className="small">{PROVIDER[u.auth_provider]}{u.totp_enabled && <div className="tiny muted">TOTP attivo</div>}</td>
-              <td className="small">{u.site_name || <span className="faint">nessuna sede</span>}{u.organization_name && <div className="tiny muted">{u.organization_name}{u.is_external && <> <Badge tone="amber">esterno</Badge></>}</div>}{!u.organization_name && u.is_external && <div><Badge tone="amber">esterno</Badge></div>}</td>
+              <td className="small">{u.function_label && <div><Badge tone="blue">{u.function_label}</Badge></div>}{u.site_name || <span className="faint">nessuna sede</span>}{u.organization_name && <div className="tiny muted">{u.organization_name}{u.is_external && <> <Badge tone="amber">esterno</Badge></>}</div>}{!u.organization_name && u.is_external && <div><Badge tone="amber">esterno</Badge></div>}</td>
               <td className="small"><span>{active.length} modul{active.length === 1 ? 'o' : 'i'}</span>{proposed > 0 && <div><Badge tone="mauve">{proposed} propost{proposed === 1 ? 'a' : 'e'} da confermare</Badge></div>}</td>
               <td className="small nowrap">{u.last_login_at ? timeAgo(u.last_login_at) : <span className="faint">mai</span>}</td>
               <td className="actions" onClick={(e) => e.stopPropagation()}>{u.level !== 'OWNER' && (u.level !== 'ADMIN' || isOwner(me)) && <button className="iconbtn danger" aria-label="Elimina accesso" title="Elimina accesso" onClick={() => setConfirmDel(u)}><Icon name="trash" /></button>}</td>

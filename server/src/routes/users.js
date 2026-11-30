@@ -69,7 +69,7 @@ r.get('/users', requireAdmin, ah(async (req, res) => {
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const total = (await one(`SELECT count(*)::int AS n FROM users u ${w}`, params)).n;
   const rows = await many(
-    `SELECT u.id, u.email, u.full_name, u.title, u.level, u.status, u.auth_provider, u.totp_enabled, u.last_login_at, u.created_at, u.site_id, u.organization_id, u.person_id,
+    `SELECT u.id, u.email, u.full_name, u.title, u.level, u.status, u.auth_provider, u.totp_enabled, u.last_login_at, u.created_at, u.site_id, u.organization_id, u.person_id, u.function_id, (SELECT f.label FROM person_functions f WHERE f.id=u.function_id) AS function_label,
             o.name AS organization_name, o.kind AS organization_kind, s.name AS site_name, p.area AS person_area, p.job_title AS person_job_title, p.kind AS person_kind,
             (u.level = 'USER' AND (u.is_external OR (coalesce(o.kind, '') NOT IN ('GRUPPO','SOCIETA') AND NOT (lower(split_part(u.email, '@', 2)) = ANY(${p(config.autoInternalDomains)}::text[]))))) AS is_external,
             (SELECT json_agg(json_build_object('module_key', g.module_key, 'profile', g.profile, 'proposed', g.proposed) ORDER BY g.module_key) FROM grants g WHERE g.user_id=u.id) AS grants
@@ -110,8 +110,11 @@ export async function createUserAccount(req, b) {
   const email = b.email.toLowerCase();
   if (await one('SELECT 1 FROM users WHERE lower(email)=$1', [email])) throw bad('Esiste già un utente con questa email');
   // Ogni utente è una persona dell'anagrafica: l'email deve corrispondere a una persona (Amministrazione > Persone o Gestione del personale)
-  const personRow = await one('SELECT id, first_name, last_name, site_id, organization_id FROM people WHERE lower(email)=$1 ORDER BY id LIMIT 1', [email]);
-  if (!personRow) throw bad('Nessuna persona con questa email: crea prima la persona in Persone (o in Gestione del personale), poi l\'accesso');
+  // v0.99.35: l'email può essere quella principale della persona oppure quella di una sua funzione (una persona, due funzioni, due accessi)
+  const trovata = await (await import('../lib/funzioni.js')).personaDaEmail(email);
+  const personRow = trovata?.person;
+  if (!personRow) throw bad('Nessuna persona con questa email: crea prima la persona in Persone (o in Gestione del personale), poi l\'accesso. Per una seconda funzione della stessa persona aggiungi la funzione con la sua mail nella scheda della persona');
+  b.function_id = trovata.function_id;
   b.person_id = personRow.id; b.first_name = personRow.first_name; b.last_name = personRow.last_name; if (b.site_id == null) b.site_id = personRow.site_id;
   if (b.organization_id == null) b.organization_id = personRow.organization_id;   // la Legal entity della persona (esterni)
   const internal = config.autoInternalDomains.includes(email.split('@')[1]);
@@ -129,6 +132,7 @@ export async function createUserAccount(req, b) {
        VALUES ($1,$2,$15,$16,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       [email, nm.full_name, b.title || null, b.phone || null, b.level || 'USER', b.status || 'ACTIVE', provider, b.organization_id ?? null, b.site_id ?? null, b.person_id ?? null, b.lang || 'it',
         plain ? await bcrypt.hash(plain, 12) : null, Boolean(plain), req.user.id, nm.first_name, nm.last_name]);
+    if (b.function_id) { await c.query('UPDATE users SET function_id=$2 WHERE id=$1', [u.id, b.function_id]); u.function_id = b.function_id; }
     for (const g of b.grants || []) {
       const { rows: [gr] } = await c.query(`INSERT INTO grants (user_id, module_key, profile, created_by) VALUES ($1,$2,$3,$4) RETURNING id`, [u.id, g.module_key, g.profile, req.user.id]);
       for (const s of g.scopes || []) await c.query('INSERT INTO grant_scopes (grant_id, scope_type, scope_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [gr.id, s.type, s.id]);

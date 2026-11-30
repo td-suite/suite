@@ -243,6 +243,10 @@ function computePlan(str) {
     const md = medDisc(m);
     return !md.length || r.discipline.length === 0 || isPrelievi(r) || discComuni(md, r.discipline);
   };
+  // v0.99.36 (caso Labronica #1): nelle fasce dei prelievi l'ambulatorio è riservato ai prelievi. Chi ha come specialità proprio
+  // "Punto Prelievi" È quell'attività: per lui le fasce dei prelievi sono disponibili, per tutti gli altri restano escluse.
+  const fazPrelievi = m => discComuni(medDisc(m), [PRELIEVI]);
+  const availFor = (m, r, d) => isPrelievi(r) && fazPrelievi(m) ? (open[d] ? intersectM(rangesM(r.disp[d]), open[d]) : []) : roomAvail[r.id][d];
   const reqRoom = m => m.roomMode === 'req' && m.roomId ? str.ambulatori.find(r => r.id === m.roomId) : null;
   const prefRoom = m => m.roomMode !== 'req' && m.roomId ? m.roomId : null;
   const compat = m => {
@@ -259,7 +263,7 @@ function computePlan(str) {
       let full = 0, cov = 0, tot = 0;
       for (let d = 0; d < 7; d++) {
         if (!open[d]) continue;
-        const free = subtractM(roomAvail[r.id][d], bR(r.id, d));
+        const free = subtractM(availFor(m, r, d), bR(r.id, d));
         for (const [s, e] of intersectM(rangesM(m.disp[d]), open[d])) {
           if (e - s < 30) continue;
           tot++;
@@ -289,7 +293,7 @@ function computePlan(str) {
         if (e - s < 30) continue;
         let best = null;
         for (const r of rooms) {
-          const free = subtractM(roomAvail[r.id][d], bR(r.id, d));
+          const free = subtractM(availFor(m, r, d), bR(r.id, d));
           const full = free.some(([a, b]) => a <= s && b >= e);
           if (full) {
             const sc = [1, prefRoom(m) === r.id ? 1 : 0, dOK(m, r) ? 1 : 0, -r.attrezzature.length, -(+r.mq || 0)];
@@ -319,7 +323,7 @@ function computePlan(str) {
           if (reqRoom(m) || single) {
             const rq = reqRoom(m) || single.room;
             const lab = reqRoom(m) ? ' (obbligatorio)' : ' (ambulatorio unico per tutta la programmazione)';
-            reason = intersectM(roomAvail[rq.id][d], [s, e]).length === 0 ? rq.nome + lab + ' non disponibile ' + DAYS[d] + ' ' + m2t(s) + '-' + m2t(e) : rq.nome + lab + ' già occupato ' + DAYS[d] + ' ' + m2t(s) + '-' + m2t(e);
+            reason = intersectM(availFor(m, rq, d), [s, e]).length === 0 ? rq.nome + lab + ' non disponibile ' + DAYS[d] + ' ' + m2t(s) + '-' + m2t(e) : rq.nome + lab + ' già occupato ' + DAYS[d] + ' ' + m2t(s) + '-' + m2t(e);
           } else if (rooms.length === 0) {
             const missing = new Set();
             str.ambulatori.forEach(r => {
@@ -329,7 +333,7 @@ function computePlan(str) {
             });
             const onlyBound = str.ambulatori.length > 0 && str.ambulatori.every(r => r.soloVincolati || !eqOK(m, r) || !(dOK(m, r) || !roomExclusive(r))) && str.ambulatori.some(r => r.soloVincolati && eqOK(m, r) && (dOK(m, r) || !roomExclusive(r)));
             reason = str.ambulatori.length === 0 ? 'nessun ambulatorio configurato' : onlyBound ? 'gli ambulatori compatibili sono riservati ai medici vincolati (impostare l\'assegnazione obbligatoria o togliere la riserva)' : missing.size ? 'nessun ambulatorio con: ' + [...missing].join(', ') : 'nessun ambulatorio compatibile con la disciplina';
-          } else if (rooms.every(r => intersectM(roomAvail[r.id][d], [s, e]).length === 0)) {
+          } else if (rooms.every(r => intersectM(availFor(m, r, d), [s, e]).length === 0)) {
             reason = 'ambulatori compatibili non disponibili ' + DAYS[d] + ' ' + m2t(s) + '-' + m2t(e);
           } else reason = 'ambulatori compatibili già occupati ' + DAYS[d] + ' ' + m2t(s) + '-' + m2t(e);
           unassigned.push({
@@ -391,7 +395,7 @@ function computePlan(str) {
   }
   assigns.sort((a, b) => a.d - b.d || a.s - b.s || byId[a.roomId].nome.localeCompare(byId[b.roomId].nome));
   const prelievi = [];
-  for (const r of str.ambulatori) for (let d = 0; d < 7; d++) if (open[d]) for (const [a, b] of intersectM(prelieviRanges(r, d), open[d])) prelievi.push({
+  for (const r of str.ambulatori) for (let d = 0; d < 7; d++) if (open[d]) for (const [a, b] of subtractM(intersectM(prelieviRanges(r, d), open[d]), assigns.filter(x => x.roomId === r.id && x.d === d).map(x => [x.s, x.e]))) prelievi.push({   // le fasce coperte da chi fa i prelievi sono già un'assegnazione: non si contano due volte
     roomId: r.id,
     d,
     s: a,
@@ -406,7 +410,7 @@ function computePlan(str) {
       const base = roomAvail[r.id][d];
       avail += sumM(base);
       const bz = busyRoom[r.id] && busyRoom[r.id][d] ? busyRoom[r.id][d] : [];
-      busy += sumM(mergeM(bz));
+      busy += sumM(mergeM(bz).flatMap(seg => intersectM(base, seg)));   // l'occupazione nelle fasce dei prelievi non conta sulla disponibilità residua
       for (const [a, b] of subtractM(base, bz)) if (b - a >= 30) free.push({
         roomId: r.id,
         d,
@@ -814,11 +818,11 @@ function computePlan(str) {
   });
   for (const u of unassigned) crit.push({
     lv: 'alta',
-    t: 'Dott. ' + byId[u.medId].nome + ' non allocabile (' + DAYS[u.d] + ' ' + m2t(u.s) + '-' + m2t(u.e) + '): ' + u.reason + '.'
+    t: byId[u.medId].nome + ' non allocabile (' + DAYS[u.d] + ' ' + m2t(u.s) + '-' + m2t(u.e) + '): ' + u.reason + '.'
   });
   for (const a of assigns) if (a.partial) crit.push({
     lv: 'media',
-    t: 'Dott. ' + byId[a.medId].nome + ': disponibilità ' + DAYS[a.d] + ' ' + m2t(a.orig[0]) + '-' + m2t(a.orig[1]) + ' allocata solo parzialmente (' + m2t(a.s) + '-' + m2t(a.e) + ') in ' + byId[a.roomId].nome + '.'
+    t: byId[a.medId].nome + ': disponibilità ' + DAYS[a.d] + ' ' + m2t(a.orig[0]) + '-' + m2t(a.orig[1]) + ' allocata solo parzialmente (' + m2t(a.s) + '-' + m2t(a.e) + ') in ' + byId[a.roomId].nome + '.'
   });
   for (const r of str.ambulatori) {
     const st = roomStats[r.id];

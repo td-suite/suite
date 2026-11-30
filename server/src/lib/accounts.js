@@ -50,16 +50,22 @@ export async function proposeGrantsFromArea(userId, area, createdBy) {
  * opts: { sendInvite (default true), level ('USER'), actor (utente che agisce, per audit), onlyIfActive (default true) }
  */
 export async function ensureUserForPerson(personId, opts = {}) {
-  const { sendInvite = true, level = 'USER', actor = null, onlyIfActive = true } = opts;
+  const { sendInvite = true, level = 'USER', actor = null, onlyIfActive = true, functionId = null } = opts;
   const p = await one('SELECT * FROM people WHERE id=$1', [personId]);
   if (!p) throw new Error('Persona non trovata');
+  // v0.99.35: accesso di una funzione in più della persona (una persona, due funzioni, due mail, due accessi): stessa persona,
+  // mail e sede della funzione. Tutto il resto del percorso è identico a quello dell'accesso principale.
+  const fn = functionId ? await one('SELECT * FROM person_functions WHERE id=$1 AND person_id=$2', [functionId, personId]) : null;
+  if (functionId && !fn) throw new Error('Funzione non trovata');
+  if (fn) p.email = fn.email;
   if (!p.email) throw new Error('La persona non ha un\'email: senza email non si crea l\'accesso');
   if (onlyIfActive && p.status !== 'ATTIVO') throw new Error(`La persona è in stato ${p.status}: l'accesso nasce quando diventa ATTIVA (assunzione o incarico)`);
   const email = p.email.toLowerCase();
   const full = displayName(p.last_name, p.first_name);
   let u = await one('SELECT * FROM users WHERE lower(email)=$1', [email]);
   if (u) {
-    await q('UPDATE users SET person_id=$2 WHERE id=$1', [u.id, p.id]);
+    if (u.person_id && u.person_id !== p.id) throw new Error('Esiste già un utente con questa email, collegato a un\'altra persona');
+    await q('UPDATE users SET person_id=$2, function_id=$3 WHERE id=$1', [u.id, p.id, fn ? fn.id : u.function_id]);
     await syncUserFromPerson(p.id);
     u = await one('SELECT * FROM users WHERE id=$1', [u.id]);
     return { user: u, created: false, provider: u.auth_provider, temporaryPassword: null };
@@ -67,9 +73,9 @@ export async function ensureUserForPerson(personId, opts = {}) {
   const internal = config.autoInternalDomains.includes(email.split('@')[1]);
   const provider = internal ? 'ENTRA' : 'LOCAL';
   const plain = provider === 'LOCAL' ? genPassword() : null;
-  u = await one(`INSERT INTO users (email, full_name, first_name, last_name, level, status, auth_provider, site_id, person_id, password_hash, must_change_password, created_by)
-     VALUES ($1,$2,$3,$4,$5,'ACTIVE',$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [email, full, p.first_name, p.last_name, level, provider, p.site_id, p.id, plain ? await bcrypt.hash(plain, 12) : null, Boolean(plain), actor?.id || null]);
+  u = await one(`INSERT INTO users (email, full_name, first_name, last_name, level, status, auth_provider, site_id, person_id, password_hash, must_change_password, created_by, function_id)
+     VALUES ($1,$2,$3,$4,$5,'ACTIVE',$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+    [email, full, p.first_name, p.last_name, level, provider, p.site_id, p.id, plain ? await bcrypt.hash(plain, 12) : null, Boolean(plain), actor?.id || null, fn ? fn.id : null]);
   await syncUserFromPerson(p.id);
   await marcaEsterno(u.id);
   const proposals = await proposeGrantsForPerson(p.id, actor?.id);
