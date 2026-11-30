@@ -1302,3 +1302,65 @@ html body th.th-ferma { position: relative; z-index: 6; background-color: var(--
 }
 .t th:first-child, .t td:first-child { padding-left: 14px !important; }
 .t th:last-child, .t td:last-child { padding-right: 14px !important; }
+
+/* ==========================================================================================================================
+   v0.99.37 · REGOLE UNICHE DELLE FINESTRE E DELLE MASCHERE (CEO, 30/11/2026: "niente deve sembrare un'accozzaglia").
+   Valgono per ogni finestra della Suite e di tutti i moduli (stessa struttura: .backdrop > .modal > .mh / .mb / .mf).
+   1. Larghezza decisa dal contenuto, in orizzontale: più campi ha la maschera, più è larga (fino a 4 colonne).
+   2. Titolo e pulsanti sempre visibili: scorre solo il corpo.
+   3. Una sola griglia dei campi: stesse colonne, stessi spazi, testi lunghi e riquadri a tutta larghezza.
+   4. Una sola tipografia per etichette, aiuti, sezioni; stessa altezza per campi e pulsanti.
+   5. Pulsanti: l'azione principale a destra, le azioni distruttive staccate a sinistra.
+   ========================================================================================================================== */
+/* I fogli di stile dei moduli sono racchiusi nel loro ambito (.mod-<modulo> …) e caricati dopo: il prefisso :root:root dà a queste
+   regole la precedenza, così la stessa finestra ha lo stesso aspetto in ogni modulo. */
+:root:root .backdrop { padding: 20px; align-items: center; }
+:root:root .backdrop > .modal { display: flex; flex-direction: column; width: min(680px, 100%); max-width: 96vw; max-height: calc(100vh - 40px); overflow: hidden; border-radius: 16px; background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 24px 64px rgba(1, 33, 44, .28); }
+/* 1 · larghezza dal contenuto */
+:root:root .backdrop > .modal:has(.form-grid > :nth-child(5)), :root:root .backdrop > .modal:has(.form-grid ~ .form-grid) { width: min(940px, 100%); }
+:root:root .backdrop > .modal.wide, :root:root .backdrop > .modal:has(.form-grid > :nth-child(9)), :root:root .backdrop > .modal:has(table.t), :root:root .backdrop > .modal:has(.form-grid ~ .form-grid ~ .form-grid) { width: min(1180px, 100%); }
+:root:root .backdrop > .modal.wide:has(.form-grid > :nth-child(17)), :root:root .backdrop > .modal:has(.form-grid > :nth-child(21)) { width: min(1320px, 100%); }
+/* 2 · titolo e pulsanti fermi, scorre il corpo */
+:root:root .backdrop > .modal > .mh { flex: none; position: static; padding: 16px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; background: var(--card); }
+:root:root .backdrop > .modal > .mh h2 { margin: 0; font-size: 17px; font-weight: 750; letter-spacing: -.01em; line-height: 1.3; color: var(--ink); }
+:root:root .backdrop > .modal > .mb { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px 22px; overflow-wrap: anywhere; }
+:root:root .backdrop > .modal > .mf { flex: none; padding: 14px 22px; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; align-items: center; flex-wrap: wrap; background: var(--card-2); }
+/* se la finestra non usa .mb (contenuto diretto) resta scorrevole per intero */
+:root:root .backdrop > .modal:not(:has(> .mb)) { overflow: auto; }
+/* 3 · griglia dei campi */
+:root:root .form-grid { display: grid; gap: 14px 18px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); align-items: start; }
+:root:root .form-grid > * { min-width: 0; }
+:root:root .form-grid > :has(> textarea), :root:root .form-grid > textarea, :root:root .form-grid > .alert, :root:root .form-grid > .table-wrap, :root:root .form-grid > table, :root:root .form-grid > .card, :root:root .form-grid > hr, :root:root .form-grid > h3, :root:root .form-grid > h4, :root:root .form-grid > .form-section, :root:root .form-grid > .span-all, :root:root .form-grid > p { grid-column: 1 / -1; }
+:root:root .backdrop > .modal .mb > .form-grid + *, :root:root .backdrop > .modal .mb > * + .form-grid { margin-top: 16px; }
+/* 4 · tipografia e misure dei campi */
+:root:root .backdrop > .modal label.f, :root:root .form-grid > label.f { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 650; color: var(--muted); line-height: 1.3; }
+:root:root .backdrop > .modal label.f.inline { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-weight: 550; font-size: 13.5px; }
+:root:root .backdrop > .modal .help, :root:root .form-grid .help { font-size: 11.5px; font-weight: 500; color: var(--muted); line-height: 1.35; }
+:root:root .backdrop > .modal input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), :root:root .backdrop > .modal select { min-height: 40px; }
+:root:root .backdrop > .modal textarea { min-height: 84px; line-height: 1.5; }
+:root:root .backdrop > .modal .mb h3, :root:root .backdrop > .modal .mb h4 { font-size: 13px; font-weight: 750; text-transform: uppercase; letter-spacing: .05em; color: var(--teal); margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+:root:root .backdrop > .modal .mb > h3:first-child, :root:root .backdrop > .modal .mb > h4:first-child, :root:root .backdrop > .modal .mb > :first-child > h3:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+:root:root .backdrop > .modal .mb > p:first-child { margin-top: 0; }
+:root:root .backdrop > .modal .mb .alert { margin-bottom: 14px; }
+:root:root .backdrop > .modal .mb > .alert:last-child, :root:root .backdrop > .modal .mb .form-grid > .alert { margin-bottom: 0; }
+:root:root .backdrop > .modal label.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 550; color: var(--ink); line-height: 1.35; }
+/* 5 · pulsanti */
+:root:root .backdrop > .modal > .mf .btn { min-height: 40px; }
+:root:root .backdrop > .modal > .mf .btn.danger:first-child:not(:only-child), :root:root .backdrop > .modal > .mf > .lascia { margin-right: auto; }
+@media (max-width: 720px) {
+  :root:root .backdrop { padding: 0; }
+  :root:root .backdrop > .modal, :root:root .backdrop > .modal.wide { width: 100%; max-width: 100%; max-height: 100vh; border-radius: 0; }
+  :root:root .form-grid { grid-template-columns: 1fr; }
+}
+/* 6 · maschere scritte senza griglia (campi uno sotto l'altro nel corpo della finestra): stessa griglia degli altri, in orizzontale */
+:root:root .backdrop > .modal > .mb:has(> label.f ~ label.f):not(:has(> .row)) { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 18px; align-items: start; align-content: start; }
+:root:root .backdrop > .modal > .mb:has(> label.f ~ label.f):not(:has(> .row)) > * { margin-top: 0 !important; margin-bottom: 0 !important; min-width: 0; }
+:root:root .backdrop > .modal > .mb:has(> label.f ~ label.f):not(:has(> .row)) > :not(label.f), :root:root .backdrop > .modal > .mb:has(> label.f ~ label.f):not(:has(> .row)) > label.f:has(textarea), :root:root .backdrop > .modal > .mb:has(> label.f ~ label.f):not(:has(> .row)) > label.f.inline { grid-column: 1 / -1; }
+:root:root .backdrop > .modal:has(> .mb > label.f:nth-of-type(5)) { width: min(940px, 100%); }
+:root:root .backdrop > .modal:has(> .mb > label.f:nth-of-type(9)) { width: min(1180px, 100%); }
+/* righe di campi affiancati dentro il corpo: mai attaccate l'una all'altra */
+:root:root .backdrop > .modal > .mb:is(:has(> .row), :not(:has(> label.f ~ label.f))) > label.f + .row, :root:root .backdrop > .modal > .mb:is(:has(> .row), :not(:has(> label.f ~ label.f))) > .row + .row, :root:root .backdrop > .modal > .mb:is(:has(> .row), :not(:has(> label.f ~ label.f))) > .row + label.f, :root:root .backdrop > .modal > .mb:is(:has(> .row), :not(:has(> label.f ~ label.f))) > label.f + div:not(.help), :root:root .backdrop > .modal > .mb:is(:has(> .row), :not(:has(> label.f ~ label.f))) > div + label.f { margin-top: 14px; }
+:root:root .backdrop > .modal .mb .row > label.f:not(.inline) { flex: 1 1 200px; min-width: 0; }
+:root:root .backdrop > .modal .mb .row > label.f.inline, :root:root .backdrop > .modal .mb .row > label.check { flex: none; }
+:root:root .backdrop > .modal .mb .row:has(> label.f) { align-items: flex-start; gap: 14px 18px; flex-wrap: wrap; }
+:root:root .backdrop > .modal table input[type=time], :root:root .backdrop > .modal .row > input[type=time] { width: 124px; }
