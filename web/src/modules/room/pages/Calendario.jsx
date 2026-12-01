@@ -29,7 +29,7 @@ export default function Calendario() {
   const week = useMemo(() => (net ? datedWeek(net, eventi, monday, { sedeId: sedeId || undefined, key: key || undefined }) : null), [net, eventi, monday, sedeId, key]);
   const canEdit = user.role !== 'VIEWER';
   const label = sedeId ? sedeLabel(strutture.data.find((s) => s.id === sedeId) || {}) : key ? net?.byKey[key]?.nome || 'professionista' : 'tutte le sedi';
-  const weekEvents = eventi.filter((e) => e.al >= monday && e.dal <= addDays(monday, 6) && (!sedeId || !e.sede_id || e.sede_id === sedeId) && (!key || !e.persona_key || e.persona_key === key));
+  const weekEvents = eventi.filter((e) => !e.festivo && e.al >= monday && e.dal <= addDays(monday, 6) && (!sedeId || !e.sede_id || e.sede_id === sedeId) && (!key || !e.persona_key || e.persona_key === key));
   const del = async (e) => { if (!window.confirm(`Eliminare ${KIND[e.kind].toLowerCase()} ${e.persona_nome || ''} dal ${itDate(e.dal)} al ${itDate(e.al)}?`)) return; try { await api.del(`/calendario/eventi/${e.id}`); toast('Evento eliminato'); ev.reload(); } catch (e2) { toast(e2.message, 'err'); } };
   return (
     <div className="page">
@@ -61,11 +61,11 @@ export default function Calendario() {
         <select value={sedeId} onChange={(e) => { const v = e.target.value ? Number(e.target.value) : ''; setSedeId(v); if (v && key && !(net?.byKey[key]?.sedi || []).some((z) => z.sedeId === v)) setKey(''); }} style={{ width: 'auto', minWidth: 200 }}><option value="">Tutte le sedi</option>{(strutture.data || []).map((s) => <option key={s.id} value={s.id}>{sedeLabel(s)}</option>)}</select>
         <select value={key} onChange={(e) => setKey(e.target.value)} style={{ width: 'auto', minWidth: 200 }}><option value="">{sedeId ? 'Tutti i professionisti della sede' : 'Tutti i professionisti'}</option>{(net?.specialisti || []).filter((x) => !x.attivita && !esclusi.has(x.key) && (!sedeId || x.sedi.some((z) => z.sedeId === sedeId))).map((x) => <option key={x.key} value={x.key}>{x.nome}</option>)}</select>
       </div></div>
-      {!week ? <Loading /> : view === 'giorno' ? <DayView g={week.giorni.find((x) => x.iso === day)} sedeId={sedeId} canEdit={canEdit} onSess={(q) => setModal({ sess: q })} onChiusura={(c) => canEdit && setModal({ evento: c.evento })} onDay={(iso) => goDay(iso)} /> : (
+      {!week ? <Loading /> : view === 'giorno' ? <DayView g={week.giorni.find((x) => x.iso === day)} sedeId={sedeId} canEdit={canEdit} onSess={(q) => setModal({ sess: q })} onChiusura={(c) => canEdit && !c.evento.festivo && setModal({ evento: c.evento })} onDay={(iso) => goDay(iso)} /> : (
         <div className="cal-grid">{week.giorni.map((g) => (
           <div key={g.iso} className={`cal-day ${g.iso === today ? 'today' : ''}`}>
             <div className="agenda-day" style={{ cursor: 'pointer' }} title="Apri la giornata" onClick={() => { goDay(g.iso); setView('giorno'); }}>{DAYS_S[g.d]} {itDate(g.iso).slice(0, 5)}</div>
-            {g.chiusure.map((c, i) => <div key={i} className="cal-blk chiusa" style={{ textDecoration: 'none' }} onClick={() => canEdit && setModal({ evento: c.evento })}><b>{c.sede}</b> chiusa{c.evento.nota ? `: ${c.evento.nota}` : ''}</div>)}
+            {g.chiusure.map((c, i) => <div key={i} className="cal-blk chiusa" style={{ textDecoration: 'none' }} onClick={() => canEdit && !c.evento.festivo && setModal({ evento: c.evento })}><b>{c.sede}</b> chiusa{c.evento.nota ? `: ${c.evento.nota}` : ''}</div>)}
             {g.sessioni.map((q, i) => (
               <div key={i} className={`cal-blk ${q.stato}`} onClick={() => setModal({ sess: q })}>
                 <div><b>{m2t(q.s)}–{m2t(q.e)}</b> · {q.room}</div>

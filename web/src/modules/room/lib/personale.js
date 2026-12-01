@@ -1,5 +1,6 @@
 // Helper del modulo Personale sanitario (frontend) + PDF rendiconto e turni
-import { mkDoc, table, section } from './exports.js';
+import { mkDoc, mkDocVerticale, table, section } from './exports.js';
+import { disegnaRendiconto, nomeFileRendiconto } from './rendicontoPdf.js';
 import { DAYS, DAYS_S } from './network.js';
 
 export const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
@@ -19,25 +20,11 @@ export const REGIME = { FORFETTARIO: 'Forfettario (no IVA, no ritenuta)', ORDINA
 export const DOC_LABEL = { CV: 'Curriculum', DOCUMENTO_IDENTITA: 'Documento d\'identità', CODICE_FISCALE: 'Codice fiscale / tessera', ALBO: 'Iscrizione all\'albo', ASSICURAZIONE: 'Assicurazione RC', TITOLO_STUDIO: 'Titolo di studio', CONTRATTO: 'Contratto', PRIVACY: 'Privacy / consensi', ALTRO: 'Altro' };
 export { DAYS, DAYS_S };
 
-// mkDoc è asincrona (jsPDF si carica al primo uso): va attesa, altrimenti `doc` è una Promise e il PDF non nasce
+// Rendiconto compensi: A4 verticale (v0.99.43), disegnato in lib/rendicontoPdf.js. Asincrona (jsPDF si carica al primo uso): va attesa
 export async function pdfRendiconto(r) {
-  const det = r.dettaglio || {}; const o = det.oneri || {};
-  const doc = await mkDoc(`Rendiconto compensi · ${meseTxt(r.mese)}`, `${r.nome}${r.profilo ? ' · ' + r.profilo : ''}${det.professionista?.piva ? ' · P.IVA ' + det.professionista.piva : ''}${det.professionista?.cf ? ' · CF ' + det.professionista.cf : ''}`);
-  let y = 30;
-  y = section(doc, det.tipo === 'FISSO' ? `Compenso fisso mensile: ${eur(det.fisso)}` : `Prestazioni confermate: ${oreTxt(Number(r.ore))} · imponibile ${eur(r.importo)}`, y);
-  if (det.righe?.length) y = table(doc, ['Data', 'Sede', 'Dalle', 'Alle', 'Ore', 'Tariffa', 'Importo', 'Attività', 'Note'], det.righe.map((x) => [itD(x.data), x.sede, x.oraDa, x.oraA, oreTxt(x.ore), det.tipo === 'FISSO' ? '—' : eur(x.tariffa), det.tipo === 'FISSO' ? '—' : eur(x.importo), x.attivita, x.nota]), y) + 6;
-  if (det.perSede?.length) { y = section(doc, 'Riepilogo per sede', y); y = table(doc, ['Sede', 'Presenze', 'Ore', 'Importo'], det.perSede.map((s) => [s.sede, String(s.presenze), oreTxt(s.ore), eur(s.importo)]), y) + 6; }
-  y = section(doc, 'Totali per la fattura', y);
-  const rows = [['Imponibile', eur(o.imponibile)]];
-  if (det.compenso?.cassaPct) rows.push([`Cassa previdenziale ${det.compenso.cassaPct}%`, eur(o.cassa)]);
-  if (det.compenso?.ivaPct) rows.push([`IVA ${det.compenso.ivaPct}%`, eur(o.iva)]);
-  rows.push(['Totale fattura', eur(o.totaleFattura)]);
-  if (det.compenso?.ritPct) rows.push([`Ritenuta d'acconto ${det.compenso.ritPct}%`, '− ' + eur(o.ritenuta)], ['Netto a pagare', eur(o.netto)]);
-  y = table(doc, ['Voce', 'Importo'], rows, y, { columnStyles: { 1: { halign: 'right' } }, tableWidth: 120 }) + 8;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(80, 90, 95);
-  doc.text(`Stato: ${STATO_REND[r.stato]?.[0] || r.stato}${r.approvato_da_nome ? ` · approvato da ${r.approvato_da_nome} il ${new Date(r.approvato_at).toLocaleDateString('it-IT')}` : ''}${r.nota ? ` · ${r.nota}` : ''}`, 12, y);
-  doc.text('Importi calcolati dalle presenze confermate dai gestori di sede e dalle condizioni di compenso in anagrafica; gli oneri fiscali sono indicativi e vanno verificati in fattura.', 12, y + 5);
-  return { doc, filename: `Rendiconto_${r.mese}_${String(r.nome).replace(/[^\w]+/g, '_')}.pdf` };
+  const { doc, autoTable, logo } = await mkDocVerticale();
+  disegnaRendiconto(doc, autoTable, r, { logo });
+  return { doc, filename: nomeFileRendiconto(r) };
 }
 
 // Piano dei turni in PDF come calendario (richiesta del CEO del 18/11/2026): un solo file, una pagina di calendario per sede

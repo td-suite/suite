@@ -16,7 +16,10 @@ export default function Turni() {
   const sm = useMemo(() => Object.fromEntries((sedi.data || []).map((s) => [s.id, sedeLabel(s)])), [sedi.data]);
   const byDay = useMemo(() => { const m = {}; (data?.turni || []).forEach((t) => (m[t.data] ||= []).push(t)); return m; }, [data]);
   const days = daysOf(mese); const pad = dow(days[0]);
-  const tot = (data?.turni || []).reduce((a, t) => a + ore(t.ora_da, t.ora_a), 0), scoperti = (data?.turni || []).filter((t) => !t.prof_id).length;
+  const tot = (data?.turni || []).reduce((a, t) => a + ore(t.ora_da, t.ora_a), 0), scoperti = (data?.turni || []).filter((t) => !t.prof_id && !t.festivo).length;
+  // v0.99.43: festività dal Piano Ferie (nazionali, aziendali, patrono della sede)
+  const festa = (d) => { const l = (data?.festivi || []).filter((f) => f.data === d); return l.length ? l.map((f) => (f.sede_id ? `${f.nome} (${(sm[f.sede_id] || '').split(' · ').pop() || 'una sede'})` : f.nome)).join(', ') : null; };
+  const inFestivo = (data?.turni || []).filter((t) => t.festivo).length;
   const conferma = async () => { if (!window.confirm(`Confermare i turni di ${meseTxt(mese)}? Diventano visibili a tutti. Ogni persona in turno riceve un'email con la pianificazione e il prospetto del suo mese in PDF.`)) return; try { const r = await api.post(`/personale/turni/mesi/${mese}/conferma`, {}); toast(`Mese confermato · ${r.professionisti} professionisti coinvolti${r.notificati ? `, ${r.notificati} avvisati via email con il prospetto in PDF` : r.professionisti ? ', nessuna email inviata (posta non configurata o persone senza indirizzo)' : ''}`); reload(); } catch (e) { toast(e.message, 'err'); } };
   const riapri = async () => { if (!window.confirm('Riaprire il mese in bozza? I professionisti non lo vedranno più finché non viene riconfermato.')) return; try { await api.post(`/personale/turni/mesi/${mese}/riapri`); reload(); } catch (e) { toast(e.message, 'err'); } };
   const today = new Date().toISOString().slice(0, 10);
@@ -31,7 +34,7 @@ export default function Turni() {
       {!data || !sedi.data ? <Loading /> : (<>
         <div className="row" style={{ marginBottom: 12, gap: 10 }}>
           {data.mese.stato === 'CONFERMATO' ? <Badge tone="green">confermato {data.mese.confermato_at ? itDateTime(data.mese.confermato_at) : ''}{data.mese.confermato_da_nome ? ' da ' + data.mese.confermato_da_nome : ''}</Badge> : <Badge tone="amber">bozza{gest ? '' : ': non ancora pubblicato'}</Badge>}
-          <span className="small muted">{data.turni.length} turni · {oreTxt(tot)}{scoperti ? ` · ${scoperti} scoperti` : ''}</span>
+          <span className="small muted">{data.turni.length} turni · {oreTxt(tot)}{scoperti ? ` · ${scoperti} scoperti` : ''}{inFestivo ? ` · ${inFestivo} in giorni festivi (non contati tra gli scoperti: rigenera il mese per toglierli)` : ''}</span>
           <span className="spacer" />
           {data.turni.length > 0 && <button className="btn ghost sm" onClick={async () => { try { const { doc, filename } = await pdfTurni(mese, data.turni, sede ? sm[sede] : 'tutte le sedi', sm); doc.save(filename); } catch (e) { toast(`PDF non generato: ${e.message}`, 'err'); } }}>PDF</button>}
           {gest && <><button className="btn ghost sm" onClick={() => setGen(true)}>Genera dalla pianificazione…</button><button className="btn sm" onClick={() => setEdit({ sede_id: sede || sedi.data[0].id, data: today.startsWith(mese) ? today : days[0], ora_da: '08:00', ora_a: '14:00', prof_id: '', profilo: '', attivita: '', nota: '' })}>+ Turno</button>
@@ -42,10 +45,10 @@ export default function Turni() {
             {DAYS_S.map((d) => <div key={d} className="small strong muted" style={{ textAlign: 'center' }}>{d}</div>)}
             {Array.from({ length: pad }).map((_, i) => <div key={'p' + i} />)}
             {days.map((d) => { const g = dow(d); const list = byDay[d] || []; return (
-              <div key={d} className={`turni-day ${g === 6 ? 'off' : ''} ${d === today ? 'today' : ''}`}>
-                <div className="dn"><span>{Number(d.slice(8))}</span>{gest && <button className="iconbtn" title="Aggiungi turno" onClick={() => setEdit({ sede_id: sede || sedi.data[0].id, data: d, ora_da: '08:00', ora_a: '14:00', prof_id: '', profilo: '', attivita: '', nota: '' })}>+</button>}</div>
-                {list.map((t) => <div key={t.id} className={`turno ${!t.prof_id ? 'scoperto' : t.prof_tipo === 'medico' ? 'medico' : t.profilo === 'Accettazione' ? 'accettazione' : ''}`} title={`${sm[t.sede_id] || t.sede_id} · ${t.attivita || ''}`} onClick={() => gest && setEdit({ ...t, prof_id: t.prof_id || '', profilo: t.profilo || '', attivita: t.attivita || '', nota: t.nota || '' })}>
-                  <div className="who">{t.ora_da}–{t.ora_a} {t.prof_nome || `SCOPERTO${t.profilo ? ' · ' + t.profilo : ''}`}</div>{!sede && <div style={{ opacity: .8 }}>{(sm[t.sede_id] || '').split(' · ').pop()}</div>}</div>)}
+              <div key={d} className={`turni-day ${g === 6 || (festa(d) && !(data.festivi || []).find((f) => f.data === d)?.sede_id) ? 'off' : ''} ${d === today ? 'today' : ''}`}>
+                <div className="dn"><span>{Number(d.slice(8))}{festa(d) && <span className="small muted" title="Festività dal Piano Ferie" style={{ marginLeft: 6, fontWeight: 400 }}>Festivo: {festa(d)}</span>}</span>{gest && <button className="iconbtn" title="Aggiungi turno" onClick={() => setEdit({ sede_id: sede || sedi.data[0].id, data: d, ora_da: '08:00', ora_a: '14:00', prof_id: '', profilo: '', attivita: '', nota: '' })}>+</button>}</div>
+                {list.map((t) => <div key={t.id} className={`turno ${!t.prof_id && !t.festivo ? 'scoperto' : !t.prof_id ? '' : t.prof_tipo === 'medico' ? 'medico' : t.profilo === 'Accettazione' ? 'accettazione' : ''}`} title={`${sm[t.sede_id] || t.sede_id} · ${t.attivita || ''}`} onClick={() => gest && setEdit({ ...t, prof_id: t.prof_id || '', profilo: t.profilo || '', attivita: t.attivita || '', nota: t.nota || '' })}>
+                  <div className="who">{t.ora_da}–{t.ora_a} {t.prof_nome || (t.festivo ? `festivo${t.profilo ? ' · ' + t.profilo : ''}` : `SCOPERTO${t.profilo ? ' · ' + t.profilo : ''}`)}</div>{!sede && <div style={{ opacity: .8 }}>{(sm[t.sede_id] || '').split(' · ').pop()}</div>}</div>)}
               </div>); })}
           </div>)}
       </>)}
@@ -110,6 +113,7 @@ function GeneraModal({ mese, sedi, sedeIniziale = '', onClose, onDone, toast }) 
         <label className="f inline" style={{ marginTop: 8 }}><input type="checkbox" checked={f.sovrascrivi} onChange={(e) => setF({ ...f, sovrascrivi: e.target.checked })} />Rigenera: elimina prima i turni generati in precedenza nel periodo (non quelli con presenze confermate)</label>
       </> : <div data-testid="genera-esito">
         <div className="alert info" style={{ marginBottom: 10 }}>Dal {itD(esito.dal)} al {itD(esito.al)}: <b>{esito.created}</b> turni creati{esito.skipped ? `, ${esito.skipped} già presenti` : ''}{esito.schede_create ? ` · ${esito.schede_create} schede Room create in automatico` : ''}.{esito.perSede?.length > 1 ? ' ' + esito.perSede.map((x) => `${x.sede}: ${x.creati}`).join(' · ') : ''}</div>
+        {(esito.festivi?.length > 0 || esito.rimossi_festivi > 0) && <div className="alert" style={{ marginBottom: 10 }} data-testid="genera-festivi"><span className="small">Giorni festivi nel periodo (dal Piano Ferie): {esito.festivi?.length ? esito.festivi.map((f) => `${itD(f.data).slice(0, 5)} ${f.nome}`).join(' · ') : 'nessuno'}. In questi giorni non si generano turni{esito.rimossi_festivi ? `; tolti ${esito.rimossi_festivi} turni generati in precedenza` : ''}.</span></div>}
         {esito.nonAgganciati?.length > 0 && <div className="alert warn" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4, marginBottom: 10 }}>
           <b>Persone della sede non agganciabili: nessun turno per loro</b>
           {esito.nonAgganciati.map((x, i) => <div key={i} className="small">· <b>{x.nome}</b> ({GR[x.gruppo] || x.gruppo}, {x.sede}): {x.motivo}. <a href={x.link}>Apri la sede</a></div>)}

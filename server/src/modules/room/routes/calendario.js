@@ -4,6 +4,7 @@ import { one, many, q } from '../db.js';
 import { ah, bad, notFound, forbidden, audit, parse } from '../lib/util.js';
 import { canEdit, canSeeStruttura } from '../lib/access.js';
 
+import { festiviRoom } from '../lib/festivi.js';
 const r = Router();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'data AAAA-MM-GG');
 const hhmm = z.string().regex(/^\d{2}:\d{2}$/).nullable().optional();
@@ -31,7 +32,9 @@ r.get('/eventi', ah(async (req, res) => {
   const dal = req.query.dal || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const al = req.query.al || new Date(Date.now() + 120 * 86400000).toISOString().slice(0, 10);
   const rows = await many(`SELECT e.*, u.full_name AS created_by_name FROM eventi e LEFT JOIN users u ON u.id=e.created_by WHERE e.al >= $1 AND e.dal <= $2 ORDER BY e.dal, e.id`, [dal, al]);
-  res.json(rows.filter((e) => !e.sede_id || canSeeStruttura(req.user, e.sede_id)));
+  // v0.99.43: i festivi del Piano Ferie compaiono come chiusure (festivo: true, senza id: non si modificano da Room; sede_id null = tutte le sedi)
+  const festivi = (await festiviRoom(String(dal), String(al))).chiusure().map((c) => ({ id: null, kind: 'CHIUSURA', sede_id: c.sede_id, dal: c.dal, al: c.al, nota: `${c.nota} (Piano Ferie)`, festivo: true }));
+  res.json([...rows.filter((e) => !e.sede_id || canSeeStruttura(req.user, e.sede_id)), ...festivi.filter((e) => !e.sede_id || canSeeStruttura(req.user, e.sede_id))]);
 }));
 
 r.post('/eventi', ah(async (req, res) => {

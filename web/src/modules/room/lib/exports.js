@@ -18,6 +18,11 @@ export async function mkDoc(title, sub) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(80, 90, 95); doc.text(`${sub || ''}   ·   Room Planning · generato il ${new Date().toLocaleString('it-IT')}`, 62, 20);
   return doc;
 }
+// Foglio A4 verticale vuoto con gli strumenti per disegnarlo (v0.99.43: rendiconto compensi, lib/rendicontoPdf.js)
+export async function mkDocVerticale() {
+  await caricaPdf();
+  return { doc: new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' }), autoTable, logo: TD_LOGO };
+}
 export const table = (doc, head, body, startY, extra = {}) => { autoTable(doc, { head: [head], body, startY, styles: { fontSize: 8, cellPadding: 1.6 }, headStyles: { fillColor: P, fontSize: 8 }, margin: { left: 12, right: 12 }, ...extra }); return doc.lastAutoTable.finalY; };
 export const section = (doc, text, y) => { if (y > 180) { doc.addPage(); y = 14; } doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...P); doc.text(text, 12, y); return y + 3; };
 export const pdfBase64 = (doc) => doc.output('datauristring').split(',')[1];

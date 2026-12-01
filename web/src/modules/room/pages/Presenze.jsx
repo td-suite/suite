@@ -33,7 +33,7 @@ function Giornata({ sede, data, setData, toast, gest }) {
   const [rows, setRows] = useState([]); const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!g) return;
-    const r = g.presenze.map((p) => ({ id: p.id, prof_id: p.prof_id, nome: p.prof_nome, profilo: p.prof_profilo, ora_da: p.ora_da, ora_a: p.ora_a, stato: p.stato, origine: p.origine, turno_id: p.turno_id, attivita: p.attivita || '', nota: p.nota || '', locked: !!p.rendiconto_id, confermato: `${p.confermato_da_nome || ''} ${itDateTime(p.confermato_at)}`, sel: true }));
+    const r = g.presenze.map((p) => ({ id: p.id, prof_id: p.prof_id, nome: p.prof_nome, profilo: p.prof_profilo, ora_da: p.ora_da, ora_a: p.ora_a, stato: p.stato, origine: p.origine, turno_id: p.turno_id, attivita: p.attivita || '', nota: p.nota || '', locked: !p.modificabile && !!p.rendiconto_id, inRend: !!p.rendiconto_id, orig: `${p.prof_id}|${p.ora_da}|${p.ora_a}|${p.stato}|${p.attivita || ''}|${p.nota || ''}`, confermato: `${p.confermato_da_nome || ''} ${itDateTime(p.confermato_at)}`, sel: true }));
     const has = (pid, da) => r.some((x) => x.prof_id === pid && x.ora_da === da);
     for (const t of g.turni.filter((t) => t.prof_id)) if (!has(t.prof_id, t.ora_da)) r.push({ prof_id: t.prof_id, nome: t.prof_nome, profilo: t.prof_profilo, ora_da: t.ora_da, ora_a: t.ora_a, stato: 'CONFERMATA', origine: 'TURNO', turno_id: t.id, attivita: t.attivita || '', nota: '', sel: false, previsto: 'turno' });
     for (const p of g.pianificati.filter((p) => p.prof_id)) if (!has(p.prof_id, p.ora_da) && !r.some((x) => x.prof_id === p.prof_id && x.ora_da <= p.ora_da && x.ora_a >= p.ora_a)) r.push({ prof_id: p.prof_id, nome: p.nome, profilo: p.profilo || '', ora_da: p.ora_da, ora_a: p.ora_a, stato: 'CONFERMATA', origine: 'PIANIFICAZIONE', attivita: p.attivita || '', nota: '', sel: false, previsto: 'pianificazione' });
@@ -41,11 +41,13 @@ function Giornata({ sede, data, setData, toast, gest }) {
   }, [g]);
   const upd = (i, patch) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const salva = async () => {
-    const items = rows.filter((x) => x.sel && !x.locked).map((x) => ({ id: x.id || null, prof_id: x.prof_id, ora_da: x.ora_da, ora_a: x.ora_a, stato: x.stato, turno_id: x.turno_id || null, origine: x.origine, attivita: x.attivita || null, nota: x.nota || null }));
+    // Le presenze già in un rendiconto aperto (solo gestione) si inviano solo se corrette: così la conferma originale del gestore resta
+    const key = (x) => `${x.prof_id}|${x.ora_da}|${x.ora_a}|${x.stato}|${x.attivita || ''}|${x.nota || ''}`;
+    const items = rows.filter((x) => x.sel && !x.locked && !(x.inRend && key(x) === x.orig)).map((x) => ({ id: x.id || null, prof_id: x.prof_id, ora_da: x.ora_da, ora_a: x.ora_a, stato: x.stato, turno_id: x.turno_id || null, origine: x.origine, attivita: x.attivita || null, nota: x.nota || null }));
     if (!items.length) { toast('Seleziona almeno una presenza', 'err'); return; }
-    setBusy(true); try { await api.post('/personale/presenze/conferma', { sede_id: sede, data, items }); toast(`Presenze confermate: ${items.length}`); reload(); } catch (e) { toast(e.message, 'err'); } setBusy(false);
+    setBusy(true); try { const r = await api.post('/personale/presenze/conferma', { sede_id: sede, data, items }); toast(`Presenze confermate: ${items.length}${r?.rendicontiRicalcolati ? ` · rendiconti ricalcolati: ${r.rendicontiRicalcolati}` : ''}`); reload(); } catch (e) { toast(e.message, 'err'); } setBusy(false);
   };
-  const rimuovi = async (x, i) => { if (x.id) { if (!window.confirm('Rimuovere la presenza registrata?')) return; try { await api.del(`/personale/presenze/${x.id}`); reload(); } catch (e) { toast(e.message, 'err'); } } else setRows((rs) => rs.filter((_, j) => j !== i)); };
+  const rimuovi = async (x, i) => { if (x.id) { if (!window.confirm(x.inRend ? 'La presenza è in un rendiconto non ancora approvato: rimuoverla e ricalcolare il rendiconto?' : 'Rimuovere la presenza registrata?')) return; try { await api.del(`/personale/presenze/${x.id}`); reload(); } catch (e) { toast(e.message, 'err'); } } else setRows((rs) => rs.filter((_, j) => j !== i)); };
   const [extra, setExtra] = useState('');
   const addExtra = () => { const p = g.professionisti.find((q) => String(q.id) === extra); if (!p) return; setRows((rs) => [...rs, { prof_id: p.id, nome: p.nome, profilo: p.profilo, ora_da: '08:00', ora_a: '14:00', stato: 'CONFERMATA', origine: 'EXTRA', attivita: '', nota: '', sel: true, previsto: 'extra' }]); setExtra(''); };
   const totOre = rows.filter((x) => x.sel && x.stato === 'CONFERMATA').reduce((a, x) => a + ore(x.ora_da, x.ora_a), 0);
@@ -74,7 +76,7 @@ function Giornata({ sede, data, setData, toast, gest }) {
                 <td><select value={x.stato} disabled={x.locked} onChange={(e) => upd(i, { stato: e.target.value })} style={{ width: 'auto' }}><option value="CONFERMATA">Presente</option><option value="ASSENTE">Assente</option></select></td>
                 <td><input value={x.attivita} disabled={x.locked} onChange={(e) => upd(i, { attivita: e.target.value })} style={{ width: 180 }} /></td>
                 <td><input value={x.nota} disabled={x.locked} onChange={(e) => upd(i, { nota: e.target.value })} style={{ width: 160 }} /></td>
-                <td className="small muted">{x.locked ? <Badge tone="amber">in rendiconto</Badge> : x.confermato}</td>
+                <td className="small muted">{x.locked ? <Badge tone="amber">in rendiconto</Badge> : x.inRend ? <><Badge tone="teal">in rendiconto, correggibile</Badge> {x.confermato}</> : x.confermato}</td>
                 <td className="num">{!x.locked && <button className="btn sm ghost" onClick={() => rimuovi(x, i)}>×</button>}</td>
               </tr>))}
             {!rows.length && <tr><td colSpan={11} className="empty">Nessun turno previsto in questa sede per il giorno: aggiungi una presenza non prevista qui sotto.</td></tr>}
@@ -82,7 +84,7 @@ function Giornata({ sede, data, setData, toast, gest }) {
           </table></div>
           <div className="bd row" style={{ borderTop: '1px solid var(--line)' }}>
             <Field label="Aggiungi una presenza non prevista"><div className="row"><select value={extra} onChange={(e) => setExtra(e.target.value)} style={{ width: 320 }}><option value="">— professionista —</option>{g.professionisti.map((p) => <option key={p.id} value={p.id}>{p.nome} · {p.profilo || p.tipo}</option>)}</select><button className="btn sm ghost" disabled={!extra} onClick={addExtra}>Aggiungi</button></div></Field>
-            <span className="spacer" /><span className="small muted">{gest ? 'Gestione: puoi confermare per tutte le sedi.' : 'Sei il gestore di questa sede: le presenze confermate alimentano i rendiconti mensili.'}</span>
+            <span className="spacer" /><span className="small muted">{gest ? 'Gestione: puoi confermare per tutte le sedi e correggere le presenze già confermate, anche in un rendiconto, finché il rendiconto non è approvato e inviato (il rendiconto si ricalcola da solo).' : 'Sei il gestore di questa sede: le presenze confermate alimentano i rendiconti mensili.'}</span>
           </div>
         </Card>)}
     </>

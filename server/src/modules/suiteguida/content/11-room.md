@@ -69,7 +69,7 @@ validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 
 **Turni.** Il mese si genera dalla pianificazione o si compone a mano; quando è confermato diventa visibile a tutti e parte la comunicazione ai professionisti con il prospetto in PDF. Il pulsante PDF stampa il calendario del mese, una pagina per sede.
 
-**Presenze, Rendiconti, Fabbisogno.** Le presenze registrano il lavoro svolto; i rendiconti dei professionisti si approvano dal widget; Fabbisogno elenca i turni ancora scoperti.
+**Presenze, Rendiconti, Fabbisogno.** Le presenze registrano il lavoro svolto; i rendiconti dei professionisti si approvano dal widget; Fabbisogno elenca i turni ancora scoperti. Le festività si leggono dal Piano Ferie (nazionali, festivi aziendali, patrono della sede): in un giorno festivo la sede vale come chiusa, non si generano turni e non risultano turni scoperti. Finché un rendiconto non è approvato e inviato, il Responsabile sanitario e gli amministratori possono correggere da Presenze le presenze già confermate dai gestori di sede: il rendiconto si ricalcola da solo. Nel rendiconto la cassa previdenziale si somma al compenso e forma l'imponibile, su cui si calcolano IVA e ritenuta d'acconto.
 
 **Portale del professionista.** Il professionista indica le proprie disponibilità, vede turni e rendiconti e legge le comunicazioni a lui rivolte.
 

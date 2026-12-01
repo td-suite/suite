@@ -3,13 +3,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { one, many, q, tx } from '../db.js';
 import { ah, bad, notFound, forbidden, audit, parse, getSetting, r2, eur, itDate, HttpError } from '../lib/util.js';
-import { isGestione, canSeeStruttura, canConfirmPresenze, siteManagerSedi } from '../lib/access.js';
+import { isGestione, canSeeStruttura, canConfirmPresenze, siteManagerSedi, canModificarePresenzaInRendiconto, REND_APERTI } from '../lib/access.js';
 import { sendMail } from '../lib/mailer.js';
 import { computePlan, m2t as m2tE } from '../lib/engine.js';
 import { impegniSettimana, impegniDelGiorno, personeDiSede } from '../lib/impegni.js';
 import { joinStruttura, mutateStruttura, loadSedi } from '../lib/strutture.js';
 import { personKey, stessaPersona, indicePersone, isAttivita, calcolaRendiconto, oreTra, validMese, dow, meseTxt, sediMap, profLite, isoDate, PROFILI, DOC_TIPI, tariffaPerSede, discipline, PROF_COLS, KIND_LABEL, RUOLO_SANITARIO_RE, agganciatore, assicuraSchedeRoom, LINK_D52 } from '../lib/personale.js';
 import { pdfTurniPersona, testoComunicazioneTurni } from '../lib/turniPdf.js';
+import { festiviRoom } from '../lib/festivi.js';
 import { config as suiteConfig } from '../../../config.js';
 import { servFile } from '../../../lib/servFile.js';
 
@@ -241,7 +242,11 @@ r.get('/turni', ah(async (req, res) => {
   const sede = req.query.sede_id ? Number(req.query.sede_id) : null;
   let turni = await many(`SELECT t.*, s.name AS sede, p.nome AS prof_nome, p.profilo AS prof_profilo, p.tipo AS prof_tipo FROM turni t LEFT JOIN professionisti_v p ON p.id=t.prof_id LEFT JOIN public.sites s ON s.id=t.sede_id WHERE t.mese=$1 AND ($2::int IS NULL OR t.sede_id=$2) ORDER BY t.data, t.sede_id, t.ora_da`, [m, sede]);
   if (!isGestione(req.user)) turni = turni.filter((t) => canSeeStruttura(req.user, t.sede_id));
-  res.json({ mese: st, turni });
+  // v0.99.43: festività dal Piano Ferie. Un turno in un giorno festivo si segnala e non conta tra gli scoperti
+  const [fy, fm] = m.split('-').map(Number);
+  const F = await festiviRoom(`${m}-01`, `${m}-${String(new Date(Date.UTC(fy, fm, 0)).getUTCDate()).padStart(2, '0')}`);
+  turni = turni.map((t) => ({ ...t, festivo: F.nome(t.sede_id, isoDate(t.data)) }));
+  res.json({ mese: st, turni, festivi: F.elenco().filter((f) => !f.sede_id || !sede || f.sede_id === sede), festivi_fonte: F.fonte });
 }));
 r.post('/turni', gest, ah(async (req, res) => {
   const d = parse(turnoSchema, req.body);
@@ -338,8 +343,9 @@ r.post('/turni/genera', gest, ah(async (req, res) => {
   if (d.sede_id && !sedi.length) throw bad('Sede non configurata in Room Planning (Sedi e ambulatori)');
   const aggancia = agganciatore(await personeTutte());
   const chiusure = await many("SELECT sede_id, dal::text AS dal, al::text AS al FROM eventi WHERE kind='CHIUSURA' AND al >= $1 AND dal <= $2", [dal, al]);
+  const F = await festiviRoom(dal, al);   // v0.99.43: i festivi del Piano Ferie valgono come chiusura della sede
   const gruppi = GRUPPO_TIPO[d.tipo];
-  let created = 0, skipped = 0, schede = 0;
+  let created = 0, skipped = 0, schede = 0, rimossiFestivi = 0;
   const nonAgganciati = [], senzaImpegni = [], sediSenzaPiano = [], perSede = [];
   for (const s of sedi) {
     const piano = pianoDi(s);
@@ -352,11 +358,15 @@ r.post('/turni/genera', gest, ah(async (req, res) => {
       else if (!piano.settimana.some((i) => i.rowId === x.rowId)) senzaImpegni.push({ sede_id: s.id, sede: s.nome, nome: x.nome, gruppo: x.gruppo, motivo: x.gruppo === 'accettazione' ? 'nessun turno di desk nel piano (ore a contratto non indicate?)' : x.gruppo === 'medico' ? 'nessuna sessione allocata (disponibilità, ambulatori compatibili)' : 'nessun supporto né fascia prelievi nel piano' });
     }
     if (d.sovrascrivi) await q("DELETE FROM turni WHERE sede_id=$1 AND data BETWEEN $2 AND $3 AND nota='generato dalla pianificazione' AND id NOT IN (SELECT turno_id FROM presenze WHERE turno_id IS NOT NULL)", [s.id, dal, al]);
+    // turni generati in passato nei giorni festivi (prima della v0.99.43 i festivi non si leggevano): si tolgono, salvo quelli con una presenza
+    const festiviSede = giorni.filter((iso) => F.nome(s.id, iso));
+    if (festiviSede.length) rimossiFestivi += (await q("DELETE FROM turni WHERE sede_id=$1 AND data = ANY($2::date[]) AND nota='generato dalla pianificazione' AND id NOT IN (SELECT turno_id FROM presenze WHERE turno_id IS NOT NULL)", [s.id, festiviSede])).rowCount || 0;
     let cs = 0;
     for (const iso of giorni) {
       const g = dow(iso);
       if (!piano.plan.open[g]) continue;
       if (chiusure.some((c) => c.sede_id === s.id && c.dal <= iso && c.al >= iso)) continue;
+      if (F.nome(s.id, iso)) continue;
       const per = new Map();
       for (const it of impegniDelGiorno(piano.str, piano.plan, iso, piano.settimana)) {
         if (gruppi && !gruppi.includes(it.gruppo)) continue;
@@ -375,8 +385,8 @@ r.post('/turni/genera', gest, ah(async (req, res) => {
     }
     perSede.push({ sede_id: s.id, sede: s.nome, creati: cs });
   }
-  await audit(req, 'TURNI_GENERA', 'turni_mesi', d.mese || d.settimana, { dal, al, created, skipped, schede, nonAgganciati: nonAgganciati.length });
-  res.json({ dal, al, created, skipped, schede_create: schede, perSede, nonAgganciati, senzaImpegni, sediSenzaPiano, nonCensiti: [...new Set(nonAgganciati.map((x) => x.nome))], diagnostica: LINK_D52 });
+  await audit(req, 'TURNI_GENERA', 'turni_mesi', d.mese || d.settimana, { dal, al, created, skipped, schede, nonAgganciati: nonAgganciati.length, rimossiFestivi });
+  res.json({ dal, al, created, skipped, festivi: F.elenco().filter((f) => !f.sede_id || sedi.some((s) => s.id === f.sede_id)), festivi_fonte: F.fonte, rimossi_festivi: rimossiFestivi, schede_create: schede, perSede, nonAgganciati, senzaImpegni, sediSenzaPiano, nonCensiti: [...new Set(nonAgganciati.map((x) => x.nome))], diagnostica: LINK_D52 });
 }));
 
 // ---------- Presenze ----------
@@ -392,7 +402,8 @@ r.get('/presenze/giorno', ah(async (req, res) => {
   const sede_id = Number(req.query.sede_id), data = req.query.data; if (!sede_id || !/^\d{4}-\d{2}-\d{2}$/.test(String(data))) throw bad('sede_id e data richiesti');
   if (!(await canConfirmPresenze(req.user, sede_id))) throw forbidden('Non sei il gestore di questa sede');
   const turni = await many('SELECT t.*, p.nome AS prof_nome, p.profilo AS prof_profilo FROM turni t LEFT JOIN professionisti_v p ON p.id=t.prof_id WHERE t.sede_id=$1 AND t.data=$2 ORDER BY t.ora_da', [sede_id, data]);
-  const presenze = await many('SELECT pr.*, p.nome AS prof_nome, p.profilo AS prof_profilo, u.full_name AS confermato_da_nome FROM presenze pr JOIN professionisti_v p ON p.id=pr.prof_id LEFT JOIN users u ON u.id=pr.confermato_da WHERE pr.sede_id=$1 AND pr.data=$2 ORDER BY pr.ora_da', [sede_id, data]);
+  const presenze = (await many('SELECT pr.*, p.nome AS prof_nome, p.profilo AS prof_profilo, u.full_name AS confermato_da_nome, rd.stato AS rendiconto_stato FROM presenze pr JOIN professionisti_v p ON p.id=pr.prof_id LEFT JOIN users u ON u.id=pr.confermato_da LEFT JOIN rendiconti rd ON rd.id=pr.rendiconto_id WHERE pr.sede_id=$1 AND pr.data=$2 ORDER BY pr.ora_da', [sede_id, data]))
+    .map((p) => ({ ...p, modificabile: !p.rendiconto_id || canModificarePresenzaInRendiconto(req.user, p.rendiconto_stato) }));
   const tutte = await personeTutte();
   const profs = tutte.filter((p) => p.pianificabile).sort((a, b) => Number(b.in_room) - Number(a.in_room) || a.nome.localeCompare(b.nome, 'it')).map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, profilo: p.profilo }));
   const pianificati = [], nonAgganciati = [];
@@ -404,7 +415,8 @@ r.get('/presenze/giorno', ah(async (req, res) => {
     if (!piano.errore) {
       const { righe } = await personaleDiSede({ id: sede_id }, piano, agganciatore(tutte), false);
       const byRow = new Map(righe.map((x) => [x.rowId, x]));
-      const chiusa = await one("SELECT nota FROM eventi WHERE kind='CHIUSURA' AND sede_id=$1 AND $2::date BETWEEN dal AND al LIMIT 1", [sede_id, data]);
+      const festa = (await festiviRoom(data, data)).nome(sede_id, data);
+      const chiusa = festa ? { nota: null, festivo: festa } : await one("SELECT nota FROM eventi WHERE kind='CHIUSURA' AND sede_id=$1 AND $2::date BETWEEN dal AND al LIMIT 1", [sede_id, data]);
       const per = new Map();
       if (!chiusa) for (const it of impegniDelGiorno(piano.str, piano.plan, data, piano.settimana)) { const x = byRow.get(it.rowId); const k = x?.persona ? x.persona.id : `r:${it.rowId}`; (per.get(k) || per.set(k, []).get(k)).push(it); }
       for (const [k, list] of per) {
@@ -412,10 +424,10 @@ r.get('/presenze/giorno', ah(async (req, res) => {
         for (const m of accorpa(list)) pianificati.push({ nome: x?.persona?.nome || m.nome, prof_id: x?.persona?.id || null, profilo: x?.persona?.profilo || m.profilo || (m.gruppo === 'accettazione' ? 'Accettazione' : ''), gruppo: m.gruppo, ora_da: m2tE(m.s), ora_a: m2tE(m.e), attivita: m.attivita, motivo: x?.motivo || null, chiave: String(k) });
       }
       for (const x of righe) if (!x.persona) nonAgganciati.push({ nome: x.nome, gruppo: x.gruppo, motivo: x.motivo, link: `/room/sedi/${sede_id}`, diagnostica: LINK_D52 });
-      if (chiusa) pianoErrore = `Sede chiusa in questa data${chiusa.nota ? `: ${chiusa.nota}` : ''} (Calendario)`;
+      if (chiusa) pianoErrore = chiusa.festivo ? `Giorno festivo: ${chiusa.festivo} (Piano Ferie). Nessun impegno previsto` : `Sede chiusa in questa data${chiusa.nota ? `: ${chiusa.nota}` : ''} (Calendario)`;
     }
   }
-  res.json({ turni, presenze, professionisti: profs, pianificati, nonAgganciati, pianoErrore, locked: presenze.some((p) => p.rendiconto_id) });
+  res.json({ turni, presenze, professionisti: profs, pianificati, nonAgganciati, pianoErrore, locked: presenze.some((p) => !p.modificabile) });
 }));
 // Mese di una sede: le persone assegnate alla sede (personale di sede agganciato) con turni previsti e presenze confermate del mese,
 // più chi ha turni o presenze nella sede senza esserne nel personale; e chi della sede non è agganciabile (motivo, link a D52)
@@ -451,27 +463,54 @@ r.get('/presenze/mese', ah(async (req, res) => {
 r.post('/presenze/conferma', ah(async (req, res) => {
   const d = parse(z.object({ sede_id: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().int().positive()), data: date, items: z.array(z.object({ id: z.number().int().optional().nullable(), prof_id: z.number().int(), ora_da: time, ora_a: time, stato: z.enum(['CONFERMATA', 'ASSENTE']).default('CONFERMATA'), turno_id: z.number().int().optional().nullable(), origine: z.enum(['TURNO', 'PIANIFICAZIONE', 'EXTRA']).default('TURNO'), attivita: z.string().max(120).optional().nullable(), nota: z.string().max(300).optional().nullable() }).refine(ordered, { message: "L'ora di fine deve seguire quella di inizio" })).max(200) }), req.body);
   if (!(await canConfirmPresenze(req.user, d.sede_id))) throw forbidden('Non sei il gestore di questa sede');
-  const ids = [];
+  const ids = [], daRicalcolare = new Set(), corrette = [];
+  const mm = d.data.slice(0, 7);
   await tx(async (c) => {
+    // Rendiconto del mese di una persona: se c'è ed è aperto, chi gestisce il personale sanitario può ancora correggerne le presenze
+    const rendDi = async (profId) => (await c.query('SELECT id, stato FROM rendiconti WHERE prof_id=$1 AND mese=$2', [profId, mm])).rows[0] || null;
     for (const it of d.items) {
       if (it.id) {
-        const cur = (await c.query('SELECT rendiconto_id FROM presenze WHERE id=$1 AND sede_id=$2 AND data=$3', [it.id, d.sede_id, d.data])).rows[0];
-        if (!cur) continue; if (cur.rendiconto_id) throw bad('Presenza già inclusa in un rendiconto: non modificabile');
-        await c.query('UPDATE presenze SET prof_id=$2, ora_da=$3, ora_a=$4, stato=$5, attivita=$6, nota=$7, confermato_da=$8, confermato_at=now() WHERE id=$1', [it.id, it.prof_id, it.ora_da, it.ora_a, it.stato, it.attivita || null, it.nota || null, req.user.id]); ids.push(it.id);
+        const cur = (await c.query('SELECT pr.*, rd.stato AS rendiconto_stato FROM presenze pr LEFT JOIN rendiconti rd ON rd.id=pr.rendiconto_id WHERE pr.id=$1 AND pr.sede_id=$2 AND pr.data=$3', [it.id, d.sede_id, d.data])).rows[0];
+        if (!cur) continue;
+        let rid = cur.rendiconto_id;
+        if (cur.rendiconto_id) {
+          if (!canModificarePresenzaInRendiconto(req.user, cur.rendiconto_stato)) throw bad(isGestione(req.user) ? 'Presenza in un rendiconto già approvato o inviato: non modificabile' : 'Presenza già inclusa in un rendiconto: può correggerla il Responsabile del personale sanitario, finché il rendiconto non è approvato');
+          const uguale = Number(cur.prof_id) === it.prof_id && String(cur.ora_da).slice(0, 5) === it.ora_da && String(cur.ora_a).slice(0, 5) === it.ora_a && cur.stato === it.stato && (cur.attivita || '') === (it.attivita || '') && (cur.nota || '') === (it.nota || '');
+          if (uguale) continue; // riga in rendiconto riproposta senza modifiche: resta la conferma originale (chi e quando)
+          if (Number(cur.prof_id) !== it.prof_id) { // cambio di persona: la presenza passa al rendiconto aperto dell'altra persona, se c'è
+            const altro = await rendDi(it.prof_id);
+            if (altro && !REND_APERTI.includes(altro.stato)) throw bad('La persona indicata ha già il rendiconto del mese approvato o inviato');
+            rid = altro ? altro.id : null; if (altro) daRicalcolare.add(altro.id);
+          }
+          daRicalcolare.add(cur.rendiconto_id);
+          corrette.push({ id: cur.id, rendiconto_id: cur.rendiconto_id, prima: { prof_id: cur.prof_id, ora_da: String(cur.ora_da).slice(0, 5), ora_a: String(cur.ora_a).slice(0, 5), stato: cur.stato, confermato_da: cur.confermato_da }, dopo: { prof_id: it.prof_id, ora_da: it.ora_da, ora_a: it.ora_a, stato: it.stato } });
+        }
+        await c.query('UPDATE presenze SET prof_id=$2, ora_da=$3, ora_a=$4, stato=$5, attivita=$6, nota=$7, confermato_da=$8, confermato_at=now(), rendiconto_id=$9 WHERE id=$1', [it.id, it.prof_id, it.ora_da, it.ora_a, it.stato, it.attivita || null, it.nota || null, req.user.id, rid]); ids.push(it.id);
       } else {
         const dup = (await c.query('SELECT id FROM presenze WHERE prof_id=$1 AND sede_id=$2 AND data=$3 AND ora_da<$5 AND ora_a>$4', [it.prof_id, d.sede_id, d.data, it.ora_da, it.ora_a])).rows[0];
         if (dup) throw bad('Presenza sovrapposta a una già registrata per lo stesso professionista');
-        const row = (await c.query('INSERT INTO presenze (prof_id, sede_id, data, ora_da, ora_a, origine, turno_id, stato, attivita, nota, confermato_da) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id', [it.prof_id, d.sede_id, d.data, it.ora_da, it.ora_a, it.origine, it.turno_id || null, it.stato, it.attivita || null, it.nota || null, req.user.id])).rows[0]; ids.push(row.id);
+        // Presenza nuova inserita dalla gestione in un mese con rendiconto aperto: entra subito nel rendiconto, che viene ricalcolato
+        const rd = isGestione(req.user) ? await rendDi(it.prof_id) : null;
+        const rid = rd && REND_APERTI.includes(rd.stato) ? rd.id : null; if (rid) daRicalcolare.add(rid);
+        const row = (await c.query('INSERT INTO presenze (prof_id, sede_id, data, ora_da, ora_a, origine, turno_id, stato, attivita, nota, confermato_da, rendiconto_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id', [it.prof_id, d.sede_id, d.data, it.ora_da, it.ora_a, it.origine, it.turno_id || null, it.stato, it.attivita || null, it.nota || null, req.user.id, rid])).rows[0]; ids.push(row.id);
       }
     }
   });
+  for (const rid of daRicalcolare) await ricalcolaRendiconto(rid, req.user.id);
   await audit(req, 'PRESENZE_CONFERMA', 'presenze', `${d.sede_id}:${d.data}`, { n: ids.length });
-  res.json({ ids });
+  if (corrette.length) await audit(req, 'PRESENZE_CORREZIONE_IN_RENDICONTO', 'presenze', `${d.sede_id}:${d.data}`, { corrette, rendiconti: [...daRicalcolare] });
+  res.json({ ids, rendicontiRicalcolati: daRicalcolare.size });
 }));
 r.delete('/presenze/:id', ah(async (req, res) => {
-  const p = await one('SELECT * FROM presenze WHERE id=$1', [req.params.id]); if (!p) throw notFound();
-  if (!(await canConfirmPresenze(req.user, p.sede_id))) throw forbidden(); if (p.rendiconto_id) throw bad('Presenza già in un rendiconto');
-  await q('DELETE FROM presenze WHERE id=$1', [p.id]); res.json({ ok: true });
+  const p = await one('SELECT pr.*, rd.stato AS rendiconto_stato FROM presenze pr LEFT JOIN rendiconti rd ON rd.id=pr.rendiconto_id WHERE pr.id=$1', [req.params.id]); if (!p) throw notFound();
+  if (!(await canConfirmPresenze(req.user, p.sede_id))) throw forbidden();
+  if (p.rendiconto_id && !canModificarePresenzaInRendiconto(req.user, p.rendiconto_stato)) throw bad(isGestione(req.user) ? 'Presenza in un rendiconto già approvato o inviato: non eliminabile' : 'Presenza già in un rendiconto: può toglierla il Responsabile del personale sanitario, finché il rendiconto non è approvato');
+  await q('DELETE FROM presenze WHERE id=$1', [p.id]);
+  if (p.rendiconto_id) {
+    await ricalcolaRendiconto(p.rendiconto_id, req.user.id);
+    await audit(req, 'PRESENZE_CORREZIONE_IN_RENDICONTO', 'presenze', p.id, { eliminata: { prof_id: p.prof_id, sede_id: p.sede_id, data: isoDate(p.data), ora_da: String(p.ora_da).slice(0, 5), ora_a: String(p.ora_a).slice(0, 5), stato: p.stato, confermato_da: p.confermato_da }, rendiconti: [p.rendiconto_id] });
+  }
+  res.json({ ok: true, rendicontiRicalcolati: p.rendiconto_id ? 1 : 0 });
 }));
 r.get('/presenze', ah(async (req, res) => {
   const { dal, al, sede_id, prof_id } = req.query;
@@ -487,6 +526,17 @@ async function buildRendiconto(profId, m) {
   const prof = await one(`SELECT ${PROF_COLS} FROM professionisti_v p WHERE p.id=$1`, [profId]); if (!prof) throw notFound();
   const pres = await many("SELECT * FROM presenze WHERE prof_id=$1 AND to_char(data,'YYYY-MM')=$2 AND (rendiconto_id IS NULL OR rendiconto_id = (SELECT id FROM rendiconti WHERE prof_id=$1 AND mese=$2)) ORDER BY data, ora_da", [profId, m]);
   return { prof, pres, calc: calcolaRendiconto(prof, pres, await sediMap()) };
+}
+const dettaglioRendiconto = (b) => JSON.stringify({ ...b.calc, professionista: { nome: b.prof.nome, profilo: b.prof.profilo, email: b.prof.email, cf: b.prof.tax_code || '', piva: b.prof.dati?.anagrafica?.partitaIva || '' } });
+// Ricalcolo di un rendiconto aperto dopo la correzione di una presenza (v0.99.42): stessi criteri della generazione, lo stato resta
+// quello che è (Bozza, Da approvare, Respinto). Un rendiconto approvato o inviato non si ricalcola mai.
+async function ricalcolaRendiconto(rid, userId) {
+  const x = await one('SELECT id, prof_id, mese, stato FROM rendiconti WHERE id=$1', [rid]);
+  if (!x || !REND_APERTI.includes(x.stato)) return false;
+  const b = await buildRendiconto(x.prof_id, x.mese);
+  await q('UPDATE rendiconti SET ore=$2, importo=$3, dettaglio=$4, generato_da=$5, generato_at=now() WHERE id=$1', [x.id, b.calc.ore, b.calc.oneri.imponibile, dettaglioRendiconto(b), userId]);
+  await q("UPDATE presenze SET rendiconto_id=$1 WHERE prof_id=$2 AND to_char(data,'YYYY-MM')=$3", [x.id, x.prof_id, x.mese]);
+  return true;
 }
 r.get('/rendiconti', gest, ah(async (req, res) => {
   const m = req.query.mese || null;
@@ -510,7 +560,7 @@ r.post('/rendiconti/genera', gest, ah(async (req, res) => {
     const ex = await one('SELECT id, stato FROM rendiconti WHERE prof_id=$1 AND mese=$2', [id, d.mese]);
     if (ex && !['BOZZA', 'RESPINTO'].includes(ex.stato)) continue;
     const b = await buildRendiconto(id, d.mese);
-    const det = JSON.stringify({ ...b.calc, professionista: { nome: b.prof.nome, profilo: b.prof.profilo, email: b.prof.email, cf: b.prof.tax_code || '', piva: b.prof.dati?.anagrafica?.partitaIva || '' } });
+    const det = dettaglioRendiconto(b);
     let rid;
     if (ex) { await q("UPDATE rendiconti SET stato='BOZZA', ore=$2, importo=$3, dettaglio=$4, generato_da=$5, generato_at=now(), approvato_da=NULL, approvato_at=NULL WHERE id=$1", [ex.id, b.calc.ore, b.calc.oneri.imponibile, det, req.user.id]); rid = ex.id; updated++; }
     else { rid = (await one('INSERT INTO rendiconti (prof_id, mese, ore, importo, dettaglio, generato_da) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [id, d.mese, b.calc.ore, b.calc.oneri.imponibile, det, req.user.id])).id; created++; }
@@ -527,7 +577,8 @@ r.post('/rendiconti/:id/stato', gest, ah(async (req, res) => {
   const d = parse(z.object({ stato: z.enum(['DA_APPROVARE', 'RESPINTO', 'BOZZA']), nota: z.string().max(500).optional().nullable() }), req.body);
   const x = await one('SELECT * FROM rendiconti WHERE id=$1', [req.params.id]); if (!x) throw notFound();
   if (x.stato === 'INVIATO') throw bad('Rendiconto già inviato');
-  await q('UPDATE rendiconti SET stato=$2, nota=coalesce($3, nota) WHERE id=$1', [x.id, d.stato, d.nota || null]);
+  // Tornare a Bozza o Respinto fa decadere l'approvazione già data (v0.99.42): il rendiconto si può correggere e riapprovare finché non è inviato
+  await q("UPDATE rendiconti SET stato=$2, nota=coalesce($3, nota), approvato_da=CASE WHEN $2 IN ('BOZZA','RESPINTO') THEN NULL ELSE approvato_da END, approvato_at=CASE WHEN $2 IN ('BOZZA','RESPINTO') THEN NULL ELSE approvato_at END WHERE id=$1", [x.id, d.stato, d.nota || null]);
   await audit(req, 'RENDICONTO_STATO', 'rendiconti', x.id, { stato: d.stato }); res.json({ ok: true });
 }));
 // Approvazione del Responsabile del personale sanitario (o admin): approva e invia il rendiconto al professionista con copia ad amministrazione/backoffice
@@ -591,7 +642,10 @@ r.get('/fabbisogno', ah(async (req, res) => {
   if (!isGestione(req.user) && req.user.role === 'PROF') throw forbidden();
   const m = String(req.query.mese || ''); if (!validMese(m)) throw bad('mese');
   const sm = await sediMap();
-  const scoperti = await many('SELECT * FROM turni WHERE mese=$1 AND prof_id IS NULL ORDER BY data, sede_id, ora_da', [m]);
+  const [fy, fm] = m.split('-').map(Number);
+  const F = await festiviRoom(`${m}-01`, `${m}-${String(new Date(Date.UTC(fy, fm, 0)).getUTCDate()).padStart(2, '0')}`);
+  // v0.99.43: un turno senza persona in un giorno festivo (Piano Ferie) non è un turno scoperto
+  const scoperti = (await many('SELECT * FROM turni WHERE mese=$1 AND prof_id IS NULL ORDER BY data, sede_id, ora_da', [m])).filter((t) => !F.nome(t.sede_id, isoDate(t.data)));
   const out = [];
   for (const t of scoperti) {
     const cand = (await dispOn(isoDate(t.data), t.sede_id)).filter((d) => d.ora_da <= t.ora_da && d.ora_a >= t.ora_a && (!t.profilo || (d.profilo || '').toLowerCase() === t.profilo.toLowerCase() || (t.profilo === 'Medico' && d.tipo === 'medico')));

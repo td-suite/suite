@@ -11,6 +11,11 @@ export const canEdit = (u) => u?.role === 'ADMIN' || u?.role === 'PLANNER';
 // Gestione del personale sanitario: amministratori e Responsabile del personale sanitario
 export const isGestione = (u) => u?.role === 'ADMIN' || u?.role === 'RESP_SAN';
 export const isProf = (u) => u?.role === 'PROF';
+// v0.99.42 (CEO, 01/12/2026): dal Responsabile del personale sanitario in su (RESP_SAN, ADMIN) si possono correggere le presenze
+// già confermate dai gestori di sede anche quando sono in un rendiconto, finché il rendiconto non è approvato e inviato.
+// Per i gestori di sede resta la regola di prima: presenza in un rendiconto = non modificabile.
+export const REND_APERTI = ['BOZZA', 'DA_APPROVARE', 'RESPINTO'];
+export const canModificarePresenzaInRendiconto = (u, statoRendiconto) => isGestione(u) && REND_APERTI.includes(statoRendiconto);
 // Perimetro: ADMIN/RESP_SAN tutte; PLANNER/VIEWER tutte se nessuna sede negli scope, altrimenti solo quelle; PROF nessuna
 export const canSeeStruttura = (u, id) => !isProf(u) && (isGestione(u) || !(u.site_ids || []).length || u.site_ids.includes(Number(id)));
 // Sedi di cui l'utente è gestore (email del site manager nelle impostazioni Room della sede): può confermare le presenze

@@ -132,7 +132,7 @@ export function datedWeek(net, eventi, mondayISO, filter = {}) {
     for (const { s, plan, impegni, label } of net.sedi) {
       if (filter.sedeId && s.id !== filter.sedeId) continue;
       if (!plan || !plan.open[d]) continue;
-      const chiusa = eventi.find((e) => e.kind === 'CHIUSURA' && e.sede_id === s.id && inRange(iso, e));
+      const chiusa = eventi.find((e) => e.kind === 'CHIUSURA' && (e.sede_id === s.id || (e.festivo && e.sede_id == null)) && inRange(iso, e));   // v0.99.43: festivi del Piano Ferie
       if (chiusa) chiusure.push({ sedeId: s.id, sede: label, evento: chiusa });
       for (const a of plan.assigns) {
         if (a.d !== d) continue;

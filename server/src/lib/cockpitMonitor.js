@@ -438,7 +438,11 @@ async function retailFlow(ctx) {
   if (ctx.live.room !== true) out.push(nd('copertura_turni', 'Copertura turni del mese', 'room', '%'), nd('copertura_ambulatori', 'Copertura ambulatori', 'room', '%'));
   else {
     const db = ctx.db('room');
-    const tm = await db.many(`SELECT mese AS mk, count(*)::int AS tot, count(*) FILTER (WHERE prof_id IS NOT NULL)::int AS cop FROM turni WHERE mese = ANY($1::text[]) GROUP BY mese`, [P.mesi12]);
+    // v0.99.43: i turni nei giorni festivi (Piano Ferie: nazionali, aziendali, patrono della sede) non contano, né coperti né scoperti
+    const { festiviRoom } = await import('../modules/room/lib/festivi.js');
+    const F12 = (await festiviRoom(`${[...P.mesi12].sort()[0]}-01`, P.fine)).chiusure();
+    const tm = await db.many(`SELECT mese AS mk, count(*)::int AS tot, count(*) FILTER (WHERE prof_id IS NOT NULL)::int AS cop FROM turni t WHERE mese = ANY($1::text[])
+        AND NOT EXISTS (SELECT 1 FROM unnest($2::int[], $3::date[]) f(sede, giorno) WHERE f.giorno = t.data AND (f.sede IS NULL OR f.sede = t.sede_id)) GROUP BY mese`, [P.mesi12, F12.map((c) => c.sede_id), F12.map((c) => c.dal)]);
     const mesePrec = addMesi(P.inizio, -1).slice(0, 7);
     const pct = (x) => (x && x.tot ? Math.round((x.cop / x.tot) * 1000) / 10 : null);
     const cur = tm.find((x) => x.mk === mese), prev = tm.find((x) => x.mk === mesePrec);
@@ -455,12 +459,12 @@ async function retailFlow(ctx) {
     const turni = await db.many(`SELECT sede_id, data::text AS data, ora_da, ora_a, room_id, prof_id, profilo FROM turni WHERE mese = $1`, [mese]);
     const chiusure = (await db.many(`SELECT sede_id, dal::text AS dal, al::text AS al FROM eventi WHERE kind = 'CHIUSURA' AND al >= $1::date AND dal <= $2::date`, [P.inizio, P.fine]));
     const giorni = []; for (let d = P.inizio; d <= P.fine; d = addGiorni(d, 1)) giorni.push(d);
-    const cop = coperturaAmbulatori({ sedi, turni, chiusure, giorni });
+    const cop = coperturaAmbulatori({ sedi, turni, chiusure: [...chiusure, ...F12.filter((c) => c.dal >= P.inizio && c.dal <= P.fine)], giorni });
     if (cop.pct != null && turni.length) {
       out.push(indicatore({ chiave: 'copertura_ambulatori', titolo: 'Copertura ambulatori', gruppo: G, unita: '%', valore: cop.pct,
         dettaglio: `${Math.round(cop.ore_coperte)} ore coperte su ${Math.round(cop.ore_aperte)} prenotabili · ${cop.ambulatori} ambulatori in ${cop.sedi} sedi${cop.turni_senza_ambulatorio ? ` · ${cop.turni_senza_ambulatorio} turni senza ambulatorio non contati` : ''}`,
         fonte: `Room Planning, ambulatori configurati e turni di ${etichettaMese(mese)}`, aggiornato: P.oggi,
-        nota: 'Ore prenotabili = fasce degli ambulatori dentro l\'orario di apertura della sede, senza le fasce dei prelievi e i giorni di chiusura; configurazione attuale degli ambulatori (nessuno storico)' }));
+        nota: 'Ore prenotabili = fasce degli ambulatori dentro l\'orario di apertura della sede, senza le fasce dei prelievi, i giorni di chiusura e i festivi del Piano Ferie; configurazione attuale degli ambulatori (nessuno storico)' }));
     } else {
       // il dato di Room non permette il calcolo: si dichiara e si usa la copertura dei turni
       const perche = !sedi.length ? 'nessuna sede configurata in Room' : !cop.ambulatori ? 'nessun ambulatorio configurato nelle sedi di Room' : !cop.minuti_aperti ? 'nessuna fascia prenotabile degli ambulatori nel mese' : 'nessun turno del mese';

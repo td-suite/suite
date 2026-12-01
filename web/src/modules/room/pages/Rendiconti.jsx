@@ -38,7 +38,7 @@ export default function Rendiconti() {
           </table></div>
           {data.some((x) => ['BOZZA', 'RESPINTO'].includes(x.stato)) && <div className="bd row" style={{ borderTop: '1px solid var(--line)' }}><button className="btn sm ghost" onClick={() => genera(data.filter((x) => ['BOZZA', 'RESPINTO'].includes(x.stato)).map((x) => x.prof_id))}>Ricalcola le bozze</button><span className="small muted">utile dopo nuove presenze o modifiche alle tariffe</span></div>}
         </Card>
-        <p className="small muted" style={{ marginTop: 10 }}>Flusso: Bozza (calcolo) → Da approvare (invio al Responsabile) → Approvato e Inviato al professionista con copia a {settings.data?.rendiconto_cc || 'amministrazione e backoffice'} (modificabile in Impostazioni). Le presenze incluse in un rendiconto non sono più modificabili; per correggere, elimina la bozza, correggi le presenze e rigenera.</p>
+        <p className="small muted" style={{ marginTop: 10 }}>Flusso: Bozza (calcolo) → Da approvare (invio al Responsabile) → Approvato e Inviato al professionista con copia a {settings.data?.rendiconto_cc || 'amministrazione e backoffice'} (modificabile in Impostazioni). Finché il rendiconto non è approvato e inviato, il Responsabile del personale sanitario e gli amministratori possono correggere da Presenze le presenze già confermate dai gestori di sede: il rendiconto si ricalcola da solo e la correzione resta nel registro. Per i gestori di sede le presenze in un rendiconto restano bloccate. Un rendiconto approvato ma non ancora inviato si riapre con "Riapri".</p>
       </>)}
       {open && <RendicontoModal id={open} user={user} onClose={() => setOpen(null)} onChanged={() => { reload(); }} toast={toast} />}
     </div>
@@ -61,13 +61,14 @@ export function RendicontoModal({ id, user, onClose, onChanged, toast, portale =
       <span className="spacer" />
       {!portale && gest && r.stato === 'BOZZA' && <button className="btn ghost" disabled={busy} onClick={() => act(() => api.post(`/personale/rendiconti/${r.id}/stato`, { stato: 'DA_APPROVARE' }), 'Inviato al Responsabile per approvazione')}>Invia in approvazione</button>}
       {!portale && gest && ['BOZZA', 'DA_APPROVARE'].includes(r.stato) && <button className="btn ghost" disabled={busy} onClick={() => act(() => api.post(`/personale/rendiconti/${r.id}/stato`, { stato: 'RESPINTO', nota }), 'Rendiconto respinto')}>Respingi</button>}
+      {!portale && gest && r.stato === 'APPROVATO' && <button className="btn ghost" disabled={busy} onClick={() => window.confirm('Riaprire il rendiconto? L\'approvazione decade: torna in bozza, le presenze si possono correggere e il rendiconto va riapprovato.') && act(() => api.post(`/personale/rendiconti/${r.id}/stato`, { stato: 'BOZZA' }), 'Rendiconto riaperto: è di nuovo in bozza')}>Riapri</button>}
       {!portale && gest && ['BOZZA', 'DA_APPROVARE', 'APPROVATO', 'RESPINTO'].includes(r.stato) && <button className="btn" disabled={busy} onClick={approva}>{r.stato === 'APPROVATO' ? 'Reinvia email' : 'Approva e invia'}</button>}
     </>}>
       <div className="row" style={{ gap: 14, marginBottom: 10 }}><Badge tone={STATO_REND[r.stato]?.[1]}>{STATO_REND[r.stato]?.[0]}</Badge><span className="small muted">{r.profilo} · generato {itDateTime(r.generato_at)}{r.generato_da_nome ? ' da ' + r.generato_da_nome : ''}{r.approvato_at ? ` · approvato ${itDateTime(r.approvato_at)} da ${r.approvato_da_nome}` : ''}{r.inviato_at ? ` · inviato ${itDateTime(r.inviato_at)}` : ''}</span></div>
       <div className="grid g4" style={{ marginBottom: 12 }}>
         <Kpi label="Ore confermate" value={oreTxt(Number(r.ore))} foot={det.tipo === 'FISSO' ? 'compenso fisso' : `tariffa ${det.compenso?.tariffaOraria ? eur(det.compenso.tariffaOraria) + '/h' : 'per sede'}`} />
-        <Kpi label="Imponibile" value={eur(o.imponibile)} foot={det.compenso?.regime || ''} />
-        <Kpi label="Totale fattura" value={eur(o.totaleFattura)} foot={`${det.compenso?.cassaPct ? 'cassa ' + det.compenso.cassaPct + '% ' : ''}${det.compenso?.ivaPct ? 'IVA ' + det.compenso.ivaPct + '%' : 'senza IVA'}`} />
+        <Kpi label="Imponibile" value={eur(o.imponibile)} foot={o.compenso != null && det.compenso?.cassaPct ? `compenso ${eur(o.compenso)} + cassa ${det.compenso.cassaPct}% ${eur(o.cassa)}` : det.compenso?.regime || ''} />
+        <Kpi label="Totale fattura" value={eur(o.totaleFattura)} foot={`${o.compenso == null && det.compenso?.cassaPct ? 'cassa ' + det.compenso.cassaPct + '% ' : ''}${det.compenso?.ivaPct ? 'IVA ' + det.compenso.ivaPct + '%' : 'senza IVA'}`} />
         <Kpi label="Netto a pagare" value={eur(o.netto)} foot={det.compenso?.ritPct ? `ritenuta ${det.compenso.ritPct}%` : 'nessuna ritenuta'} />
       </div>
       <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}><table className="t"><thead><tr><th>Data</th><th>Sede</th><th>Orario</th><th className="num">Ore</th><th className="num">Tariffa</th><th className="num">Importo</th><th>Attività</th><th>Nota</th></tr></thead>

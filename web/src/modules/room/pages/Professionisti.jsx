@@ -148,7 +148,7 @@ function Scheda({ id, sedi, opz, toast, reloadList, onDeleted }) {
           {CO.tipo !== 'FISSO' ? <Field label="Tariffa oraria base (€/h)"><input type="number" step="0.01" min="0" value={CO.tariffaOraria ?? ''} onChange={(e) => setD('compenso', { tariffaOraria: e.target.value })} /></Field>
             : <Field label="Compenso fisso mensile (€)"><input type="number" step="0.01" min="0" value={CO.fissoMensile ?? ''} onChange={(e) => setD('compenso', { fissoMensile: e.target.value })} /></Field>}
           <Field label="Regime fiscale"><select value={CO.regime || ''} onChange={(e) => setD('compenso', { regime: e.target.value, ...(e.target.value === 'FORFETTARIO' ? { ivaPercent: 0, ritenutaAcconto: 0 } : e.target.value === 'ORDINARIO' ? { ivaPercent: 22, ritenutaAcconto: 20 } : {}) })}><option value="">—</option>{Object.entries(REGIME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-          <Field label="Cassa previdenziale (%)" help="ENPAM 2% / ENPAPI 4% / INPS gestione separata 4%"><input type="number" step="0.01" value={CO.cassaPrevidenziale ?? ''} onChange={(e) => setD('compenso', { cassaPrevidenziale: e.target.value })} /></Field>
+          <Field label="Cassa previdenziale (%)" help="ENPAM 2% / ENPAPI 4% / INPS gestione separata 4%. Non è una ritenuta: si somma al compenso e forma l'imponibile"><input type="number" step="0.01" value={CO.cassaPrevidenziale ?? ''} onChange={(e) => setD('compenso', { cassaPrevidenziale: e.target.value })} /></Field>
           <Field label="IVA (%)"><input type="number" step="0.01" value={CO.ivaPercent ?? ''} onChange={(e) => setD('compenso', { ivaPercent: e.target.value })} /></Field>
           <Field label="Ritenuta d'acconto (%)"><input type="number" step="0.01" value={CO.ritenutaAcconto ?? ''} onChange={(e) => setD('compenso', { ritenutaAcconto: e.target.value })} /></Field>
           <Field label="Rimborso chilometrico (€/km)"><input type="number" step="0.01" value={CO.rimborsoKm ?? ''} onChange={(e) => setD('compenso', { rimborsoKm: e.target.value })} /></Field>
@@ -162,7 +162,7 @@ function Scheda({ id, sedi, opz, toast, reloadList, onDeleted }) {
             <button className="btn sm ghost" onClick={() => setD('compenso', { eccezioniSede: CO.eccezioniSede.filter((_, j) => j !== i) })}>×</button></div>)}
         </div>}
         <Field label="Note sul compenso" className="mt"><textarea rows={2} value={CO.note || ''} onChange={(e) => setD('compenso', { note: e.target.value })} /></Field>
-        <p className="small muted">Il rendiconto mensile moltiplica le ore delle presenze confermate dai gestori di sede per la tariffa (base o della sede); con il fisso mensile le presenze restano registrate ma l'importo è il fisso. Gli oneri (cassa, IVA, ritenuta) sono calcolati a titolo indicativo per la fattura.</p>
+        <p className="small muted">Il rendiconto mensile moltiplica le ore delle presenze confermate dai gestori di sede per la tariffa (base o della sede); con il fisso mensile le presenze restano registrate ma l'importo è il fisso. La cassa previdenziale non è una ritenuta: si somma al compenso e forma l'imponibile, su cui si calcolano IVA e ritenuta d'acconto. Gli oneri sono calcolati a titolo indicativo per la fattura.</p>
       </Card>}
 
       {tab === 'documenti' && <Documenti p={p} opz={opz} toast={toast} reload={load} />}

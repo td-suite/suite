@@ -103,17 +103,21 @@ export function calcolaRendiconto(prof, presenze, sediById = {}) {
     righe.push({ presenzaId: p.id, data: isoDate(p.data), sedeId: p.sede_id, sede, oraDa: p.ora_da, oraA: p.ora_a, ore: h, tariffa, importo: imp, attivita: p.attivita || '', nota: p.nota || '' });
   }
   const fisso = tipo === 'FISSO' ? r2(c.fissoMensile || 0) : 0;
-  const imponibile = tipo === 'FISSO' ? fisso : importo;
-  // Oneri indicativi per la fattura (regime del professionista): cassa previdenziale, IVA, ritenuta d'acconto
+  const compenso = tipo === 'FISSO' ? fisso : importo;
+  // Oneri indicativi per la fattura (regime del professionista): cassa previdenziale, IVA, ritenuta d'acconto.
+  // v0.99.42 (CEO, 01/12/2026): la cassa previdenziale (4%) non è una ritenuta: si somma al compenso e forma l'imponibile.
+  // Su quell'imponibile (compenso + cassa) si calcolano IVA e ritenuta d'acconto; prima la ritenuta era sul solo compenso
+  // e l'imponibile mostrato non comprendeva la cassa.
   const cassaPct = Number(c.cassaPrevidenziale || 0), ivaPct = Number(c.ivaPercent || 0), ritPct = Number(c.ritenutaAcconto || 0);
-  const cassa = r2(imponibile * cassaPct / 100);
-  const iva = r2((imponibile + cassa) * ivaPct / 100);
+  const cassa = r2(compenso * cassaPct / 100);
+  const imponibile = r2(compenso + cassa);
+  const iva = r2(imponibile * ivaPct / 100);
   const ritenuta = r2(imponibile * ritPct / 100);
-  const totaleFattura = r2(imponibile + cassa + iva);
+  const totaleFattura = r2(imponibile + iva);
   const netto = r2(totaleFattura - ritenuta);
   return { tipo, ore, importo: imponibile, righe: righe.sort((a, b) => a.data.localeCompare(b.data) || a.oraDa.localeCompare(b.oraDa)), perSede: Object.values(perSede), fisso,
     compenso: { tipo, tariffaOraria: c.tariffaOraria || null, fissoMensile: c.fissoMensile || null, regime: c.regime || null, cassaPct, ivaPct, ritPct },
-    oneri: { imponibile, cassa, iva, ritenuta, totaleFattura, netto } };
+    oneri: { compenso, cassa, imponibile, iva, ritenuta, totaleFattura, netto } };
 }
 
 /** Professionista (persona dell'anagrafica unica) collegato all'utente loggato: req.user.person_id, altrimenti la persona con la stessa email. */
