@@ -171,9 +171,11 @@ export default function mount(app) {
   // Contatori per la sidebar della Suite (voci di menu con badge in meta.js)
   r.get('/badges', async (req, res, next) => {
     try {
-      const { one } = await import('./db.js');
-      const r = await one(`SELECT count(*)::int AS n FROM turni WHERE prof_id IS NULL AND mese = to_char(CURRENT_DATE, 'YYYY-MM')`);
-      res.json({ scoperti: r.n });
+      // v0.99.46: stessa regola della pagina Fabbisogno (un turno senza persona in un giorno festivo non è scoperto); mese di Roma
+      const { turniScopertiMese } = await import('./lib/festivi.js');
+      const q = String(req.query.mese || '');
+      const mese = /^\d{4}-(0[1-9]|1[0-2])$/.test(q) ? q : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date()).slice(0, 7);
+      res.json({ scoperti: (await turniScopertiMese(mese)).length });
     } catch (e) { next(e); }
   });
   r.get('/state', async (req, res, next) => {

@@ -12,7 +12,7 @@ import { impegniSettimana, impegniDelGiorno, personeDiSede } from '../lib/impegn
 import { joinStruttura, mutateStruttura, loadSedi } from '../lib/strutture.js';
 import { personKey, stessaPersona, indicePersone, isAttivita, calcolaRendiconto, applicaFiscaleContratto, oreTra, validMese, dow, meseTxt, sediMap, profLite, isoDate, PROFILI, DOC_TIPI, tariffaPerSede, discipline, PROF_COLS, KIND_LABEL, RUOLO_SANITARIO_RE, agganciatore, assicuraSchedeRoom, LINK_D52 } from '../lib/personale.js';
 import { pdfTurniPersona, testoComunicazioneTurni } from '../lib/turniPdf.js';
-import { festiviRoom } from '../lib/festivi.js';
+import { festiviRoom, turniScopertiMese } from '../lib/festivi.js';
 import { config as suiteConfig } from '../../../config.js';
 import { servFile } from '../../../lib/servFile.js';
 
@@ -654,10 +654,8 @@ r.get('/fabbisogno', ah(async (req, res) => {
   if (!isGestione(req.user) && req.user.role === 'PROF') throw forbidden();
   const m = String(req.query.mese || ''); if (!validMese(m)) throw bad('mese');
   const sm = await sediMap();
-  const [fy, fm] = m.split('-').map(Number);
-  const F = await festiviRoom(`${m}-01`, `${m}-${String(new Date(Date.UTC(fy, fm, 0)).getUTCDate()).padStart(2, '0')}`);
-  // v0.99.43: un turno senza persona in un giorno festivo (Piano Ferie) non è un turno scoperto
-  const scoperti = (await many('SELECT * FROM turni WHERE mese=$1 AND prof_id IS NULL ORDER BY data, sede_id, ora_da', [m])).filter((t) => !F.nome(t.sede_id, isoDate(t.data)));
+  // v0.99.43: un turno senza persona in un giorno festivo (Piano Ferie) non è un turno scoperto. v0.99.46: regola unica con il contatore del menu
+  const scoperti = await turniScopertiMese(m);
   const out = [];
   for (const t of scoperti) {
     const cand = (await dispOn(isoDate(t.data), t.sede_id)).filter((d) => d.ora_da <= t.ora_da && d.ora_a >= t.ora_a && (!t.profilo || (d.profilo || '').toLowerCase() === t.profilo.toLowerCase() || (t.profilo === 'Medico' && d.tipo === 'medico')));

@@ -75,6 +75,9 @@ describe('Room e festivi, con la Suite su un database temporaneo', { skip: SALTA
   });
   test('Fabbisogno, Presenze e Calendario: il festivo non è uno scoperto, non prevede impegni, compare come chiusura', async () => {
     assert.deepEqual(must(await o.get('/api/room/personale/fabbisogno?mese=2026-12'), 'fabbisogno').turniScoperti, [], 'il turno a mano senza persona di Natale non è uno scoperto');
+    // v0.99.46: il contatore della voce di menu segue la stessa regola della pagina (prima contava anche i turni nei festivi)
+    assert.equal((await db.query(`SELECT count(*)::int AS n FROM room.turni WHERE mese='2026-12' AND prof_id IS NULL`)).rows[0].n > 0, true, 'in archivio il turno senza persona di Natale c\'è');
+    assert.deepEqual(must(await o.get('/api/room/badges?mese=2026-12'), 'contatore'), { scoperti: 0 });
     const g8 = must(await o.get(`/api/room/personale/presenze/giorno?sede_id=${id.sede}&data=2026-12-08`), 'giornata festiva');
     assert.deepEqual(g8.pianificati, []); assert.match(g8.pianoErrore, /Giorno festivo: Immacolata Concezione \(Piano Ferie\)/);
     assert.equal(must(await o.get(`/api/room/personale/presenze/giorno?sede_id=${id.sede}&data=2026-12-09`), 'giornata feriale').pianificati.length, 1);

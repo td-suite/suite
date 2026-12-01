@@ -37,3 +37,14 @@ export async function festiviRoom(dal, al) {
   } catch (e) { console.warn(`[room] festivi dal Piano Ferie non letti, valgono i nazionali: ${e.message}`); }
   return { ...calcolaFestivi(String(dal).slice(0, 10), String(al).slice(0, 10), { impostazioni, patroni }), fonte };
 }
+
+/**
+ * Turni scoperti di un mese (AAAA-MM): senza persona e NON in un giorno festivo della sede. È l'unica regola, usata sia dalla pagina
+ * Fabbisogno sia dal contatore della voce di menu (v0.99.46: il contatore contava anche i turni nei festivi, la pagina no).
+ */
+export async function turniScopertiMese(mese) {
+  const [y, m] = String(mese).split('-').map(Number);
+  const F = await festiviRoom(`${mese}-01`, `${mese}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`);
+  const giorno = (d) => (typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10));   // come isoDate di lib/personale.js
+  return (await many('SELECT * FROM turni WHERE mese=$1 AND prof_id IS NULL ORDER BY data, sede_id, ora_da', [mese])).filter((t) => !F.nome(t.sede_id, giorno(t.data)));
+}
