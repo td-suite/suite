@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { gruppoRoomLp } from '../professioni.js';
+import { REGIMI, fiscaleDaContratto, etichettaCassa } from '../fiscaleLp.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, BASE, API_BASE } from '../api.js';
 import { useAuth, canWrite, isAdmin, canDelete, seesCosts } from '../auth.jsx';
@@ -155,13 +156,14 @@ export default function ResourceDetail() {
               {!lp ? <Empty>Dati dell'incarico non ancora inseriti</Empty> : <>
                 <Row k="Professione" v={lp.profession || (lp.discipline ? '–' : '')} />
                 <Row k={lp.specialty ? 'Specializzazione' : 'Disciplina'} v={lp.specialty || lp.discipline} />
-                <Row k="In Room Planning" v={(() => { const g = gruppoRoomLp({ profession: lp.profession, discipline: lp.discipline }); return g === 'sanitario' ? 'Personale sanitario' : g === 'medico' ? 'Personale Medico, Attività Specialistica' : 'Non compare: scegli la professione nell\'incarico'; })()} />
+                <Row k="In Room Planning" v={(() => { const g = gruppoRoomLp({ profession: lp.profession, discipline: lp.discipline }); return g === 'sanitario' ? 'Personale sanitario' : g === 'medico' ? 'Attività Specialistica' : 'Non compare: scegli la professione nell\'incarico'; })()} />
                 <Row k="Oggetto" v={lp.role_description} />
                 <Row k="Durata" v={`${itDate(lp.start_date)} – ${itDate(lp.end_date)}${lp.auto_renew ? ` · rinnovo automatico, preavviso ${lp.notice_days} gg` : ''}`} />
                 <Row k="Ordine" v={[lp.order_name, lp.order_province, lp.order_number ? `n. ${lp.order_number}` : '', lp.order_since ? `dal ${itDate(lp.order_since)}` : ''].filter(Boolean).join(' ')} />
                 <Row k="Polizza RC" v={`massimale ${eur(lp.insurance_required)}${lp.insurance_policy ? ` · ${lp.insurance_policy}` : ''}${lp.insurance_expiry ? ` · scade ${itDate(lp.insurance_expiry)}` : ''}`} />
                 <Row k="Titoli" v={(lp.degrees || []).join(' · ')} />
-                <Row k="Regime IVA" v={lp.vat_regime} />
+                <Row k="Dati fiscali" v={(() => { const f = fiscaleDaContratto(lp); if (!f) return 'non impostati: i rendiconti di Room usano la scheda Compenso di Room'; return [f.regime ? REGIMI[f.regime].split(' (')[0] : null, f.cassaPct ? etichettaCassa(f) : (f.cassaNome ? `${f.cassaNome}: nessun contributo in fattura` : 'nessuna cassa in fattura'), f.ivaPct ? `IVA ${f.ivaPct}%` : 'senza IVA', f.ritPct ? `ritenuta d'acconto ${f.ritPct}%${f.cassaTipo === 'PROFESSIONALE' ? ' sul solo compenso' : ''}` : 'nessuna ritenuta'].filter(Boolean).join(' · '); })()} />
+                <Row k="Note IVA e cassa" v={lp.vat_regime} />
                 <div className="subhead">Tariffario</div>
                 <table className="t"><thead><tr><th>Tipo</th><th>Descrizione</th><th className="num">Importo</th><th>IVA</th></tr></thead><tbody>{(lp.fees || []).map((f, i) => <tr key={i}><td><Badge>{FEE_TYPE[f.type]}</Badge></td><td>{f.description}<div className="small muted">{f.category}{f.notes ? ` · ${f.notes}` : ''}</div></td><td className="num">{f.type === 'VARIABILE' ? `${f.amount}%` : `${eur(f.amount)}${f.unit ? `/${f.unit}` : ''}`}</td><td>{f.vat ? <Badge tone={f.vat === 'CON' ? 'blue' : 'grey'}>{FEE_VAT[f.vat]}</Badge> : <Badge tone="red">da definire</Badge>}</td></tr>)}</tbody></table>
                 {lp.notes && <p className="small muted" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{lp.notes}</p>}

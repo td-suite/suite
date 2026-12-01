@@ -4,8 +4,8 @@
 // - CHI è nella sede: persone attive con sede di appartenenza = sede, oppure sede fra le "sedi in cui opera" (contracts.person_ext
 //   .work_site_ids), oppure sede di lavoro del contratto di lavoro (contracts.employments.work_site_id);
 // - IN QUALE SEZIONE: dipendente con categoria Accettazione → Personale di accettazione; dipendente con categoria Personale sanitario
-//   e libero professionista → dalla professione: aree L/SNT → Personale sanitario; ogni altra professione → Personale Medico,
-//   Attività Specialistica. Un dipendente senza categoria non entra in Room;
+//   e libero professionista → dalla professione: infermieri, ostetriche, TSRM, fisioterapisti e TSLB → Personale sanitario; ogni altra
+//   professione → Attività Specialistica (v0.99.44). Un dipendente senza categoria non entra in Room;
 // - COSA resta a Room: solo le sue impostazioni (orari e disponibilità, ambulatorio, attrezzature, durata della prestazione,
 //   supporto, specialità usate per abbinare gli ambulatori). Nome, sezione, rapporto di lavoro e professione arrivano da HR;
 // - chi è in Room ma non risulta più in HR per la sede NON viene tolto da solo (ha turni e pianificazioni): resta segnato fuoriHr
@@ -242,4 +242,14 @@ export async function portaInHr() {
   // dopo il passaggio, tutte le sedi si allineano a HR
   for (const s of await many('SELECT site_id FROM site_ext')) await allineaSede(s.site_id).catch((e) => console.error('[room] allineamento sede', s.site_id, e.message));
   return rep;
+}
+
+/**
+ * Dati fiscali della fattura dal contratto libero professionale della persona (v0.99.45): riga con tax_regime, pension_fund,
+ * pension_percent, vat_percent, withholding_percent, oppure null (persona senza incarico LP, Gestione del Personale non ancora travasata).
+ */
+export async function fiscaleContratto(personId) {
+  const pronto = await one(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='contracts' AND table_name='lp_contracts' AND column_name='pension_fund') AS ok`);
+  if (!pronto?.ok) return null;
+  return one('SELECT tax_regime, pension_fund, pension_percent, vat_percent, withholding_percent FROM contracts.lp_contracts WHERE resource_id=$1', [personId]);
 }

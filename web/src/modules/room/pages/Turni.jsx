@@ -99,7 +99,7 @@ function GeneraModal({ mese, sedi, sedeIniziale = '', onClose, onDone, toast }) 
     } catch (e) { toast(e.message, 'err'); }
     setBusy(false);
   };
-  const GR = { medico: 'medico', sanitario: 'personale sanitario', accettazione: 'accettazione' };
+  const GR = { medico: 'attività specialistica', sanitario: 'personale sanitario', accettazione: 'accettazione' };
   return (
     <Modal wide title={`Genera i turni dalla pianificazione`} onClose={esito ? onDone : onClose} footer={esito ? <><span className="spacer" /><button className="btn" onClick={onDone}>Chiudi e mostra i turni</button></> : <><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" disabled={busy} onClick={run}>{busy ? 'Genero…' : 'Genera'}</button></>}>
       {!esito ? <>

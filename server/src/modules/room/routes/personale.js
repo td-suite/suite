@@ -3,12 +3,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { one, many, q, tx } from '../db.js';
 import { ah, bad, notFound, forbidden, audit, parse, getSetting, r2, eur, itDate, HttpError } from '../lib/util.js';
+import { fiscaleContratto } from '../lib/personaleHr.js';
+import { fiscaleDaContratto, avvisiFiscali } from '../../contracts/lib/fiscaleLp.js';
 import { isGestione, canSeeStruttura, canConfirmPresenze, siteManagerSedi, canModificarePresenzaInRendiconto, REND_APERTI } from '../lib/access.js';
 import { sendMail } from '../lib/mailer.js';
 import { computePlan, m2t as m2tE } from '../lib/engine.js';
 import { impegniSettimana, impegniDelGiorno, personeDiSede } from '../lib/impegni.js';
 import { joinStruttura, mutateStruttura, loadSedi } from '../lib/strutture.js';
-import { personKey, stessaPersona, indicePersone, isAttivita, calcolaRendiconto, oreTra, validMese, dow, meseTxt, sediMap, profLite, isoDate, PROFILI, DOC_TIPI, tariffaPerSede, discipline, PROF_COLS, KIND_LABEL, RUOLO_SANITARIO_RE, agganciatore, assicuraSchedeRoom, LINK_D52 } from '../lib/personale.js';
+import { personKey, stessaPersona, indicePersone, isAttivita, calcolaRendiconto, applicaFiscaleContratto, oreTra, validMese, dow, meseTxt, sediMap, profLite, isoDate, PROFILI, DOC_TIPI, tariffaPerSede, discipline, PROF_COLS, KIND_LABEL, RUOLO_SANITARIO_RE, agganciatore, assicuraSchedeRoom, LINK_D52 } from '../lib/personale.js';
 import { pdfTurniPersona, testoComunicazioneTurni } from '../lib/turniPdf.js';
 import { festiviRoom } from '../lib/festivi.js';
 import { config as suiteConfig } from '../../../config.js';
@@ -94,7 +96,9 @@ r.get('/professionisti/:id', gest, ah(async (req, res) => {
   const docs = await many('SELECT id, tipo, nome, mime, size, scadenza, note, created_at FROM professionista_docs WHERE person_id=$1 ORDER BY created_at DESC', [p.id]);
   // Presenza nelle schede di sede (stessa persona: prima person_id della riga, poi chiave del nome, v0.68.1)
   const sedi = (await loadSedi()).filter((x) => (x.lite.personale || []).some((y) => stessaPersona(y, p))).map((x) => ({ id: x.row.id, label: x.lite.denominazione }));
-  res.json({ ...p, anagrafica: p.dati?.anagrafica || {}, discipline: discipline(p), docs, sediPresente: sedi, suiteUser: p.suite_user, suite_user: undefined });
+  // dati fiscali dal contratto (Gestione del Personale): se ci sono, la scheda di Room li mostra in sola lettura
+  const lpFisc = await fiscaleContratto(p.id); const fisc = fiscaleDaContratto(lpFisc);
+  res.json({ ...p, anagrafica: p.dati?.anagrafica || {}, discipline: discipline(p), docs, sediPresente: sedi, suiteUser: p.suite_user, suite_user: undefined, fiscaleContratto: fisc, fiscaleAvvisi: avvisiFiscali(lpFisc), haContrattoLp: Boolean(lpFisc) });
 }));
 // Le persone si creano in Amministrazione > Persone o in Gestione del personale
 r.post('/professionisti', gest, ah(async () => { throw new HttpError(405, 'Le persone si creano in Amministrazione > Persone (o in Gestione del personale): qui si compila solo la scheda Room'); }));
@@ -525,7 +529,15 @@ r.get('/presenze', ah(async (req, res) => {
 async function buildRendiconto(profId, m) {
   const prof = await one(`SELECT ${PROF_COLS} FROM professionisti_v p WHERE p.id=$1`, [profId]); if (!prof) throw notFound();
   const pres = await many("SELECT * FROM presenze WHERE prof_id=$1 AND to_char(data,'YYYY-MM')=$2 AND (rendiconto_id IS NULL OR rendiconto_id = (SELECT id FROM rendiconti WHERE prof_id=$1 AND mese=$2)) ORDER BY data, ora_da", [profId, m]);
-  return { prof, pres, calc: calcolaRendiconto(prof, pres, await sediMap()) };
+  // regime, cassa, IVA e ritenuta dal contratto in Gestione del Personale, se impostati (v0.99.45)
+  const conFiscale = applicaFiscaleContratto(prof, await fiscaleContratto(prof.id));
+  return { prof, pres, calc: calcolaRendiconto(conFiscale, pres, await sediMap()) };
+}
+/** Dopo una modifica dei dati fiscali sul contratto: ricalcola i rendiconti ancora aperti della persona. Ritorna quanti. */
+export async function ricalcolaRendicontiAperti(personId, userId = null) {
+  const aperti = await many('SELECT id FROM rendiconti WHERE prof_id=$1 AND stato = ANY($2::text[])', [personId, REND_APERTI]);
+  let n = 0; for (const x of aperti) if (await ricalcolaRendiconto(x.id, userId)) n++;
+  return n;
 }
 const dettaglioRendiconto = (b) => JSON.stringify({ ...b.calc, professionista: { nome: b.prof.nome, profilo: b.prof.profilo, email: b.prof.email, cf: b.prof.tax_code || '', piva: b.prof.dati?.anagrafica?.partitaIva || '' } });
 // Ricalcolo di un rendiconto aperto dopo la correzione di una presenza (v0.99.42): stessi criteri della generazione, lo stato resta

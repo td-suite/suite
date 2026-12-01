@@ -3,6 +3,7 @@
 // la vista professionisti_v le unisce con le colonne che il codice si aspetta (id, nome, tipo, profilo, email, attivo, dati, sede, ruolo).
 // Chi non va pianificato si esclude persona per persona (person_ext.planning_excluded): pianificabile = attivo e non escluso.
 import { one, many } from '../db.js';
+import { calcolaOneri, fiscaleDaContratto } from '../../contracts/lib/fiscaleLp.js';
 import { r2 } from './util.js';
 
 export const t2m = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
@@ -108,16 +109,26 @@ export function calcolaRendiconto(prof, presenze, sediById = {}) {
   // v0.99.42 (CEO, 01/12/2026): la cassa previdenziale (4%) non è una ritenuta: si somma al compenso e forma l'imponibile.
   // Su quell'imponibile (compenso + cassa) si calcolano IVA e ritenuta d'acconto; prima la ritenuta era sul solo compenso
   // e l'imponibile mostrato non comprendeva la cassa.
+  // v0.99.45 (CEO, 01/12/2026): regime, cassa, IVA e ritenuta arrivano dal contratto in Gestione del Personale (applicaFiscaleContratto);
+  // il tipo di cassa decide la base della ritenuta: cassa professionale fuori, rivalsa INPS dentro (contracts/lib/fiscaleLp.js).
   const cassaPct = Number(c.cassaPrevidenziale || 0), ivaPct = Number(c.ivaPercent || 0), ritPct = Number(c.ritenutaAcconto || 0);
-  const cassa = r2(compenso * cassaPct / 100);
-  const imponibile = r2(compenso + cassa);
-  const iva = r2(imponibile * ivaPct / 100);
-  const ritenuta = r2(imponibile * ritPct / 100);
-  const totaleFattura = r2(imponibile + iva);
-  const netto = r2(totaleFattura - ritenuta);
+  const cassaTipo = cassaPct > 0 ? (c.cassaTipo || null) : null;
+  const oneri = calcolaOneri(compenso, { cassaPct, cassaTipo, ivaPct, ritPct });
+  const imponibile = oneri.imponibile;
   return { tipo, ore, importo: imponibile, righe: righe.sort((a, b) => a.data.localeCompare(b.data) || a.oraDa.localeCompare(b.oraDa)), perSede: Object.values(perSede), fisso,
-    compenso: { tipo, tariffaOraria: c.tariffaOraria || null, fissoMensile: c.fissoMensile || null, regime: c.regime || null, cassaPct, ivaPct, ritPct },
-    oneri: { compenso, cassa, imponibile, iva, ritenuta, totaleFattura, netto } };
+    compenso: { tipo, tariffaOraria: c.tariffaOraria || null, fissoMensile: c.fissoMensile || null, regime: c.regime || null, cassaPct, cassaTipo, cassaNome: c.cassaNome || null, ivaPct, ritPct, fiscaleDa: c.fiscaleDa || 'ROOM' },
+    oneri };
+}
+
+/**
+ * Dati fiscali del contratto (Gestione del Personale) sopra quelli della scheda di Room: se sul contratto è impostato qualcosa, regime,
+ * cassa, IVA e ritenuta vengono da lì e la scheda di Room non conta. lp = riga di contracts.lp_contracts (o null). Pura: ritorna un nuovo prof.
+ */
+export function applicaFiscaleContratto(prof, lp) {
+  const f = fiscaleDaContratto(lp);
+  if (!f) return prof;
+  const c = prof.dati?.compenso || {};
+  return { ...prof, dati: { ...(prof.dati || {}), compenso: { ...c, regime: f.regime || c.regime || null, cassaPrevidenziale: f.cassaPct, cassaTipo: f.cassaTipo, cassaNome: f.cassaNome, ivaPercent: f.ivaPct, ritenutaAcconto: f.ritPct, fiscaleDa: 'CONTRATTO' } } };
 }
 
 /** Professionista (persona dell'anagrafica unica) collegato all'utente loggato: req.user.person_id, altrimenti la persona con la stessa email. */

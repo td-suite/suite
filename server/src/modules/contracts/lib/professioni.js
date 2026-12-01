@@ -482,7 +482,10 @@ export function gruppoRoomLp({ profession, discipline }) {
   return prof ? gruppoRoom(prof) : null;
 }
 
-// Gruppo di Room Planning a cui porta una professione (CEO, 29/11/2026): le professioni delle aree L/SNT sono "Personale sanitario";
-// tutte le altre professioni sanitarie (ordini principali, Altro, non indicata) sono "Personale Medico, Attività Specialistica".
+// Gruppo di Room Planning a cui porta una professione. v0.99.44 (CEO, 01/12/2026): in "Personale sanitario" restano solo infermieri,
+// ostetriche, TSRM, fisioterapisti e TSLB; tutte le altre professioni (le altre delle aree L/SNT comprese: dietista, logopedista,
+// podologo, ortottista...; ordini principali, Altro, non indicata) vanno in "Attività Specialistica". Prima (29/11/2026) erano
+// "Personale sanitario" tutte le professioni delle aree L/SNT.
 export const eSnt = (nome) => /^L\/SNT/.test(professione(nome)?.gruppo || '');
-export const gruppoRoom = (nome) => (eSnt(nome) ? 'sanitario' : 'medico');
+export const SANITARIO_ROOM = ['Infermiere', 'Infermiere pediatrico', 'Ostetrica/o', 'Tecnico sanitario di radiologia medica', 'Fisioterapista', 'Tecnico sanitario di laboratorio biomedico'];
+export const gruppoRoom = (nome) => (SANITARIO_ROOM.includes(nome) ? 'sanitario' : 'medico');

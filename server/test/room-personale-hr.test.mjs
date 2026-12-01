@@ -1,5 +1,5 @@
 // v0.99.20 · Room Planning (CEO, 29/11/2026): il personale di sede deriva da Gestione del Personale. Sezione dalla categoria del
-// dipendente e dalla professione (aree L/SNT → Personale sanitario; altre → Personale Medico, Attività Specialistica); niente
+// dipendente e dalla professione (dalla v0.99.44 infermieri, ostetriche, TSRM, fisioterapisti e TSLB → Personale sanitario; altre → Attività Specialistica); niente
 // inserimento a mano; al primo avvio ciò che era in Room passa in HR.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +11,11 @@ describe('Regole pure', () => {
   before(async () => { R = await import('../src/modules/room/lib/personaleHr.js'); P = await import('../src/modules/contracts/lib/professioni.js'); });
   test('sezione di Room dalla professione e dalla categoria', () => {
     assert.equal(P.gruppoRoom('Infermiere'), 'sanitario'); assert.equal(P.gruppoRoom('Fisioterapista'), 'sanitario'); assert.equal(P.gruppoRoom('Tecnico sanitario di radiologia medica'), 'sanitario');
+    for (const n of ['Infermiere pediatrico', 'Ostetrica/o', 'Tecnico sanitario di laboratorio biomedico']) assert.equal(P.gruppoRoom(n), 'sanitario', n);
+    // v0.99.44 (CEO, 01/12/2026): le altre professioni delle aree L/SNT passano in Attività Specialistica
+    for (const n of ['Dietista', 'Logopedista', 'Podologo', 'Igienista dentale', 'Tecnico audiometrista', 'Assistente sanitario', 'Ortottista – Assistente di oftalmologia']) assert.equal(P.gruppoRoom(n), 'medico', n);
+    assert.ok(P.SANITARIO_ROOM.every((n) => P.professione(n)), 'ogni voce esiste nell\'elenco delle professioni');
+    assert.equal(P.eSnt('Dietista'), true, 'resta una professione delle aree L/SNT');
     assert.equal(P.gruppoRoom('Medico chirurgo'), 'medico'); assert.equal(P.gruppoRoom('Psicologo'), 'medico'); assert.equal(P.gruppoRoom('Biologo'), 'medico'); assert.equal(P.gruppoRoom('Altro'), 'medico'); assert.equal(P.gruppoRoom(null), 'medico');
     const r = (p) => R.rigaDaHr({ id: 1, last_name: 'Rossi', first_name: 'Ada', ...p });
     assert.equal(r({ kind: 'DIPENDENTE' }), null, 'dipendente senza categoria: non entra in Room');

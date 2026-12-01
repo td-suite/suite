@@ -1798,7 +1798,7 @@ function PersonaleTab({
 }) {
   const [edit, setEdit] = useState(null);
   const [esterni, setEsterni] = useState(false);
-  const groups = [['accettazione', 'Personale di accettazione'], ['sanitario', 'Personale sanitario'], ['medico', 'Personale Medico, Attività Specialistica']];
+  const groups = [['accettazione', 'Personale di accettazione'], ['sanitario', 'Personale sanitario'], ['medico', 'Attività Specialistica']];
   // v0.99.34 (CEO): chi fa accettazione e attività sanitaria figura in ENTRAMBI i riquadri, accettazione e personale sanitario
   const delGruppo = (p, t) => p.tipo === t || t === 'sanitario' && p.tipo === 'accettazione' && p.ancheSanitario;
   const [sort, setSort] = useState({});

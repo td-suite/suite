@@ -131,6 +131,12 @@ export const lpSchema = z.object({
   fees: z.array(z.object({ type: z.enum(['FISSO', 'ORARIO', 'PRESTAZIONE', 'VARIABILE']), code: opt(z.string().max(20)), description: z.string().max(300), category: opt(z.string().max(100)), amount: num(), unit: opt(z.string().max(20)), vat: opt(z.enum(['CON', 'SENZA'])), notes: opt(z.string().max(300)) })).default([]),
   est_monthly_cost: num(),
   vat_regime: opt(z.string().max(60)),
+  // v0.99.45: dati fiscali della fattura, letti dai rendiconti di Room (lib/fiscaleLp.js)
+  tax_regime: opt(z.enum(['FORFETTARIO', 'ORDINARIO'])),
+  pension_fund: opt(z.enum(['NESSUNA', 'ENPAPI', 'ENPAB', 'ENPAP', 'ENPAM', 'INPS_GS', 'ALTRA'])),
+  pension_percent: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().min(0).max(30).nullable()).optional(),
+  vat_percent: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().min(0).max(30).nullable()).optional(),
+  withholding_percent: z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number().min(0).max(50).nullable()).optional(),
   letter_date: optDate(),
   notes: opt(z.string().max(4000)),
 });
@@ -509,8 +515,13 @@ r.put('/:id/lp', requireWrite, ah(async (req, res) => {
   await tx(async (c) => { await upsertLp(c, id, l); if (l.start_date) await updatePerson(c, req, id, { hired_at: l.start_date }, { audit: false }); });
   await applyDueHires(req.user);
   reindexPerson(id);
-  await audit(req, 'LP_UPDATE', 'resource', id, { discipline: l.discipline, start_date: l.start_date });
-  res.json({ ok: true });
+  await audit(req, 'LP_UPDATE', 'resource', id, { discipline: l.discipline, start_date: l.start_date, tax_regime: l.tax_regime ?? null, pension_fund: l.pension_fund ?? null, pension_percent: l.pension_percent ?? null, vat_percent: l.vat_percent ?? null, withholding_percent: l.withholding_percent ?? null });
+  // v0.99.45: i dati fiscali del contratto valgono per i rendiconti di Room; quelli ancora aperti (bozza, da approvare, respinti)
+  // si ricalcolano subito. Approvati e inviati non si toccano. Se Room non è installato o il ricalcolo fallisce, il contratto resta salvato.
+  let rendicontiRicalcolati = 0;
+  try { const room = await import('../../room/routes/personale.js'); rendicontiRicalcolati = await room.ricalcolaRendicontiAperti(id, req.user?.id ?? null); }
+  catch (e) { console.warn('[contracts] ricalcolo rendiconti Room non riuscito:', e.message); }
+  res.json({ ok: true, rendicontiRicalcolati });
 }));
 
 // Sospensione temporanea (v0.99.24): maternità, malattia, infortunio, aspettativa. La persona resta attiva in organico ma risulta

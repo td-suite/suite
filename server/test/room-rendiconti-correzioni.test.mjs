@@ -22,19 +22,19 @@ describe('Regole pure', () => {
   test('la cassa previdenziale si somma al compenso e forma l\'imponibile; IVA e ritenuta si calcolano sull\'imponibile', () => {
     // 40 ore a 25 €: compenso 1.000; cassa 4% = 40; imponibile 1.040; IVA 22% = 228,80; ritenuta 20% = 208; fattura 1.268,80; netto 1.060,80
     const c = P.calcolaRendiconto(prof({ tipo: 'ORARIO', tariffaOraria: 25, cassaPrevidenziale: 4, ivaPercent: 22, ritenutaAcconto: 20 }), [pres('08:00', '18:00'), pres('08:00', '18:00'), pres('08:00', '18:00'), pres('08:00', '18:00')]);
-    assert.deepEqual(c.oneri, { compenso: 1000, cassa: 40, imponibile: 1040, iva: 228.8, ritenuta: 208, totaleFattura: 1268.8, netto: 1060.8 });
+    assert.deepEqual(c.oneri, { compenso: 1000, cassa: 40, imponibile: 1040, iva: 228.8, baseRitenuta: 1040, ritenuta: 208, totaleFattura: 1268.8, netto: 1060.8 });
     assert.equal(c.importo, 1040, 'l\'importo del rendiconto è l\'imponibile, cassa compresa');
     assert.equal(c.ore, 40);
   });
   test('forfettario con cassa 4%: imponibile = compenso + cassa, niente IVA né ritenuta', () => {
     const c = P.calcolaRendiconto(prof({ tipo: 'ORARIO', tariffaOraria: 30, cassaPrevidenziale: 4, ivaPercent: 0, ritenutaAcconto: 0 }), [pres('08:00', '13:00')]);
-    assert.deepEqual(c.oneri, { compenso: 150, cassa: 6, imponibile: 156, iva: 0, ritenuta: 0, totaleFattura: 156, netto: 156 });
+    assert.deepEqual(c.oneri, { compenso: 150, cassa: 6, imponibile: 156, iva: 0, baseRitenuta: 156, ritenuta: 0, totaleFattura: 156, netto: 156 });
   });
   test('senza cassa nulla cambia: imponibile = compenso; compenso fisso: la cassa si somma al fisso', () => {
     const c = P.calcolaRendiconto(prof({ tipo: 'ORARIO', tariffaOraria: 20, ritenutaAcconto: 20 }), [pres('09:00', '13:00'), pres('09:00', '13:00', 'ASSENTE')]);
-    assert.deepEqual(c.oneri, { compenso: 80, cassa: 0, imponibile: 80, iva: 0, ritenuta: 16, totaleFattura: 80, netto: 64 });
+    assert.deepEqual(c.oneri, { compenso: 80, cassa: 0, imponibile: 80, iva: 0, baseRitenuta: 80, ritenuta: 16, totaleFattura: 80, netto: 64 });
     const f = P.calcolaRendiconto(prof({ tipo: 'FISSO', fissoMensile: 2000, cassaPrevidenziale: 4, ritenutaAcconto: 20 }), [pres('09:00', '13:00')]);
-    assert.deepEqual(f.oneri, { compenso: 2000, cassa: 80, imponibile: 2080, iva: 0, ritenuta: 416, totaleFattura: 2080, netto: 1664 });
+    assert.deepEqual(f.oneri, { compenso: 2000, cassa: 80, imponibile: 2080, iva: 0, baseRitenuta: 2080, ritenuta: 416, totaleFattura: 2080, netto: 1664 });
   });
   test('chi può correggere una presenza già in un rendiconto: RESP_SAN e ADMIN, solo a rendiconto aperto', () => {
     for (const role of ['RESP_SAN', 'ADMIN']) {
@@ -71,7 +71,7 @@ describe('Correzione delle presenze in un rendiconto aperto, con la Suite su un 
     id.rend = (await uno('SELECT id FROM room.rendiconti WHERE prof_id=$1 AND mese=$2', [id.a, '2026-11'])).id;
     const r = await rend();
     // 10 ore a 25 € = 250; cassa 4% = 10; imponibile 260; ritenuta 20% = 52; netto 208
-    assert.deepEqual(r.dettaglio.oneri, { compenso: 250, cassa: 10, imponibile: 260, iva: 0, ritenuta: 52, totaleFattura: 260, netto: 208 });
+    assert.deepEqual(r.dettaglio.oneri, { compenso: 250, cassa: 10, imponibile: 260, iva: 0, baseRitenuta: 260, ritenuta: 52, totaleFattura: 260, netto: 208 });
     assert.equal(Number(r.importo), 260); assert.equal(Number(r.ore), 10);
     const g = await giorno(); id.p1 = g.presenze[0].id;
     assert.deepEqual([g.presenze[0].rendiconto_stato, g.presenze[0].modificabile, g.locked], ['BOZZA', true, false]);

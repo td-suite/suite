@@ -5,6 +5,7 @@ import { useApi, Loading, ErrorBox, Modal, Badge, Field, useToast, Card } from '
 import { itDateTime } from '../format.js';
 import { sedeLabel } from './Sedi.jsx';
 import { RAPPORTO, REGIME, DOC_LABEL, DAYS, itD, eur } from '../lib/personale.js';
+import { etichettaCassa } from '../../contracts/fiscaleLp.js';
 import { DISC, EQUIP } from '../planner/planner.jsx';
 import { buildNetwork, reteDi } from '../lib/network.js';
 
@@ -147,10 +148,12 @@ function Scheda({ id, sedi, opz, toast, reloadList, onDeleted }) {
           <Field label="Tipo di compenso"><select value={CO.tipo || 'ORARIO'} onChange={(e) => setD('compenso', { tipo: e.target.value })}><option value="ORARIO">A ore</option><option value="FISSO">Fisso mensile</option></select></Field>
           {CO.tipo !== 'FISSO' ? <Field label="Tariffa oraria base (€/h)"><input type="number" step="0.01" min="0" value={CO.tariffaOraria ?? ''} onChange={(e) => setD('compenso', { tariffaOraria: e.target.value })} /></Field>
             : <Field label="Compenso fisso mensile (€)"><input type="number" step="0.01" min="0" value={CO.fissoMensile ?? ''} onChange={(e) => setD('compenso', { fissoMensile: e.target.value })} /></Field>}
+          {p.fiscaleContratto ? <div style={{ gridColumn: '1 / -1' }}><div className="small muted" style={{ marginBottom: 4 }}>Regime, cassa, IVA e ritenuta: impostati sul contratto in Gestione del Personale, si modificano lì e valgono per i rendiconti</div><div className="small" style={{ padding: '8px 10px', background: 'var(--bg-soft, #f4f7f8)', borderRadius: 8 }}>{[p.fiscaleContratto.regime ? REGIME[p.fiscaleContratto.regime] || p.fiscaleContratto.regime : null, p.fiscaleContratto.cassaPct ? etichettaCassa(p.fiscaleContratto) : (p.fiscaleContratto.cassaNome ? `${p.fiscaleContratto.cassaNome}: nessun contributo in fattura` : 'nessuna cassa in fattura'), p.fiscaleContratto.ivaPct ? `IVA ${p.fiscaleContratto.ivaPct}%` : 'senza IVA', p.fiscaleContratto.ritPct ? `ritenuta d'acconto ${p.fiscaleContratto.ritPct}%${p.fiscaleContratto.cassaTipo === 'PROFESSIONALE' ? ' sul solo compenso' : ''}` : 'nessuna ritenuta'].filter(Boolean).join(' · ')} <Link to={`/contracts/risorse/${p.id}`}>Apri il contratto</Link>{(p.fiscaleAvvisi || []).map((a, i) => <div key={i} style={{ color: 'var(--amber, #b26a00)', marginTop: 4 }}>Attenzione: {a}</div>)}</div></div> : <>
           <Field label="Regime fiscale"><select value={CO.regime || ''} onChange={(e) => setD('compenso', { regime: e.target.value, ...(e.target.value === 'FORFETTARIO' ? { ivaPercent: 0, ritenutaAcconto: 0 } : e.target.value === 'ORDINARIO' ? { ivaPercent: 22, ritenutaAcconto: 20 } : {}) })}><option value="">—</option>{Object.entries(REGIME).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-          <Field label="Cassa previdenziale (%)" help="ENPAM 2% / ENPAPI 4% / INPS gestione separata 4%. Non è una ritenuta: si somma al compenso e forma l'imponibile"><input type="number" step="0.01" value={CO.cassaPrevidenziale ?? ''} onChange={(e) => setD('compenso', { cassaPrevidenziale: e.target.value })} /></Field>
+          <Field label="Cassa previdenziale (%)" help="Non è una ritenuta: si somma al compenso. Se la persona ha un incarico LP, questi dati vanno sul contratto in Gestione del Personale, dove si sceglie anche il tipo di cassa"><input type="number" step="0.01" value={CO.cassaPrevidenziale ?? ''} onChange={(e) => setD('compenso', { cassaPrevidenziale: e.target.value })} /></Field>
           <Field label="IVA (%)"><input type="number" step="0.01" value={CO.ivaPercent ?? ''} onChange={(e) => setD('compenso', { ivaPercent: e.target.value })} /></Field>
           <Field label="Ritenuta d'acconto (%)"><input type="number" step="0.01" value={CO.ritenutaAcconto ?? ''} onChange={(e) => setD('compenso', { ritenutaAcconto: e.target.value })} /></Field>
+          </>}
           <Field label="Rimborso chilometrico (€/km)"><input type="number" step="0.01" value={CO.rimborsoKm ?? ''} onChange={(e) => setD('compenso', { rimborsoKm: e.target.value })} /></Field>
           <Field label="Giorno di pagamento previsto"><input value={CO.pagamento || ''} placeholder="es. 30 giorni data fattura" onChange={(e) => setD('compenso', { pagamento: e.target.value })} /></Field>
         </div>

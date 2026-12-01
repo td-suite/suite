@@ -75,7 +75,7 @@ filtro per persona elenca anche gli addetti all'accettazione.
 Richiesta del CEO del 29/11/2026: il personale di sede non si inserisce più in Room. Codice: `server/src/modules/room/lib/personaleHr.js`.
 
 - **Chi è nella sede**: persone attive con sede di appartenenza uguale alla sede, oppure con la sede fra le "Altre sedi in cui opera" (`contracts.person_ext.work_site_ids`), oppure con la sede come sede di lavoro del contratto.
-- **Sezione**: dipendente con categoria Accettazione → Personale di accettazione; dipendente con categoria Personale sanitario e libero professionista → dalla professione: aree L/SNT → Personale sanitario, ogni altra → Personale Medico, Attività Specialistica. Un dipendente senza categoria non entra in Room.
+- **Sezione**: dipendente con categoria Accettazione → Personale di accettazione; dipendente con categoria Personale sanitario e libero professionista → dalla professione: infermieri (anche pediatrici), ostetriche, TSRM, fisioterapisti e TSLB → Personale sanitario, ogni altra → Attività Specialistica (v0.99.44, CEO 01/12/2026; fino alla v0.99.43 erano Personale sanitario tutte le professioni delle aree L/SNT e la sezione si chiamava 'Personale Medico, Attività Specialistica'). Un dipendente senza categoria non entra in Room.
 - **Cosa resta a Room**: orari e disponibilità, ambulatorio, attrezzature, durata della prestazione, supporto, specialità usate per abbinare gli ambulatori (proposte da HR solo se vuote). Il rapporto di lavoro già scritto in Room resta; se diverso da HR compare un avviso.
 - **Quando si allinea**: all'apertura della sede, a ogni salvataggio (il server riallinea il documento ricevuto) e ogni ora.
 - **Chi non risulta più in HR** resta nell'elenco con l'avviso "non risulta in Gestione del Personale" e si elimina a mano: non si toglie da solo perché ha turni e pianificazioni.
@@ -96,3 +96,11 @@ In Gestione del Personale la scheda persona ha: "Altre sedi in cui opera", "Cate
 - Specialità del professionista: è quella di Gestione del Personale, in sola lettura. "Altro" apre le integrazioni proprie di Room (`disciplineExtra`), che si sommano alla specialità per l'abbinamento agli ambulatori. Al primo allineamento ciò che era stato scelto in Room e non coincide con HR diventa integrazione.
 - I nomi delle specialità di Room e di HR si riconoscono fra loro (`discKey` in `lib/engine.js`: Oculistica = Oftalmologia, Radiologia = Radiodiagnostica, Cardiologia = Malattie dell'apparato cardiovascolare...), così gli ambulatori già configurati continuano ad abbinarsi.
 - Chi è sospeso in Gestione del Personale resta nell'elenco con l'avviso "sospeso fino al" e non entra nella pianificazione.
+
+## Dati fiscali dei rendiconti (v0.99.45)
+
+Regime, cassa previdenziale, IVA e ritenuta d'acconto si impostano sull'incarico LP in Gestione del Personale (scheda della risorsa → Modifica incarico → Dati fiscali). I rendiconti di Room li leggono da lì (`contracts/lib/fiscaleLp.js`); la scheda Compenso di Room resta per tariffa, fisso, eccezioni di sede e, come ripiego, per chi non ha un incarico LP o ha il contratto senza dati fiscali.
+
+- La cassa non è una ritenuta: si somma al compenso e forma l'imponibile IVA.
+- Cassa professionale (ENPAPI, ENPAB, ENPAP, altra): ritenuta d'acconto sul solo compenso. Rivalsa INPS gestione separata: ritenuta su compenso + rivalsa. ENPAM: nessun contributo in fattura.
+- Salvando il contratto, i rendiconti aperti (bozza, da approvare, respinto) della persona si ricalcolano; approvati e inviati restano come sono.

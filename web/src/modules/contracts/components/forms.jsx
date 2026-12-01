@@ -3,7 +3,10 @@ import React, { useEffect, useState } from 'react';
 import { Field, MoneyInput, useApi, Icon } from './ui.jsx';
 import { LEVELS, LEVEL_LABEL, CONTRACT, FEE_TYPE, FEE_VAT, PERSON_KIND, eur } from '../format.js';
 import { api } from '../api.js';
+import { REGIMI, CASSE, fiscaleDaContratto, calcolaOneri, avvisiFiscali, etichettaCassa } from '../fiscaleLp.js';
 import { PROFESSIONI, ALTRO, professione, sceltaDa } from '../professioni.js';
+
+const eurF = (n) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number(n || 0));
 
 const set = (v, onChange) => (k, x) => onChange({ ...v, [k]: x });
 
@@ -402,8 +405,18 @@ export function LpForm({ value: v, onChange }) {
         <Field label="Massimale RC professionale richiesto (€)"><MoneyInput value={v.insurance_required ?? 1000000} onChange={(x) => s('insurance_required', x)} /></Field>
         <Field label="Compagnia / polizza"><input value={v.insurance_policy || ''} onChange={(e) => s('insurance_policy', e.target.value)} placeholder="Compagnia, n. polizza" /></Field>
         <Field label="Scadenza polizza"><input type="date" value={v.insurance_expiry || ''} onChange={(e) => s('insurance_expiry', e.target.value)} /></Field>
-        <Field label="Regime IVA / cassa"><input value={v.vat_regime || ''} onChange={(e) => s('vat_regime', e.target.value)} placeholder="es. esente art. 10; cassa 4%" /></Field>
       </div>
+      <div className="subhead">Dati fiscali (valgono per i rendiconti di Room)</div>
+      <div className="form-grid">
+        <Field label="Regime fiscale"><select value={v.tax_regime || ''} onChange={(e) => { const x = e.target.value; onChange({ ...v, tax_regime: x || null, ...(x === 'FORFETTARIO' ? { vat_percent: 0, withholding_percent: 0 } : x === 'ORDINARIO' && !Number(v.withholding_percent) ? { withholding_percent: 20 } : {}) }); }}><option value="">—</option>{Object.entries(REGIMI).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="Cassa previdenziale" help="Non è una ritenuta: il contributo si somma al compenso. Dal tipo di cassa dipende la base della ritenuta d'acconto"><select value={v.pension_fund || ''} onChange={(e) => { const x = e.target.value; onChange({ ...v, pension_fund: x || null, pension_percent: x ? CASSE[x].pct : null }); }}><option value="">—</option>{Object.entries(CASSE).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}</select></Field>
+        <Field label="Contributo in fattura (%)"><input type="number" step="0.01" min="0" max="100" disabled={!v.pension_fund || CASSE[v.pension_fund]?.tipo == null} value={v.pension_percent ?? ''} onChange={(e) => s('pension_percent', e.target.value === '' ? null : Number(e.target.value))} /></Field>
+        <Field label="IVA (%)" help="0 per le prestazioni sanitarie esenti (art. 10)"><input type="number" step="0.01" min="0" max="100" disabled={v.tax_regime === 'FORFETTARIO'} value={v.vat_percent ?? ''} onChange={(e) => s('vat_percent', e.target.value === '' ? null : Number(e.target.value))} /></Field>
+        <Field label="Ritenuta d'acconto (%)"><input type="number" step="0.01" min="0" max="100" disabled={v.tax_regime === 'FORFETTARIO'} value={v.withholding_percent ?? ''} onChange={(e) => s('withholding_percent', e.target.value === '' ? null : Number(e.target.value))} /></Field>
+        <Field label="Note su IVA e cassa"><input value={v.vat_regime || ''} onChange={(e) => s('vat_regime', e.target.value)} placeholder="es. esente art. 10" /></Field>
+      </div>
+      {avvisiFiscali(v).map((a, i) => <p key={i} className="small" style={{ color: 'var(--amber, #b26a00)', margin: '4px 0' }}>Attenzione: {a}</p>)}
+      {(() => { const f = fiscaleDaContratto(v); if (!f) return <p className="small muted">Senza questi dati i rendiconti di Room usano la scheda Compenso del professionista in Room.</p>; const o = calcolaOneri(1000, f); return <p className="small muted">Su 1.000 € di compenso: {f.cassaPct ? `${etichettaCassa(f).toLowerCase()} +${eurF(o.cassa)}, ` : ''}imponibile {eurF(o.imponibile)}{f.ivaPct ? `, IVA ${f.ivaPct}% +${eurF(o.iva)}` : ''}, totale fattura {eurF(o.totaleFattura)}{f.ritPct ? `, ritenuta ${f.ritPct}% su ${eurF(o.baseRitenuta)} −${eurF(o.ritenuta)}` : ''}, netto a pagare {eurF(o.netto)}.</p>; })()}
       <div className="subhead">Titoli di studio e specializzazioni (come nel contratto)</div>
       <ListEditor value={v.degrees || []} onChange={(x) => s('degrees', x)} placeholder="Laurea in … conseguita presso … in data gg/mm/aaaa" addLabel="titolo" />
       <div className="subhead">Attività oggetto dell'incarico (facoltative, elenco puntato nel contratto)</div>

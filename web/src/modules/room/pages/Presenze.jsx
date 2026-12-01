@@ -113,7 +113,7 @@ function Riepilogo({ sede, sedi }) {
   const dal = `${mese}-01`, al = `${mese}-${String(new Date(Date.UTC(Number(mese.slice(0, 4)), Number(mese.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
   const { data, error } = useApi(sede ? `/personale/presenze?sede_id=${sede}&dal=${dal}&al=${al}` : null, [sede, mese]);
   const ass = useApi(sede ? `/personale/presenze/mese?sede_id=${sede}&mese=${mese}` : null, [sede, mese]);   // persone assegnate alla sede, con turni e presenze del mese
-  const GR = { medico: 'Medico', sanitario: 'Personale sanitario', accettazione: 'Accettazione' };
+  const GR = { medico: 'Attività specialistica', sanitario: 'Personale sanitario', accettazione: 'Accettazione' };
   const perProf = useMemo(() => { const m = {}; (data || []).filter((p) => p.stato === 'CONFERMATA').forEach((p) => { const x = (m[p.prof_id] ||= { nome: p.prof_nome, profilo: p.prof_profilo, n: 0, ore: 0 }); x.n++; x.ore += ore(p.ora_da, p.ora_a); }); return Object.values(m).sort((a, b) => b.ore - a.ore); }, [data]);
   return (
     <>

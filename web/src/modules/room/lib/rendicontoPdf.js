@@ -3,6 +3,8 @@
 // confermate, riepilogo per sede, totali per la fattura (compenso + cassa = imponibile, IVA, ritenuta, netto), approvazione, piè di pagina
 // con numero di pagina. Solo disegno: jsPDF e autoTable arrivano da fuori (lib/exports.js), così il foglio si prova anche fuori dal browser.
 // I rendiconti generati prima della v0.99.42 (senza oneri.compenso) si stampano con le voci di allora.
+import { etichettaCassa } from '../../contracts/fiscaleLp.js';
+
 const JET = [1, 33, 44], TEAL = [28, 80, 94], PACIFIC = [113, 177, 189], CANARY = [247, 240, 82], CORN = [255, 250, 227], GREY = [96, 110, 116], LINE = [221, 229, 232], SOFT = [243, 247, 248];
 const W = 210, H = 297, M = 16, CW = W - 2 * M;
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
@@ -18,6 +20,9 @@ const maiuscola = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl = new Date() } = {}) {
   const det = r.dettaglio || {}, o = det.oneri || {}, c = det.compenso || {}, prof = det.professionista || {};
   const nuovo = o.compenso != null;
+  // cassa professionale: la ritenuta si calcola sul solo compenso (v0.99.45)
+  const soloCompenso = Boolean(c.cassaPct) && c.cassaTipo === 'PROFESSIONALE';
+  const nomeCassa = etichettaCassa(c);
   const fisso = det.tipo === 'FISSO';
   const font = (stile, corpo, colore = JET) => { doc.setFont('helvetica', stile); doc.setFontSize(corpo); doc.setTextColor(...colore); };
   const etichetta = (t, x, y) => { font('bold', 6.5, PACIFIC); doc.text(String(t).toUpperCase(), x, y, { charSpace: 0.35 }); };
@@ -86,11 +91,11 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
 
   // ---- riepilogo per sede (a sinistra) e totali per la fattura (a destra)
   const voci = [];
-  if (nuovo) { voci.push([fisso ? 'Compenso fisso mensile' : 'Compenso delle prestazioni', eur(o.compenso)]); if (c.cassaPct) voci.push([`Cassa previdenziale ${c.cassaPct}%`, `+ ${eur(o.cassa)}`]); voci.push(['Imponibile', eur(o.imponibile), 'b']); }
+  if (nuovo) { voci.push([fisso ? 'Compenso fisso mensile' : 'Compenso delle prestazioni', eur(o.compenso)]); if (c.cassaPct) voci.push([nomeCassa, `+ ${eur(o.cassa)}`]); voci.push(['Imponibile', eur(o.imponibile), 'b']); }
   else { voci.push(['Imponibile', eur(o.imponibile), 'b']); if (c.cassaPct) voci.push([`Cassa previdenziale ${c.cassaPct}%`, `+ ${eur(o.cassa)}`]); }
   if (c.ivaPct) voci.push([`IVA ${c.ivaPct}%`, `+ ${eur(o.iva)}`]);
   voci.push(['Totale fattura', eur(o.totaleFattura), 'tot']);
-  if (c.ritPct) voci.push([`Ritenuta d'acconto ${c.ritPct}%`, `- ${eur(o.ritenuta)}`]);
+  if (c.ritPct) voci.push([`Ritenuta d'acconto ${c.ritPct}%${soloCompenso ? ' sul solo compenso' : ''}`, `- ${eur(o.ritenuta)}`]);
   voci.push(['Netto a pagare', eur(o.netto), 'netto']);
   const perSede = det.perSede || [];
   const wt = 84, hRiga = 6.2, hTot = voci.length * hRiga + 15;
@@ -121,7 +126,7 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
   if (y + altNota + 12 > H - 17) { doc.addPage(); y = 22; }
   if (r.nota) { doc.setFillColor(...CORN); const righeNota = doc.splitTextToSize(String(r.nota), CW - 12); doc.roundedRect(M, y, CW, 8 + righeNota.length * 4, 2, 2, 'F'); doc.setFillColor(...CANARY); doc.rect(M, y, 1.4, 8 + righeNota.length * 4, 'F'); etichetta('Nota', M + 5, y + 4.8); font('normal', 8.5); doc.text(righeNota, M + 5, y + 9); y += 12 + righeNota.length * 4; }
   font('normal', 7.4, GREY);
-  const avv = doc.splitTextToSize(`Importi calcolati dalle presenze confermate dai gestori di sede e dalle condizioni di compenso in anagrafica. ${c.cassaPct ? 'La cassa previdenziale si somma al compenso e forma l\'imponibile, su cui si calcolano IVA e ritenuta d\'acconto. ' : ''}Gli oneri fiscali sono indicativi e vanno verificati in fattura. La fattura va intestata a Toscana Diagnostica S.r.l. allegando questo rendiconto.`, CW - 6);
+  const avv = doc.splitTextToSize(`Importi calcolati dalle presenze confermate dai gestori di sede e dalle condizioni di compenso in anagrafica. ${c.cassaPct ? (soloCompenso ? 'Il contributo integrativo della cassa si somma al compenso e forma l\'imponibile IVA; la ritenuta d\'acconto si calcola sul solo compenso. ' : 'La cassa previdenziale si somma al compenso e forma l\'imponibile, su cui si calcolano IVA e ritenuta d\'acconto. ') : ''}Gli oneri fiscali sono indicativi e vanno verificati in fattura. La fattura va intestata a Toscana Diagnostica S.r.l. allegando questo rendiconto.`, CW - 6);
   doc.text(avv, M, y + 2);
 
   // ---- piè di pagina su ogni pagina
