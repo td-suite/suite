@@ -533,6 +533,8 @@ function PosCasella({ box, data, presenti, id }) {
           <a href={`${API_BASE}/reports/${id}/pos-casella/${c.inbox_id}/file`} target="_blank" rel="noopener noreferrer">apri lo scontrino</a>
           {c.dettaglio && <span style={{ color: 'var(--amber, #b26a00)' }}> · {c.dettaglio}</span>}
         </div>))}
+      {(box.messaggi || []).length > 0 && <details style={{ marginTop: 4 }}><summary className="muted" style={{ cursor: 'pointer' }}>Ultimi messaggi arrivati alla casella ({box.messaggi.length})</summary>
+        {box.messaggi.map((m, i) => <div key={i} style={{ marginTop: 3 }}>{itDateTime(m.received_at)}{m.from_email ? ` da ${m.from_email}` : ''}{m.subject ? ` · "${m.subject}"` : ''}: {m.esito}</div>)}</details>}
       {box.non_letti_24h > 0 && <div style={{ marginTop: 4, color: 'var(--amber, #b26a00)' }}>{box.non_letti_24h === 1 ? 'È arrivato 1 scontrino' : `Sono arrivati ${box.non_letti_24h} scontrini`} nelle ultime 24 ore che non si {box.non_letti_24h === 1 ? 'è potuto' : 'sono potuti'} leggere (TML, data o totale non leggibili): se è di questa sede, rimandalo più nitido oppure inserisci gli importi a mano.</div>}
       {(box.senza_sede || []).map((c) => <div key={c.inbox_id} style={{ marginTop: 4, color: 'var(--amber, #b26a00)' }}>Arrivata una chiusura del {itDate(data)} con TML {c.tml_letto} ({eur(c.totale)}) che non è associato a nessuna sede: se è di questa sede, aggiungi il TML in Sedi e fondo cassa.</div>)}
     </div>

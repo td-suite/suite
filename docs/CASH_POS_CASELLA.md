@@ -30,7 +30,8 @@ Lo scontrino di chiusura non contiene dati di pazienti. La lettura con Claude ma
 ## Limiti noti
 
 - Le foto in formato HEIC non si leggono: dal telefono inviare JPG o PDF.
-- Allegati sotto 30 KB (loghi delle firme) e sopra 15 MB si ignorano.
+- Si leggono gli allegati veri di qualsiasi dimensione fino a 15 MB e le immagini inserite nel corpo della mail sopra 15 KB (sotto sono i loghi delle firme). Il tipo del file si riconosce dai byte, non da quello dichiarato dalla posta (v0.99.48).
+- Ogni messaggio letto lascia una riga in `cash.pos_inbox_messaggi` con l'esito; la scheda mostra gli ultimi messaggi delle 48 ore ("Ultimi messaggi arrivati alla casella").
 - La lettura con Claude e quella OCR su foto reali vanno verificate sui primi scontrini veri: le prove automatiche usano letture simulate e un'immagine sintetica.
 
 ## Collaudo

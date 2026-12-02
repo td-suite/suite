@@ -6,6 +6,9 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 process.env.DATABASE_URL = 'postgres://nessuno@127.0.0.1:1/nessun_database';
 const { SALTA, avviaSuite, client, entra, OWNER } = await import('./helpers/suiteTest.mjs');
@@ -43,6 +46,26 @@ describe('Regole pure', () => {
     const l = P.validaLettura(P.leggiTestoOcr(t));
     assert.deepEqual([l.leggibile, l.tml, l.data, l.totale], [true, '12345', '2026-12-01', 1240.5]);
     assert.equal(P.leggiTestoOcr('Firma del cliente').chiusura, false);
+  });
+});
+
+describe('File dei messaggi (v0.99.48)', () => {
+  let P;
+  before(async () => { P = await import('../src/modules/cash/lib/posCasella.js'); });
+  test('il tipo del file si legge dai byte, non da quello dichiarato dalla posta', () => {
+    assert.equal(P.tipoFile(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20)]), 'senza estensione'), 'image/jpeg');
+    assert.equal(P.tipoFile(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)])), 'image/png');
+    assert.equal(P.tipoFile(Buffer.from('%PDF-1.7 ..............')), 'application/pdf');
+    assert.equal(P.tipoFile(Buffer.from('PK.. un documento Word qualsiasi'), 'lettera.docx'), null);
+    assert.equal(P.tipoFile(null), null);
+  });
+  test('allegati veri sempre in lettura, anche piccoli; immagini nel corpo solo sopra 15 KB (firme escluse)', () => {
+    const f = '#microsoft.graph.fileAttachment';
+    assert.equal(P.daLeggere({ '@odata.type': f, isInline: false, size: 9_000 }), true, 'JPG allegato di 9 KB');
+    assert.equal(P.daLeggere({ '@odata.type': f, isInline: true, size: 240_000 }), true, 'foto nel corpo della mail');
+    assert.equal(P.daLeggere({ '@odata.type': f, isInline: true, size: 4_000 }), false, 'logo della firma');
+    assert.equal(P.daLeggere({ '@odata.type': f, isInline: false, size: 20_000_000 }), false);
+    assert.equal(P.daLeggere({ '@odata.type': '#microsoft.graph.itemAttachment', size: 9_000 }), false);
   });
 });
 
@@ -128,5 +151,62 @@ describe('Dalla casella al rendiconto, con la Suite su un database temporaneo', 
     const a = await casella(id.repA);
     assert.deepEqual([a.configurata, a.lettura.letta, a.intervallo_secondi], [false, false, 60]);
     assert.match(a.lettura.motivo, /non configurata/);
+  });
+});
+
+// v0.99.48 (CEO: "ho una mail su POS con un allegato in jpg ma non viene vista"): la lettura vera della casella, con Microsoft Graph
+// finto nel processo della Suite. In produzione il messaggio risultava letto con zero allegati.
+describe('Lettura della casella con Microsoft Graph finto', { skip: SALTA }, () => {
+  let S, o, db; const id = {}; const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'graph-finto-')); const file = path.join(dir, 'casella.json');
+  const OGGI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+  const jpg = (lettura, kb) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(JSON.stringify({ ...lettura, riempimento: 'x'.repeat(kb * 1000) }))]);
+  const all = (aid, name, contentType, isInline, buf) => ({ '@odata.type': '#microsoft.graph.fileAttachment', id: aid, name, contentType, isInline, size: buf.length, contentBytes: buf.toString('base64') });
+  const msg = (mid, minutiFa, hasAttachments, allegati, subject = 'Chiusura POS') => ({ id: mid, internetMessageId: `<${mid}@esempio.test>`, receivedDateTime: new Date(Date.now() - minutiFa * 60_000).toISOString(), from: { emailAddress: { address: 'Accettazione@Esempio.test' } }, subject, hasAttachments, allegati });
+  const scrivi = (messaggi) => fs.writeFileSync(file, JSON.stringify({ messaggi }));
+  const casella = async (forza = true) => { const r = await o.post(`/api/cash/reports/${id.rep}/pos-casella`, { forza }); if (r.s >= 300) throw new Error(r.text); return r.j; };
+  const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  before(async () => {
+    scrivi([]);
+    S = await avviaSuite({ env: { CASH_POS_LETTURA_MOCK: '1', GRAPH_TENANT_ID: 'tenant-finto', GRAPH_CLIENT_ID: 'app-finta', GRAPH_CLIENT_SECRET: 'segreto-finto', GRAPH_FINTO_FILE: file,
+      NODE_OPTIONS: `--import ${new URL('./helpers/graphFinto.mjs', import.meta.url).href}` } });
+    o = await entra(client(S.base), OWNER.email, OWNER.password, OWNER.finale);
+    must(await o.post('/api/travaso/cash/run', {}), 'avvio Cash');
+    db = new pg.Client({ connectionString: S.url }); await db.connect();
+    id.td = must(await o.post('/api/organizations', { name: 'Toscana Diagnostica S.r.l.', kind: 'SOCIETA', code: 'TD', vat_number: '07528130482' }), 'td').id;
+    id.sede = must(await o.post('/api/sites', { code: 'POS-G', name: 'Sede Graph', kind: 'POLIAMBULATORIO', organization_id: id.td }), 'sede').id;
+    await db.query(`UPDATE public.sites SET opened_at='2026-01-01' WHERE id=$1`, [id.sede]);
+    must(await o.put(`/api/cash/sites/${id.sede}`, { cash_float: 100, pos_terminals: '83255046' }), 'TML');
+    id.rep = must(await o.post('/api/cash/reports', { site_id: id.sede, report_date: OGGI }), 'rendiconto').id;
+  });
+  after(async () => { await db?.end(); await S?.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+  test('foto nel corpo della mail (per Microsoft "senza allegati") e JPG piccolo dichiarato come file generico: entrambi letti', async () => {
+    const vuota = await casella();
+    assert.deepEqual([vuota.configurata, vuota.lettura.letta, vuota.lettura.messaggi, vuota.chiusure], [true, true, 0, []]);
+    scrivi([
+      msg('m1', 30, false, [all('a1', 'image001.png', 'image/png', true, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(3000)])),
+        all('a2', 'IMG_0412.jpg', 'image/jpeg', true, jpg({ chiusura: true, tml: '83255046', data: OGGI, numero: '0007', totale: 250, righe: [{ descrizione: 'PAGOBANCOMAT', importo: 250 }] }, 40))]),
+      msg('m2', 20, true, [all('b1', 'scontrino', 'application/octet-stream', false, jpg({ chiusura: true, tml: '83255046', data: OGGI, numero: '0008', totale: 80, righe: [] }, 9))]),
+      msg('m3', 10, true, [all('c1', 'lettera.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', false, Buffer.from('PK un documento qualsiasi '.repeat(2000)))], 'Altro'),
+    ]);
+    await pausa(5200);
+    const a = await casella();
+    assert.deepEqual([a.lettura.letta, a.lettura.messaggi, a.lettura.allegati, a.lettura.letti], [true, 3, 2, 2]);
+    assert.deepEqual(a.chiusure.map((c) => [c.numero, c.totale, c.mittente, c.filename]), [['0007', 250, 'accettazione@esempio.test', 'IMG_0412.jpg'], ['0008', 80, 'accettazione@esempio.test', 'scontrino']]);
+    assert.deepEqual(a.messaggi.map((m) => [m.subject, m.allegati, m.immagini]), [['Altro', 1, 0], ['Chiusura POS', 1, 1], ['Chiusura POS', 2, 1]]);
+    assert.match(a.messaggi[0].esito, /lettera\.docx: non è un'immagine né un PDF/);
+    assert.match(a.messaggi[2].esito, /image001\.png: immagine piccola nel corpo \(firma\) · IMG_0412\.jpg: chiusura TML 83255046 del .* totale 250,00 €/);
+  });
+
+  test('i messaggi già letti non si rileggono; uno nuovo arriva al giro successivo', async () => {
+    await pausa(5200);
+    const b = await casella();
+    assert.deepEqual([b.lettura.letta, b.lettura.messaggi, b.chiusure.length], [true, 0, 2]);
+    const prima = JSON.parse(fs.readFileSync(file, 'utf8')).messaggi;
+    scrivi([...prima, msg('m4', 0, true, [all('d1', 'chiusura.jpg', 'image/jpeg', false, jpg({ chiusura: true, tml: '83255046', data: OGGI, numero: '0009', totale: 15.5, righe: [] }, 12))])]);
+    await pausa(5200);
+    const c = await casella();
+    assert.deepEqual([c.lettura.messaggi, c.lettura.letti, c.chiusure.map((x) => x.numero)], [1, 1, ['0007', '0008', '0009']]);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM cash.pos_inbox_messaggi')).rows[0].n, 4);
   });
 });

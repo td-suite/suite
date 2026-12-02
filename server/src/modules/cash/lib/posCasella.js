@@ -136,7 +136,7 @@ const TIPI_CLAUDE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 /** Legge un allegato: { lettura (validaLettura), metodo, file: { buffer, mime } }. Non lancia: un file non leggibile torna con il motivo. */
 export async function leggiScontrino(bufferOrig, mimeOrig, { userId = null, rif = '' } = {}) {
   if (MOCK()) {
-    try { return { lettura: validaLettura(JSON.parse(bufferOrig.toString('utf8'))), metodo: 'MOCK', file: { buffer: bufferOrig, mime: mimeOrig } }; }
+    try { const t = bufferOrig.toString('latin1'); return { lettura: validaLettura(JSON.parse(Buffer.from(t.slice(t.indexOf('{')), 'latin1').toString('utf8'))), metodo: 'MOCK', file: { buffer: bufferOrig, mime: mimeOrig } }; }
     catch { return { lettura: { chiusura: false, motivo: 'collaudo: il file non è il JSON atteso' }, metodo: 'MOCK', file: { buffer: bufferOrig, mime: mimeOrig } }; }
   }
   const file = await riduci(bufferOrig, mimeOrig); let errAi = null;
@@ -170,12 +170,30 @@ export async function ingestAllegato({ graphId = null, messageId = null, receive
   return { id: row?.id ?? null, esito, doppio: !row };
 }
 
-const accetta = (a) => (/^image\//i.test(a.contentType || '') || /pdf/i.test(a.contentType || '') || /\.(jpe?g|png|webp|gif|pdf|heic|heif)$/i.test(a.name || '')) && a.size >= 30_000 && a.size <= 15_000_000;
+/** Tipo vero del file dai primi byte (il tipo dichiarato dalla posta non è affidabile: spesso application/octet-stream). */
+export function tipoFile(buf, nome = '') {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.subarray(0, 4).toString('latin1') === '%PDF') return 'application/pdf';
+  if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (buf.subarray(0, 3).toString('latin1') === 'GIF') return 'image/gif';
+  if (buf.subarray(4, 8).toString('latin1') === 'ftyp' && /hei[cfx]|mif1|msf1/.test(buf.subarray(8, 12).toString('latin1'))) return 'image/heic';
+  if (/\.(tiff?|bmp)$/i.test(nome)) return `image/${nome.split('.').pop().toLowerCase()}`;
+  return null;
+}
+/**
+ * Un file del messaggio va in lettura? Gli allegati veri sempre (fino a 15 MB); le immagini nel corpo della mail solo sopra 15 KB,
+ * per lasciare fuori i loghi delle firme. Il tipo si decide poi dai byte (tipoFile).
+ */
+export const daLeggere = (a) => a['@odata.type'] === '#microsoft.graph.fileAttachment' && Number(a.size || 0) <= 15_000_000 && (!a.isInline || Number(a.size || 0) >= 15_000);
 let inCorso = null;
 
 /**
  * Legge i messaggi nuovi della casella. Non più di una lettura ogni 50 secondi in tutta la Suite (più operatori con il rendiconto
  * aperto non moltiplicano le letture). Non lancia: l'esito resta nelle impostazioni (pos_casella_ultima_lettura, pos_casella_errore).
+ * v0.99.48: si guardano i file di OGNI messaggio (una foto nel corpo della mail non risulta tra gli "allegati" di Microsoft); ogni
+ * messaggio lascia una riga in pos_inbox_messaggi; la finestra di lettura si sovrappone di 10 minuti e i messaggi già letti si saltano.
  */
 export async function sincronizza({ forza = false, userId = null } = {}) {
   if (!graphConfigured()) return { letta: false, motivo: 'lettura della posta non configurata sulla Suite (credenziali Microsoft)' };
@@ -188,26 +206,34 @@ export async function sincronizza({ forza = false, userId = null } = {}) {
     let messaggi = 0, allegati = 0, letti = 0;
     try {
       const mb = await resolveMailbox(MAILBOX);
-      const since = (await getSetting('pos_casella_since')) || new Date(Date.now() - 7 * 86400000).toISOString();
-      let last = since;
-      for (const m of await messaggiDa(mb.id, since, { top: 25 })) {
+      const salvato = await getSetting('pos_casella_since');
+      const since = salvato ? new Date(new Date(salvato).getTime() - 10 * 60_000).toISOString() : new Date(Date.now() - 7 * 86400000).toISOString();
+      let last = salvato || since;
+      for (const m of await messaggiDa(mb.id, since, { top: 40 })) {
+        if (await one('SELECT 1 AS x FROM pos_inbox_messaggi WHERE graph_id=$1', [m.id])) { if (m.receivedDateTime > last) last = m.receivedDateTime; continue; }
         messaggi++;
-        if (m.hasAttachments) {
-          const atts = await graph(`/users/${encodeURIComponent(mb.id)}/messages/${m.id}/attachments?$select=id,name,contentType,size,isInline`);
-          for (const a of atts.value || []) {
-            if (a['@odata.type'] !== '#microsoft.graph.fileAttachment' || !accetta(a)) continue;
-            const full = await graph(`/users/${encodeURIComponent(mb.id)}/messages/${m.id}/attachments/${a.id}`);
-            if (!full.contentBytes) continue;
-            allegati++;
-            let mime = String(a.contentType || '').toLowerCase(); if (!/^image\/|pdf/.test(mime)) mime = /\.pdf$/i.test(a.name || '') ? 'application/pdf' : `image/${(a.name || '').split('.').pop().toLowerCase().replace('jpg', 'jpeg')}`;
-            const r = await ingestAllegato({ graphId: m.id, messageId: m.internetMessageId, receivedAt: m.receivedDateTime, fromEmail: m.from?.emailAddress?.address, subject: m.subject, filename: a.name, mime, buffer: Buffer.from(full.contentBytes, 'base64'), userId });
-            if (r.esito === 'LETTO' && !r.doppio) letti++;
-          }
+        const atts = await graph(`/users/${encodeURIComponent(mb.id)}/messages/${m.id}/attachments?$select=id,name,contentType,size,isInline`);
+        const tutti = atts.value || []; let presi = 0; const esiti = [];
+        for (const a of tutti) {
+          if (!daLeggere(a)) { esiti.push(`${a.name || 'file'}: ${a['@odata.type'] !== '#microsoft.graph.fileAttachment' ? 'non è un file' : a.isInline ? 'immagine piccola nel corpo (firma)' : 'oltre 15 MB'}`); continue; }
+          const full = await graph(`/users/${encodeURIComponent(mb.id)}/messages/${m.id}/attachments/${a.id}`);
+          const buffer = full.contentBytes ? Buffer.from(full.contentBytes, 'base64') : null;
+          const mime = tipoFile(buffer, a.name || '');
+          if (!mime) { esiti.push(`${a.name || 'file'}: non è un'immagine né un PDF`); continue; }
+          allegati++; presi++;
+          const r = await ingestAllegato({ graphId: m.id, messageId: m.internetMessageId, receivedAt: m.receivedDateTime, fromEmail: m.from?.emailAddress?.address, subject: m.subject, filename: a.name, mime, buffer, userId });
+          if (r.esito === 'LETTO' && !r.doppio) letti++;
+          const riga = r.id ? await one(`SELECT esito, tml_letto, to_char(closing_date,'DD/MM/YYYY') AS d, total, dettaglio FROM pos_inbox WHERE id=$1`, [r.id]) : null;
+          esiti.push(`${a.name || 'file'}: ${!riga ? r.esito : riga.esito === 'LETTO' ? `chiusura TML ${riga.tml_letto} del ${riga.d}, totale ${Number(riga.total).toFixed(2).replace('.', ',')} €` : riga.esito === 'NON_CHIUSURA' ? `non è uno scontrino di chiusura (${riga.dettaglio || 'non riconosciuto'})` : `non leggibile (${riga.dettaglio || 'TML, data o totale mancanti'})`}${r.doppio ? ' (file già arrivato)' : ''}`);
         }
-        last = m.receivedDateTime; await set('pos_casella_since', last);
+        await q(`INSERT INTO pos_inbox_messaggi (graph_id, received_at, from_email, subject, allegati, immagini, esito) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (graph_id) DO NOTHING`,
+          [m.id, m.receivedDateTime, m.from?.emailAddress?.address ? String(m.from.emailAddress.address).toLowerCase().slice(0, 200) : null, String(m.subject || '').slice(0, 300), tutti.length, presi, (esiti.join(' · ') || 'nessun file nel messaggio').slice(0, 1000)]);
+        if (m.receivedDateTime > last) last = m.receivedDateTime;
+        await set('pos_casella_since', last);
       }
+      await set('pos_casella_since', last);
       await set('pos_casella_ultima_lettura', new Date().toISOString()); await set('pos_casella_errore', '');
-      if (messaggi) console.log(`[cash] casella POS: ${messaggi} messaggi, ${allegati} allegati, ${letti} chiusure lette`);
+      if (messaggi) console.log(`[cash] casella POS: ${messaggi} messaggi, ${allegati} file, ${letti} chiusure lette`);
       return { letta: true, messaggi, allegati, letti };
     } catch (e) {
       const motivo = (() => { try { return motivoLettura(e.message, MAILBOX) || e.message; } catch { return e.message; } })();
@@ -245,7 +271,8 @@ export async function chiusurePer(rep) {
 
 export async function statoCasella() {
   const [ultima, errore] = await Promise.all([getSetting('pos_casella_ultima_lettura'), getSetting('pos_casella_errore')]);
-  return { casella: MAILBOX, configurata: graphConfigured(), ultima_lettura: ultima || null, errore: errore || null, intervallo_secondi: INTERVALLO_SECONDI, lettura: MOCK() ? 'MOCK' : aiEnabled() ? 'CLAUDE' : 'OCR' };
+  const messaggi = await many("SELECT received_at, from_email, subject, allegati, immagini, esito FROM pos_inbox_messaggi WHERE received_at > now() - interval '48 hours' ORDER BY received_at DESC LIMIT 5");
+  return { messaggi, casella: MAILBOX, configurata: graphConfigured(), ultima_lettura: ultima || null, errore: errore || null, intervallo_secondi: INTERVALLO_SECONDI, lettura: MOCK() ? 'MOCK' : aiEnabled() ? 'CLAUDE' : 'OCR' };
 }
 
 /** La chiusura appartiene a questo rendiconto? (stessa data, TML della sede) */
