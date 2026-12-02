@@ -6,6 +6,7 @@ import { one, many, q, tx } from '../db.js';
 import { ah, bad, forbidden, notFound, audit, parse } from '../lib/util.js';
 import { requireRole, isSuper, Params, companyWide, canSite, assertCompany, assertSite, FINANCE_ROLES } from '../lib/access.js';
 
+import { tmlDellaSede } from '../lib/posCasella.js';
 const r = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } });
 
@@ -192,6 +193,14 @@ r.put('/sites/:id', requireRole('SUPERADMIN', 'ADMIN'), ah(async (req, res) => {
   // partial() applica comunque i default: li rimuovo per non azzerare i campi omessi
   const partial = z.object(Object.fromEntries(Object.entries(siteSchema.shape).map(([k, v]) => [k, (v instanceof z.ZodDefault ? v.removeDefault() : v).optional()])));
   const d = parse(site ? partial : siteSchema, req.body);
+  // v0.99.47: il numero TML abbina gli scontrini di pos@ alla sede, uno a uno: lo stesso TML non può stare su due sedi
+  if (d.pos_terminals) {
+    const miei = tmlDellaSede(d.pos_terminals);
+    for (const s of await many('SELECT id, name, pos_terminals FROM sites_v WHERE id<>$1 AND pos_terminals IS NOT NULL', [id])) {
+      const doppio = tmlDellaSede(s.pos_terminals).find((t) => miei.includes(t));
+      if (doppio) throw bad(`Il terminale POS ${doppio} è già associato alla sede ${s.name}: un numero TML appartiene a una sola sede`);
+    }
+  }
   // B6 (programma anagrafica unica): l'azienda di Cash è la Legal entity proprietaria della sede (Amministrazione > Sedi), non si sceglie qui
   const prop = await one(`SELECT s.organization_id, o.name, (o.kind IN ('SOCIETA','GRUPPO')) AS societa FROM public.sites s LEFT JOIN public.organizations o ON o.id=s.organization_id WHERE s.id=$1`, [id]);
   if (prop?.organization_id && prop.societa) { if (!site) assertCompany(req.user, prop.organization_id); d.company_id = prop.organization_id; }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api, BASE, API_BASE } from '../api.js';
 import { useAuth, can, canReview, canCount } from '../auth.jsx';
@@ -25,7 +25,7 @@ function toForm(r) {
     expected_pos: r.expected_pos ?? '',
     expected_transfer: r.expected_transfer ?? '',
     notes: r.notes || '',
-    receipts: r.receipts.map(({ terminal_id, receipt_number, circuit, amount, auth_code, note, matched_tx_id }) => ({ terminal_id: terminal_id || '', receipt_number: receipt_number || '', circuit, amount, auth_code: auth_code || '', note: note || '', matched_tx_id })),
+    receipts: r.receipts.map(({ terminal_id, receipt_number, circuit, amount, auth_code, note, matched_tx_id, inbox_id }) => ({ inbox_id: inbox_id || null, terminal_id: terminal_id || '', receipt_number: receipt_number || '', circuit, amount, auth_code: auth_code || '', note: note || '', matched_tx_id })),
     transfers: r.transfers.map(({ cro, amount, payer, value_date, note }) => ({ cro, amount, payer: payer || '', value_date: value_date || '', note: note || '' })),
   };
 }
@@ -53,6 +53,40 @@ export default function ReportEdit() {
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
+
+  // ---- Scontrini POS dalla casella pos@ (v0.99.47, CEO 02/12/2026): mentre il rendiconto è in bozza la casella si ascolta ogni minuto
+  // e con il pulsante "Recupera chiusura del …". Arrivano solo le chiusure con il TML della sede e la data del rendiconto. Le righe
+  // si AGGIUNGONO alla pagina senza ricaricarla: tutto ciò che l'operatore ha già scritto e non ancora salvato resta dov'è.
+  const [posBox, setPosBox] = useState(null);
+  const [posBusy, setPosBusy] = useState(false);
+  const scartate = useRef(new Set());       // chiusure tolte a mano in questa sessione: l'ascolto non le rimette, il pulsante sì
+  const posInCorso = useRef(false);
+  const recuperaPos = async (manuale = false) => {
+    if (posInCorso.current) return; posInCorso.current = true; if (manuale) setPosBusy(true);
+    try {
+      const r = await api.post(`/reports/${id}/pos-casella`, { forza: manuale });
+      setPosBox(r);
+      if (manuale) scartate.current = new Set();
+      const nuove = (r.chiusure || []).filter((c) => !c.in_altro_rendiconto && !scartate.current.has(c.inbox_id) && (c.righe_rendiconto || []).length);
+      let aggiunte = 0;
+      setForm((f) => {
+        if (!f) return f;
+        const presenti = new Set(f.receipts.map((x) => x.inbox_id).filter(Boolean));
+        const righe = nuove.filter((c) => !presenti.has(c.inbox_id)).flatMap((c) => c.righe_rendiconto.map((x) => ({ ...x, inbox_id: c.inbox_id })));
+        aggiunte = righe.length;
+        return righe.length ? { ...f, receipts: [...f.receipts, ...righe] } : f;
+      });
+      if (aggiunte) { setDirty(true); toast(`Chiusura POS del ${itDate(r.data)} recuperata da ${r.casella}: ${aggiunte} ${aggiunte === 1 ? 'riga aggiunta' : 'righe aggiunte'}. Salva il rendiconto per registrarla.`); }
+      else if (manuale) toast(r.lettura?.in_corso ? 'Lettura della casella in corso: riprova tra un minuto' : (r.chiusure || []).length ? 'Nessuna chiusura nuova: quelle arrivate sono già nel rendiconto' : `Nessuna chiusura del ${itDate(r.data)} arrivata a ${r.casella} per i terminali di questa sede`);
+    } catch (e) { if (manuale) setErr(e); } finally { posInCorso.current = false; if (manuale) setPosBusy(false); }
+  };
+  const ascoltaPos = rep?.status === 'DRAFT' && counter && Boolean(form);
+  useEffect(() => {
+    if (!ascoltaPos) return undefined;
+    recuperaPos(false);
+    const h = setInterval(() => { if (document.visibilityState !== 'hidden') recuperaPos(false); }, 60_000);
+    return () => clearInterval(h);
+  }, [ascoltaPos, id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const site = sites.data?.find((s) => s.id === rep?.site_id);
   const terminals = (site?.pos_terminals || '').split(',').map((t) => t.trim()).filter(Boolean);
@@ -87,7 +121,7 @@ export default function ReportEdit() {
     expected_pos: form.expected_pos === '' ? null : Number(form.expected_pos),
     expected_transfer: form.expected_transfer === '' ? null : Number(form.expected_transfer),
     notes: form.notes || null,
-    receipts: form.receipts.filter((x) => Number(x.amount) > 0).map((x) => ({ ...x, amount: Number(x.amount), terminal_id: x.terminal_id || null, receipt_number: x.receipt_number || null, auth_code: x.auth_code || null, note: x.note || null, matched_tx_id: undefined })),
+    receipts: form.receipts.filter((x) => Number(x.amount) > 0).map((x) => ({ ...x, amount: Number(x.amount), terminal_id: x.terminal_id || null, receipt_number: x.receipt_number || null, inbox_id: x.inbox_id || null, auth_code: x.auth_code || null, note: x.note || null, matched_tx_id: undefined })),
     transfers: form.transfers.filter((x) => Number(x.amount) > 0 || x.cro).map((x) => ({ ...x, amount: Number(x.amount), payer: x.payer || null, value_date: x.value_date || null, note: x.note || null })),
   });
 
@@ -170,7 +204,8 @@ export default function ReportEdit() {
             </div>
           </Card>
 
-          <Card title={`Scontrini POS (${form.receipts.length})`} flush actions={editable && <button className="btn sm" onClick={() => addRow('receipts', { circuit: 'BANCOMAT', terminal_id: terminals[0] || '', receipt_number: '', amount: '', auth_code: '' })}>+ Scontrino</button>}>
+          <Card title={`Scontrini POS (${form.receipts.length})`} flush actions={editable && <><button className="btn sm ghost" disabled={posBusy} onClick={() => recuperaPos(true)} title={`Legge ${posBox?.casella || 'la casella POS'} e aggiunge la chiusura di questa sede per questo giorno, senza toccare gli altri dati della pagina`}><Icon name="download" size={15} />{posBusy ? 'Lettura della casella…' : `Recupera chiusura del ${itDate(rep.report_date)}`}</button> <button className="btn sm" onClick={() => addRow('receipts', { circuit: 'BANCOMAT', terminal_id: terminals[0] || '', receipt_number: '', amount: '', auth_code: '' })}>+ Scontrino</button></>}>
+            {editable && <PosCasella box={posBox} data={rep.report_date} presenti={new Set(form.receipts.map((x) => x.inbox_id).filter(Boolean))} id={id} />}
             {form.receipts.length ? (
               <div className="table-wrap"><table className="t">
                 <thead><tr><th>Circuito</th><th>Terminale</th><th>N. scontrino</th><th className="num">Importo</th><th /></tr></thead>
@@ -178,12 +213,13 @@ export default function ReportEdit() {
                   {form.receipts.map((x, i) => (
                     <tr key={i}>
                       <td style={{ minWidth: 150 }}><select disabled={!editable} value={x.circuit} onChange={(e) => setRow('receipts', i, { circuit: e.target.value })}>{Object.entries(CIRCUITS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
-                      <td><input disabled={!editable} list="tids" value={x.terminal_id} onChange={(e) => setRow('receipts', i, { terminal_id: e.target.value })} placeholder="TID" /></td>
+                      <td><input disabled={!editable} list="tids" value={x.terminal_id} onChange={(e) => setRow('receipts', i, { terminal_id: e.target.value })} placeholder="TML" /></td>
                       <td><input disabled={!editable} value={x.receipt_number} onChange={(e) => setRow('receipts', i, { receipt_number: e.target.value })} /></td>
                       <td style={{ width: 130 }}><MoneyInput disabled={!editable} value={x.amount} onChange={(v) => setRow('receipts', i, { amount: v })} autoFocus={i === form.receipts.length - 1 && x.amount === ''} /></td>
-                      <td style={{ width: 70 }} className="num">
+                      <td style={{ width: 100, whiteSpace: 'nowrap' }} className="num">
                         {x.matched_tx_id && <span title="Riconciliato con il gateway"><Badge tone="green">ok</Badge></span>}
-                        {editable && <button className="iconbtn" onClick={() => delRow('receipts', i)} aria-label="Rimuovi"><Icon name="trash" size={16} /></button>}
+                        {x.inbox_id && <a className="iconbtn" href={`${API_BASE}/reports/${id}/pos-casella/${x.inbox_id}/file`} target="_blank" rel="noopener noreferrer" title="Apri lo scontrino arrivato alla casella" aria-label="Apri lo scontrino"><Icon name="external" size={16} /></a>}
+                        {editable && <button className="iconbtn" onClick={() => { if (x.inbox_id) scartate.current.add(x.inbox_id); delRow('receipts', i); }} aria-label="Rimuovi"><Icon name="trash" size={16} /></button>}
                       </td>
                     </tr>
                   ))}
@@ -476,5 +512,29 @@ export function NcCreateModal({ report, siteId, onClose, onDone }) {
         <Field label="Descrizione"><textarea value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Cosa è successo, cosa si chiede alla sede" /></Field>
       </div>
     </Modal>
+  );
+}
+
+// Stato dell'ascolto della casella POS dentro la scheda "Scontrini POS" (v0.99.47)
+function PosCasella({ box, data, presenti, id }) {
+  if (!box) return <div className="small muted" style={{ padding: '8px 14px' }}>Lettura della casella POS…</div>;
+  const riga = { padding: '8px 14px', borderBottom: '1px solid var(--line, #e5eaec)' };
+  const arrivate = box.chiusure || [];
+  return (
+    <div className="small" style={riga}>
+      {!box.configurata ? <span className="muted">Casella {box.casella} non collegata: la lettura della posta non è configurata sulla Suite. Inserisci gli scontrini a mano.</span>
+        : !(box.tml_sede || []).length ? <span style={{ color: 'var(--amber, #b26a00)' }}>Per abbinare gli scontrini di {box.casella} a questa sede manca il numero TML del POS: si imposta in Sedi e fondo cassa &gt; Terminali POS.</span>
+          : <span className="muted">In ascolto su <b>{box.casella}</b> ogni minuto, per il {itDate(data)} e {box.tml_sede.length === 1 ? 'il terminale TML' : 'i terminali TML'} <b>{box.tml_sede.join(', ')}</b>{box.ultima_lettura ? ` · ultima lettura ${itDateTime(box.ultima_lettura)}` : ''}.</span>}
+      {box.errore && <div style={{ color: 'var(--red)', marginTop: 4 }}>Casella non letta: {box.errore}</div>}
+      {arrivate.map((c) => (
+        <div key={c.inbox_id} style={{ marginTop: 4 }}>
+          <Badge tone={c.in_altro_rendiconto ? 'mauve' : presenti.has(c.inbox_id) ? 'green' : Number(c.totale) > 0 ? 'blue' : 'grey'}>{c.in_altro_rendiconto ? `già nel rendiconto n. ${c.report_id}` : presenti.has(c.inbox_id) ? 'nel rendiconto' : Number(c.totale) > 0 ? 'arrivata' : 'chiusura a zero'}</Badge>{' '}
+          Chiusura TML {c.tml_letto}{c.numero ? ` n. ${c.numero}` : ''} del {itDate(c.data)}{c.ora ? ` ore ${c.ora}` : ''}: <b>{eur(c.totale)}</b> · ricevuta {itDateTime(c.ricevuta_il)}{c.mittente ? ` da ${c.mittente}` : ''}{' '}
+          <a href={`${API_BASE}/reports/${id}/pos-casella/${c.inbox_id}/file`} target="_blank" rel="noopener noreferrer">apri lo scontrino</a>
+          {c.dettaglio && <span style={{ color: 'var(--amber, #b26a00)' }}> · {c.dettaglio}</span>}
+        </div>))}
+      {box.non_letti_24h > 0 && <div style={{ marginTop: 4, color: 'var(--amber, #b26a00)' }}>{box.non_letti_24h === 1 ? 'È arrivato 1 scontrino' : `Sono arrivati ${box.non_letti_24h} scontrini`} nelle ultime 24 ore che non si {box.non_letti_24h === 1 ? 'è potuto' : 'sono potuti'} leggere (TML, data o totale non leggibili): se è di questa sede, rimandalo più nitido oppure inserisci gli importi a mano.</div>}
+      {(box.senza_sede || []).map((c) => <div key={c.inbox_id} style={{ marginTop: 4, color: 'var(--amber, #b26a00)' }}>Arrivata una chiusura del {itDate(data)} con TML {c.tml_letto} ({eur(c.totale)}) che non è associato a nessuna sede: se è di questa sede, aggiungi il TML in Sedi e fondo cassa.</div>)}
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import { extractCashFigures } from '../lib/gestionale.js';
 import { buildSlipPdf } from '../pdf/distinta.js';
 import { buildCustodyPdf } from '../pdf/custodia.js';
 import crypto from 'node:crypto';
+import { sincronizza, chiusurePer, statoCasella, chiusuraDelRendiconto, ingestAllegato } from '../lib/posCasella.js';
 
 const r = Router();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -128,6 +129,7 @@ const updateSchema = z.object({
     amount: z.number().positive().max(1_000_000),
     auth_code: z.string().max(40).nullable().optional(),
     note: z.string().max(200).nullable().optional(),
+    inbox_id: z.number().int().positive().nullable().optional(),   // v0.99.47: riga nata da una chiusura arrivata a pos@
   })).max(2000).default([]),
   transfers: z.array(z.object({
     cro: z.string().min(5, 'CRO/TRN troppo corto').max(40),
@@ -150,6 +152,13 @@ r.put('/:id', countOnly, ah(async (req, res) => {
       WHERE upper(t.cro) = ANY($1) AND t.report_id <> $2 LIMIT 1`, [cros, rep.id]);
     if (dup) throw bad(`CRO ${dup.cro} già registrato nel rendiconto del ${dup.report_date}`);
   }
+  // v0.99.47: una riga può citare solo una chiusura di pos@ di QUESTA sede e di QUESTO giorno, non già registrata in un altro rendiconto
+  const inboxIds = [...new Set(d.receipts.map((x) => x.inbox_id).filter(Boolean))];
+  for (const iid of inboxIds) {
+    if (!(await chiusuraDelRendiconto(rep, iid))) throw bad('Una riga POS cita una chiusura della casella che non appartiene a questa sede e a questo giorno');
+    const altrove = await one('SELECT r.id FROM pos_receipts p JOIN cash_reports r ON r.id=p.report_id WHERE p.inbox_id=$1 AND p.report_id<>$2 LIMIT 1', [iid, rep.id]);
+    if (altrove) throw bad(`La chiusura POS è già registrata nel rendiconto n. ${altrove.id}`);
+  }
   const t = computeTotals({ ...d, cash_float: rep.cash_float });
   await tx(async (c) => {
     await c.query('DELETE FROM report_denominations WHERE report_id=$1', [rep.id]);
@@ -159,9 +168,11 @@ r.put('/:id', countOnly, ah(async (req, res) => {
     }
     await c.query('DELETE FROM pos_receipts WHERE report_id=$1', [rep.id]);
     for (const x of d.receipts) {
-      await c.query('INSERT INTO pos_receipts (report_id, terminal_id, receipt_number, circuit, amount, auth_code, note) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [rep.id, x.terminal_id || null, x.receipt_number || null, x.circuit, x.amount, x.auth_code || null, x.note || null]);
+      await c.query('INSERT INTO pos_receipts (report_id, terminal_id, receipt_number, circuit, amount, auth_code, note, inbox_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [rep.id, x.terminal_id || null, x.receipt_number || null, x.circuit, x.amount, x.auth_code || null, x.note || null, x.inbox_id || null]);
     }
+    await c.query('UPDATE pos_inbox SET report_id=NULL WHERE report_id=$1 AND NOT (id = ANY($2::int[]))', [rep.id, inboxIds]);
+    if (inboxIds.length) await c.query('UPDATE pos_inbox SET report_id=$1 WHERE id = ANY($2::int[])', [rep.id, inboxIds]);
     await c.query('DELETE FROM bank_transfers WHERE report_id=$1', [rep.id]);
     for (const x of d.transfers) {
       await c.query('INSERT INTO bank_transfers (report_id, cro, amount, payer, value_date, note) VALUES ($1,$2,$3,$4,$5,$6)',
@@ -329,6 +340,31 @@ r.post('/:id/reopen', requireRole(...REVIEW_ROLES), ah(async (req, res) => {
   });
   await audit(req, 'REPORT_REOPEN', 'report', rep.id, d);
   res.json(await fullReport(rep.id));
+}));
+
+// ---------- Scontrini POS dalla casella pos@ (v0.99.47) ----------
+// La pagina del rendiconto in bozza chiama questo indirizzo ogni minuto e con "Recupera chiusura del …": la casella viene letta (al più
+// una volta ogni 50 secondi in tutta la Suite) e tornano SOLO le chiusure con il TML della sede e la data del rendiconto. Il rendiconto
+// non viene toccato: le righe le aggiunge la pagina, e si salvano con il resto. Si aspetta la lettura per 20 secondi al massimo; se la
+// casella ha molti messaggi arretrati la lettura prosegue e il resto arriva al giro successivo.
+r.post('/:id/pos-casella', countOnly, ah(async (req, res) => {
+  const rep = await loadReport(req.user, Number(req.params.id));
+  let lettura = { letta: false, motivo: 'il rendiconto non è in bozza' };
+  if (rep.status === 'DRAFT') lettura = await Promise.race([sincronizza({ forza: Boolean(req.body?.forza), userId: req.user.id }), new Promise((ok) => setTimeout(() => ok({ letta: false, in_corso: true, motivo: 'lettura in corso' }), 20_000))]);
+  res.json({ ...(await statoCasella()), lettura, data: rep.report_date, ...(await chiusurePer(rep)) });
+}));
+r.get('/:id/pos-casella/:inboxId/file', ah(async (req, res) => {
+  const rep = await loadReport(req.user, Number(req.params.id));
+  const x = await chiusuraDelRendiconto(rep, Number(req.params.inboxId));
+  if (!x || !x.ha_file) throw notFound('Scontrino non trovato per questo rendiconto');
+  const f = await one('SELECT file, mime, filename FROM pos_inbox WHERE id=$1', [x.id]);
+  res.type(f.mime || 'application/octet-stream').set('Content-Disposition', `inline; filename="${String(f.filename || 'scontrino').replace(/[^\w.\- ]+/g, '_')}"`).send(f.file);
+}));
+// Collaudo (solo fuori produzione, solo amministratori): registra un file come se fosse arrivato a pos@
+r.post('/pos-casella/simula', upload.single('file'), ah(async (req, res) => {
+  if (process.env.NODE_ENV === 'production' || !isAdmin(req.user)) throw forbidden('Disponibile solo in collaudo');
+  if (!req.file) throw bad('File mancante');
+  res.json(await ingestAllegato({ fromEmail: req.body?.from || 'collaudo@esempio.test', subject: req.body?.subject || 'Collaudo', filename: req.file.originalname, mime: req.file.mimetype, buffer: req.file.buffer, simulato: true, userId: req.user.id }));
 }));
 
 // PDF del gestionale: caricamento, estrazione automatica degli importi, conferma
