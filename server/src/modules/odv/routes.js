@@ -14,6 +14,8 @@ import { documentoConvocazione, documentoVerbale, contenutoIniziale, titoloRiuni
 import { generaBozza, applicaBozza, bozzaDisponibile, SEGNAPOSTO } from './lib/bozzaAi.js';
 import { datiReport, documentoReport, nomeReport, validoMese, mesePrecedente, SEZIONI_REPORT, cockpitFlussi } from './lib/report.js';
 
+// Gli id BIGINT tornano dal database come stringhe e il modulo li rimanda così: si accettano in entrambe le forme (v0.99.52).
+const idOpz = z.preprocess((v) => (v === '' || v == null ? null : (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v)), z.number().int().nullable()).optional();
 const r = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'data non valida');
@@ -44,7 +46,7 @@ r.get('/home', ah(async (req, res) => {
 
 // ---------- Membri ----------
 const membroSchema = z.object({ cognome: z.string().min(1).max(80), nome: z.string().min(1).max(80), tipo: z.enum(['INTERNO', 'ESTERNO']), carica: z.enum(['PRESIDENTE', 'MEMBRO']).default('MEMBRO'),
-  email: z.string().email().max(160).nullable().optional().or(z.literal('')), telefono: testo(40), qualifica: testo(200), profilo: testo(6000), person_id: z.number().int().nullable().optional(),
+  email: z.string().email().max(160).nullable().optional().or(z.literal('')), telefono: testo(40), qualifica: testo(200), profilo: testo(6000), person_id: idOpz,
   nominato_il: iso.nullable().optional().or(z.literal('')), scadenza: iso.nullable().optional().or(z.literal('')), attivo: z.boolean().default(true), cessato_il: iso.nullable().optional().or(z.literal('')) });
 const accessoMembro = async (m) => ((m.email || m.person_id) ? coreOne(`SELECT u.id, u.email, u.status, (SELECT profile FROM grants g WHERE g.user_id=u.id AND g.module_key='odv') AS profilo FROM users u
   WHERE lower(u.email)=lower($1) OR ($2::int IS NOT NULL AND u.person_id=$2) ORDER BY (lower(u.email)=lower($1)) DESC, (u.status='ACTIVE') DESC LIMIT 1`, [m.email || '', m.person_id || null]) : null);
@@ -201,7 +203,7 @@ r.post('/riunioni/:id/stato', gestisceRiunioni, ah(async (req, res) => {
   if (!row) throw notFound(); await registra(req, `RIUNIONE_${d.stato}`, 'riunione', id); res.json(await riunioneCompleta(id, await contesto(req)));
 }));
 // Invitati e persone audite: personale interno dall'elenco dell'anagrafica; esterni con cognome, nome e documento di identità
-const partSchema = z.object({ tipo: z.enum(['INTERNO', 'ESTERNO']), person_id: z.number().int().nullable().optional(), cognome: z.string().max(80).optional(), nome: z.string().max(80).optional(), ruolo: testo(200), email: z.string().email().max(160).nullable().optional().or(z.literal('')),
+const partSchema = z.object({ tipo: z.enum(['INTERNO', 'ESTERNO']), person_id: idOpz, cognome: z.string().max(80).optional(), nome: z.string().max(80).optional(), ruolo: testo(200), email: z.string().email().max(160).nullable().optional().or(z.literal('')),
   documento_tipo: testo(60), documento_numero: testo(60), invitato: z.boolean().default(true) });
 r.post('/riunioni/:id/partecipanti', gestisceRiunioni, ah(async (req, res) => {
   const c = await contesto(req); const id = Number(req.params.id); const d = parse(partSchema, req.body);
@@ -224,7 +226,7 @@ r.delete('/riunioni/:id/partecipanti/:pid', gestisceRiunioni, ah(async (req, res
 // Presenze: i membri si cliccano; per gli esterni presenti serve il documento di identità
 r.put('/riunioni/:id/presenze', soloMembri, ah(async (req, res) => {
   const id = Number(req.params.id);
-  const d = parse(z.object({ presenze: z.array(z.object({ id: z.number().int(), presente: z.boolean().nullable(), collegato: z.boolean().optional(), nota: testo(200), documento_tipo: testo(60), documento_numero: testo(60), ruolo: testo(200) })).max(80),
+  const d = parse(z.object({ presenze: z.array(z.object({ id: z.coerce.number().int(), presente: z.boolean().nullable(), collegato: z.boolean().optional(), nota: testo(200), documento_tipo: testo(60), documento_numero: testo(60), ruolo: testo(200) })).max(80),
     ora_inizio_effettiva: ora.nullable().optional().or(z.literal('')), ora_fine_effettiva: ora.nullable().optional().or(z.literal('')) }), req.body);
   if (await one(`SELECT 1 FROM verbali WHERE riunione_id=$1 AND stato <> 'BOZZA'`, [id])) throw bad('Il verbale è già stato chiuso: le presenze non si modificano più');
   const att = await many('SELECT id, tipo, cognome, nome, documento_numero FROM partecipanti WHERE riunione_id=$1', [id]);
@@ -456,8 +458,8 @@ r.put('/flussi/note/:periodo', direzione, ah(async (req, res) => {
 }));
 
 // ---------- Piano di vigilanza e rilievi ----------
-const attSchema = z.object({ anno: z.number().int().min(2024).max(2100), area: testo(200), titolo: z.string().min(2).max(300), descrizione: testo(4000), membro_id: z.number().int().nullable().optional(), scadenza: iso.nullable().optional().or(z.literal('')),
-  stato: z.enum(['PIANIFICATA', 'IN_CORSO', 'CONCLUSA', 'ANNULLATA']).default('PIANIFICATA'), esito: testo(6000), riunione_id: z.number().int().nullable().optional() });
+const attSchema = z.object({ anno: z.number().int().min(2024).max(2100), area: testo(200), titolo: z.string().min(2).max(300), descrizione: testo(4000), membro_id: idOpz, scadenza: iso.nullable().optional().or(z.literal('')),
+  stato: z.enum(['PIANIFICATA', 'IN_CORSO', 'CONCLUSA', 'ANNULLATA']).default('PIANIFICATA'), esito: testo(6000), riunione_id: idOpz });
 r.get('/attivita', soloMembri, ah(async (req, res) => res.json(await many(`SELECT a.*, a.scadenza::text AS scadenza, a.conclusa_il::text AS conclusa_il, m.cognome, m.nome FROM attivita a LEFT JOIN membri m ON m.id=a.membro_id WHERE a.anno=$1 ORDER BY a.scadenza NULLS LAST, a.id`, [Number(req.query.anno) || Number(oggi().slice(0, 4))]))));
 const salvaAtt = async (req, id) => { const d = parse(attSchema, req.body); const vals = [d.anno, d.area || null, d.titolo, d.descrizione || null, d.membro_id ?? null, d.scadenza || null, d.stato, d.esito || null, d.riunione_id ?? null, d.stato === 'CONCLUSA' ? oggi() : null];
   const row = id ? await one(`UPDATE attivita SET anno=$1, area=$2, titolo=$3, descrizione=$4, membro_id=$5, scadenza=$6, stato=$7, esito=$8, riunione_id=$9, conclusa_il=coalesce(conclusa_il, $10::date), updated_at=now() WHERE id=$11 RETURNING id`, [...vals, id])
@@ -467,7 +469,7 @@ r.post('/attivita', soloMembri, ah(async (req, res) => res.status(201).json(awai
 r.put('/attivita/:id', soloMembri, ah(async (req, res) => res.json(await salvaAtt(req, Number(req.params.id)))));
 r.delete('/attivita/:id', soloMembri, ah(async (req, res) => { await q('DELETE FROM attivita WHERE id=$1', [Number(req.params.id)]); res.json({ ok: true }); }));
 const rilSchema = z.object({ titolo: z.string().min(2).max(300), descrizione: testo(6000), gravita: z.enum(['BASSA', 'MEDIA', 'ALTA']).default('MEDIA'), destinatario: testo(200), azione: testo(4000), scadenza: iso.nullable().optional().or(z.literal('')),
-  stato: z.enum(['APERTO', 'IN_CORSO', 'CHIUSO']).default('APERTO'), riscontro: testo(6000), riunione_id: z.number().int().nullable().optional() });
+  stato: z.enum(['APERTO', 'IN_CORSO', 'CHIUSO']).default('APERTO'), riscontro: testo(6000), riunione_id: idOpz });
 r.get('/rilievi', ah(async (_req, res) => res.json(await many(`SELECT x.*, x.scadenza::text AS scadenza, x.chiuso_il::text AS chiuso_il FROM rilievi x ORDER BY (x.stato='CHIUSO'), x.scadenza NULLS LAST, x.id DESC`))));
 const salvaRil = async (req, id) => { const d = parse(rilSchema, req.body); const vals = [d.titolo, d.descrizione || null, d.gravita, d.destinatario || null, d.azione || null, d.scadenza || null, d.stato, d.riscontro || null, d.riunione_id ?? null, d.stato === 'CHIUSO' ? oggi() : null];
   const row = id ? await one(`UPDATE rilievi SET titolo=$1, descrizione=$2, gravita=$3, destinatario=$4, azione=$5, scadenza=$6, stato=$7, riscontro=$8, riunione_id=$9, chiuso_il=CASE WHEN $7='CHIUSO' THEN coalesce(chiuso_il, $10::date) ELSE NULL END, updated_at=now() WHERE id=$11 RETURNING id`, [...vals, id])

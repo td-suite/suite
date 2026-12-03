@@ -65,3 +65,54 @@ export function cartaIntestata(doc, { company = null, margine = CARTA.margine, c
   doc.page.margins = margini; doc.x = posizione.x; doc.y = posizione.y;
   return { corpoDa: (compatta ? 30 : CARTA.corpoDa) * MM, corpoFinoA: H - (compatta ? 20 : CARTA.corpoFinoA) * MM };
 }
+
+/**
+ * Carta intestata "in fascia" per i prospetti e i rapporti (tabelle su più pagine, spesso orizzontali): la stessa carta in 56 punti di
+ * altezza. Logo a sinistra, titolo del documento al centro, contatti a destra; al piede i dati societari in tre righe.
+ * margine in PUNTI (quello del documento). Il contenuto parte da 66 punti e deve fermarsi a 48 dal fondo: le eventuali righe proprie
+ * del documento (nota, "Pagina n di N") vanno a 41 punti dal fondo, sopra i dati societari.
+ */
+export function cartaFascia(doc, { company = null, titolo = '', sottotitolo = '', margine = 40 } = {}) {
+  font(doc);
+  const W = doc.page.width, H = doc.page.height, td = eToscanaDiagnostica(company);
+  const margini = { ...doc.page.margins }, posizione = { x: doc.x, y: doc.y }; doc.page.margins = { ...margini, bottom: 0, top: 0 };
+  doc.save();
+  const lh = 30, lw = lh * 1012 / 320; const logo = td ? CARTA.logo : company.logo;
+  if (logo) { try { doc.image(logo, margine, 13, td ? { height: lh } : { fit: [lw, lh] }); } catch { /* logo non leggibile */ } }
+  else doc.font('CartaB').fontSize(11).fillColor(CARTA.colore).text(String(company?.name || ''), margine, 22, { width: lw + 30, lineBreak: false, ellipsis: true });
+  const contatti = td ? CARTA.contatti : [company.email && ['icona-mail.png', company.email], company.pec && ['icona-mail.png', company.pec], company.website && ['icona-web.png', company.website]].filter(Boolean);
+  doc.font('CartaR').fontSize(7).fillColor(CARTA.colore); let y = 17, sinistra = W - margine;
+  for (const [icona, testo] of contatti) { const x = W - margine - doc.widthOfString(testo); sinistra = Math.min(sinistra, x - 13);
+    try { doc.image(path.join(ASSETS, icona), x - 10.5, y - 0.4, { width: 7.4 }); } catch { /* icona assente */ }
+    doc.text(testo, x, y, { lineBreak: false }); y += 9.6; }
+  const tx = margine + lw + 16, tw = Math.max(80, sinistra - tx - 10);
+  if (titolo) { doc.font('CartaB').fontSize(10).fillColor('#01212C'); const alto = doc.heightOfString(String(titolo), { width: tw }); doc.text(String(titolo), tx, alto > 14 ? 15 : 21, { width: tw, height: 26, ellipsis: true }); }
+  if (sottotitolo) doc.font('CartaR').fontSize(7.5).fillColor('#5B6B70').text(String(sottotitolo), tx, 40, { width: tw, lineBreak: false, ellipsis: true });
+  const nome = td ? CARTA.societa : String(company.name || '');
+  const righe = td ? CARTA.piede : String(company.letterhead_footer || '').split(/\r?\n/).filter(Boolean).slice(0, 2);
+  let fy = H - 8 - 8.6 * (righe.length + 1);
+  doc.font('CartaB').fontSize(6.9).fillColor(CARTA.colore).text(nome, margine, fy, { width: W - 2 * margine, align: 'center', lineBreak: false }); fy += 8.6;
+  doc.font('CartaR').fontSize(6.5);
+  for (const t of righe) { doc.text(t, margine, fy, { width: W - 2 * margine, align: 'center', lineBreak: false, ellipsis: true }); fy += 8.6; }
+  doc.restore();
+  doc.page.margins = margini; doc.x = posizione.x; doc.y = posizione.y;
+  return { corpoDa: 66, corpoFinoA: H - 48, rigaPropria: H - 41 };
+}
+
+/**
+ * Mette la carta intestata (in fascia) su OGNI pagina di un documento già impaginato, senza riscriverne il disegno: a ogni pagina
+ * nuova disegna intestazione e piè della carta e poi riduce in proporzione l'area di disegno, così tutto ciò che il documento disegna
+ * (pensato per la pagina intera) finisce tra l'intestazione e il piè. Va chiamata subito dopo `new PDFDocument(...)`.
+ * Il documento non deve più disegnare un proprio logo: è nella carta.
+ */
+export function cartaSuOgniPagina(doc, { company = null, margine = 28 } = {}) {
+  const ALTO = 58, BASSO = 42;
+  const applica = () => {
+    cartaFascia(doc, { company, margine });
+    const W = doc.page.width, H = doc.page.height, s = (H - ALTO - BASSO) / H;
+    doc.transform(s, 0, 0, s, (W * (1 - s)) / 2, ALTO);
+  };
+  if (doc.page) applica();
+  doc.on('pageAdded', applica);
+  return doc;
+}

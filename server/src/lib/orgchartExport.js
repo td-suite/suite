@@ -7,10 +7,11 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { getCompany } from './company.js';
 
+import { cartaSuOgniPagina } from './cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'modules', 'shipments', 'assets');
 const FONT_R = path.join(ASSETS, 'LiberationSans-Regular.ttf');
 const FONT_B = path.join(ASSETS, 'LiberationSans-Bold.ttf');
-const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;
+const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;   // usato solo nel PowerPoint: nel PDF il logo è nella carta intestata
 const C = { teal: '1C505E', blue: '71B1BD', jet: '01212C', grey: '5B6B70', line: 'C9D9DC', ink: '0F2a33', bg: 'F3F7F8', white: 'FFFFFF' };
 const KIND = { DIREZIONE: 'Direzione', AREA: 'Area', SEDE: 'Sede', REPARTO: 'Reparto', FUNZIONE: 'Funzione' };
 const HEAD_FILL = { DIREZIONE: C.jet, AREA: 'D9E9EC', SEDE: 'DCEFE9', REPARTO: C.bg, FUNZIONE: C.bg, STAFF: 'EFE3F8' };
@@ -145,6 +146,7 @@ export async function orgchartPdf(units) {
   const co = await getCompany();
   const { pages } = buildModel(units);
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0, autoFirstPage: false, info: { Title: `Organigramma ${co.name}`, Author: co.legal_name, Creator: 'Suite TD' } });
+  cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
   doc.registerFont('R', FONT_R); doc.registerFont('B', FONT_B);
   const chunks = []; doc.on('data', (c) => chunks.push(c));
   const done = new Promise((res) => doc.on('end', () => res(Buffer.concat(chunks))));
@@ -167,7 +169,7 @@ export async function orgchartPdf(units) {
   const chrome = (title, sub, n) => {
     doc.addPage();
     doc.rect(0, 0, PW, Y(0.78)).fill(hex(C.jet));
-    if (LOGO) { try { doc.image(LOGO, X(0.35), Y(0.17), { fit: [X(1.55), Y(0.44)] }); } catch { /* */ } }
+    if (false) { try { doc.image(LOGO, X(0.35), Y(0.17), { fit: [X(1.55), Y(0.44)] }); } catch { /* */ } }
     doc.font('B').fontSize(14).fillColor(hex(C.white)).text(title, X(2.1), Y(0.14), { width: X(8.5), lineBreak: false });
     doc.font('R').fontSize(8.5).fillColor('#B9CDD3').text(sub, X(2.1), Y(0.47), { width: X(8.5), lineBreak: false });
     doc.font('R').fontSize(7).fillColor(hex(C.grey)).text(`Organigramma ${co.name} · agg. ${today()} · Suite TD · ${n}`, X(0.35), PH - Y(0.36), { width: PW - X(0.7), align: 'right', lineBreak: false });

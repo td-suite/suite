@@ -8,10 +8,11 @@ import PDFDocument from 'pdfkit';
 import { getCompany } from '../../../lib/company.js';
 import { STATO_LABEL } from './core.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'shipments', 'assets');
 const FONT_R = path.join(ASSETS, 'LiberationSans-Regular.ttf');
 const FONT_B = path.join(ASSETS, 'LiberationSans-Bold.ttf');
-const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;
+const LOGO = null;   // il logo non si disegna più qui: è nella carta intestata (lib/cartaPdf.js)
 const C = { teal: '#1C505E', blue: '#71B1BD', jet: '#01212C', grey: '#5B6B70', line: '#C9D9DC', ink: '#0F2A33', bg: '#F3F7F8', white: '#FFFFFF', red: '#B3261E', amber: '#A35A00', green: '#2F7D5B' };
 const PRIO = { P1: 'P1 Critica', P2: 'P2 Alta', P3: 'P3 Normale', P4: 'P4 Bassa' };
 const dt = (d) => (d ? new Date(d).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -85,6 +86,7 @@ export async function ticketsXlsx(rows, stats, { titolo = 'Ticket' } = {}) {
 async function newDoc(title) {
   const co = await getCompany();
   const doc = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: false, info: { Title: title, Author: co.legal_name, Creator: 'Suite TD' } });
+  cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
   doc.registerFont('R', FONT_R); doc.registerFont('B', FONT_B);
   const W = doc.page ? doc.page.width : 595.28, H = 841.89, M = 40;
   let n = 0;

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { toXlsx } from './exports.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const FONT = path.join(QUI, '..', '..', 'orders', 'assets');
 const LOGO = path.join(QUI, '..', 'assets', 'logo-td.png');
@@ -60,6 +61,7 @@ export function sediPdf(rows, ambito, company = {}) {
     lat: s.lat != null ? Number(s.lat) : null, lng: s.lng != null ? Number(s.lng) : null }));
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: 0, bottom: 0, left: 0, right: 0 }, info: { Title: `La rete ${c.name} · ${oggi()}`, Author: c.legal_name } });
+    cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
     const pezzi = []; doc.on('data', (b) => pezzi.push(b)); doc.on('end', () => resolve(Buffer.concat(pezzi))); doc.on('error', reject);
     try { doc.registerFont('R', path.join(FONT, 'LiberationSans-Regular.ttf')); doc.registerFont('B', path.join(FONT, 'LiberationSans-Bold.ttf')); }
     catch { doc.registerFont('R', 'Helvetica'); doc.registerFont('B', 'Helvetica-Bold'); }
@@ -67,8 +69,6 @@ export function sediPdf(rows, ambito, company = {}) {
     const T = { teal: '#1C505E', blu: '#71B1BD', jet: '#01212C', grey: '#5B6B70', terra: '#DDEBEE', bordo: '#FFFFFF', chiaro: '#F3F8F9' };
 
     // ---- testata: logo, titolo, contatti (come la carta intestata)
-    doc.rect(0, 0, PW, 5).fill(T.teal);
-    try { doc.image(LOGO, L, 10 * MM, { fit: [58 * MM, 15 * MM] }); } catch { /* logo assente */ }
     const tx = L + 66 * MM;
     doc.font('B').fontSize(19).fillColor(T.teal).text(`La rete ${c.name}`, tx, 10.5 * MM, { width: W - 66 * MM - 62 * MM, lineBreak: false });
     const perTipo = Object.entries(sedi.reduce((a, s) => { a[s.tipo] = (a[s.tipo] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
@@ -157,10 +157,6 @@ export function sediPdf(rows, ambito, company = {}) {
 
     // ---- piè di pagina della carta intestata
     doc.moveTo(L, Y1 + 6).lineTo(L + W, Y1 + 6).lineWidth(0.6).strokeColor(T.blu).stroke();
-    const [p1, p2, p3] = PIEDE(c); let fy = Y1 + 12;
-    doc.font('B').fontSize(8).fillColor(T.teal).text(p1, L, fy, { width: W, align: 'center', lineBreak: false }); fy += 10;
-    doc.font('R').fontSize(7.6).fillColor(T.teal).text(p2, L, fy, { width: W, align: 'center', lineBreak: false }); fy += 9.5;
-    doc.text(p3, L, fy, { width: W, align: 'center', lineBreak: false });
     doc.font('R').fontSize(5.5).fillColor('#93A5AA').text(`Aggiornato al ${oggi()}`, L, PH - 9, { width: W / 2, lineBreak: false });
     if (mappaOk) doc.text('Confini delle province: ISTAT', L + W / 2, PH - 9, { width: W / 2, align: 'right', lineBreak: false });
     doc.end();

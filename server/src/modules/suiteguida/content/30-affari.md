@@ -14,7 +14,7 @@ sintesi: Novità da avvisi, bandi e normativa sanitaria, con sintesi e giudizio 
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Legge più volte al giorno le fonti indicate: pagine di avvisi e manifestazioni di interesse delle aziende USL toscane, Gazzetta Ufficiale, Bollettino della Regione Toscana e le altre che si aggiungono. Ciò che compare dopo la prima lettura è una novità: un modello AI ne scrive la sintesi e ne giudica l'utilità per l'azienda. Una email al giorno, solo se ci sono novità.
 
@@ -30,7 +30,7 @@ sintesi: Chi usa Public Affairs e da dove si apre.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 ### A chi è destinato
 Direzione e persone a cui la Direzione assegna il widget.
@@ -47,7 +47,7 @@ sintesi: I profili di Public Affairs e che cosa può fare ciascuno.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Il profilo stabilisce che cosa ciascuno vede e può fare nel widget. Lo assegna l'Amministrazione della Suite.
 
@@ -63,7 +63,7 @@ sintesi: Le operazioni principali di Public Affairs.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.96.0 (docs/PUBLIC_AFFAIRS.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 **Leggere le novità.** In Novità le voci sono raggruppate per giorno, con utilità alta, media o non valutata. Il titolo apre il documento originale. Le voci di normativa giudicate di scarsa utilità stanno nella vista dedicata.
 

@@ -14,7 +14,7 @@ sintesi: Gestione dell'Organismo di Vigilanza: membri, documenti, riunioni, verb
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.51 (docs/ODV.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.51 (docs/ODV.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Raccoglie in un solo posto tutto ciò che riguarda l'Organismo di Vigilanza: i membri con profilo e curriculum, il Modello di Organizzazione, Gestione e Controllo, il Codice etico e il Regolamento dell'Organismo con le loro revisioni, il calendario delle riunioni, le convocazioni, i verbali e il loro archivio, i flussi informativi che la Direzione invia all'Organismo, il piano di vigilanza e i rilievi.
 
@@ -34,7 +34,7 @@ sintesi: Chi usa il widget Organismo di Vigilanza e da dove si apre.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.51 (docs/ODV.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.51 (docs/ODV.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 ### A chi è destinato
 Ai componenti dell'Organismo di Vigilanza, interni ed esterni, e alla Direzione per la parte organizzativa e per i flussi informativi.
@@ -54,7 +54,7 @@ sintesi: I profili del widget e che cosa vede ciascuno.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.51 (docs/ODV.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.51 (docs/ODV.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Membro: vede e fa tutto. Programma le riunioni, registra presenze e audizioni, redige, firma e approva i verbali, tiene il piano di vigilanza, apre e chiude i rilievi, legge il registro delle attività.
 
@@ -74,7 +74,7 @@ sintesi: Le operazioni principali del widget Organismo di Vigilanza.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.51 (docs/ODV.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.51 (docs/ODV.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 **Caricare i documenti.** In Modello 231 e documenti carica Modello, Codice etico e Regolamento. Quando carichi una nuova revisione, la precedente passa in archivio.
 

@@ -14,7 +14,7 @@ sintesi: Fatture aperte, scaduto, solleciti e incassi dei clienti aziendali in u
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Tiene le fatture aperte dei clienti aziendali (da Synclab e dal partitario della contabilità), legge gli incassi dal conto bancario collegato e porta avanti la scala di sollecito: avviso sette giorni prima della scadenza, primo sollecito a dieci giorni, secondo sollecito a venticinque, chiamata del referente commerciale a trentacinque, proposta all'area legale a sessanta.
 
@@ -30,7 +30,7 @@ sintesi: Chi usa Recupero Crediti e da dove si apre.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 ### A chi è destinato
 Amministrazione, CFO e CEO; referenti commerciali per le chiamate ai propri clienti; area legale per le pratiche autorizzate.
@@ -47,7 +47,7 @@ sintesi: I profili di Recupero Crediti e che cosa può fare ciascuno.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Il profilo stabilisce che cosa ciascuno vede e può fare nel widget. Lo assegna l'Amministrazione della Suite.
 
@@ -66,7 +66,7 @@ sintesi: Le operazioni principali di Recupero Crediti.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.95.0 (docs/RECUPERO_CREDITI.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 **Solleciti in attesa.** In Solleciti si legge il motivo dell'attesa, si controllano destinatari e testo e si approva. All'invio il testo viene riscritto sulle sole fatture ancora aperte.
 

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { many } from '../db.js';
 import { getSettings, netEstimate, ralAt } from './payroll.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 export const meseEsteso = (m) => `${MESI[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -133,6 +134,7 @@ const CONTRATTO_BREVE = { TIND: 'Indeterminato', TDET: 'Determinato', APPRENDIST
 export function pdfCedolini(d) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: 36, bottom: 40, left: 36, right: 36 }, info: { Title: `Simulazione dei cedolini di ${d.mese_label}`, Author: 'Toscana Diagnostica' } });
+    cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
     const pezzi = []; doc.on('data', (b) => pezzi.push(b)); doc.on('end', () => resolve(Buffer.concat(pezzi))); doc.on('error', reject);
     try { doc.registerFont('R', path.join(ASSETS, 'LiberationSans-Regular.ttf')); doc.registerFont('B', path.join(ASSETS, 'LiberationSans-Bold.ttf')); }
     catch { doc.registerFont('R', 'Helvetica'); doc.registerFont('B', 'Helvetica-Bold'); }

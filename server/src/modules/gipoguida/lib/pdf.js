@@ -12,10 +12,11 @@ import { getCompany } from '../../../lib/company.js';
 import { APP_VERSION } from '../../../version.js';
 import { many, one } from '../db.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'shipments', 'assets');
 const FONT_R = path.join(ASSETS, 'LiberationSans-Regular.ttf');
 const FONT_B = path.join(ASSETS, 'LiberationSans-Bold.ttf');
-const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;
+const LOGO = null;   // il logo non si disegna più qui: è nella carta intestata (lib/cartaPdf.js)
 const C = { teal: '#1C505E', blue: '#71B1BD', jet: '#01212C', grey: '#5B6B70', line: '#C9D9DC', ink: '#0F2A33', bg: '#F3F7F8', white: '#FFFFFF',
   amber: '#8A4B00', amberBg: '#FFF1DC', amberLine: '#E0A84F', green: '#2F7D5B', greenBg: '#E3F2EA' };
 const W = 595.28; const H = 841.89;
@@ -115,6 +116,7 @@ export function segmenti(testo, numeroDi = () => null) {
 // ---------------------------------------------------------------- disegno
 function nuovoDoc(info) {
   const doc = new PDFDocument({ size: 'A4', margins: M, bufferPages: true, autoFirstPage: false, info });
+  cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
   doc.registerFont('R', FONT_R); doc.registerFont('B', FONT_B);
   return doc;
 }
@@ -284,7 +286,7 @@ export async function generaPdf() {
   doc.font('B').fontSize(9.8).fillColor(C.ink).text('Non scrivere mai nomi o dati di pazienti nelle domande alla Suite.', M.left, doc.y, { width: TW });
   doc.moveDown(0.8);
   doc.font('R').fontSize(9.2).fillColor(C.grey).text('Assistenza ufficiale Gipo: Nuovo ticket e I miei ticket dal menu Assistenza di GIPO, Tele assistenza, videotutorial.giponext.it, email next@gipo.it.', M.left, doc.y, { width: TW, lineGap: 2 });
-  doc.font('R').fontSize(8).fillColor(C.grey).text(`${co.legal_name} · ${co.address_full} · documento per uso interno`, M.left, H - 70, { width: TW, align: 'center', lineBreak: false });
+  // ragione sociale e indirizzo: nel piè della carta intestata
 
   // ---- indice: pagine riservate (righe di altezza fissa, una riga per voce)
   const RIGA_CAP = 21; const RIGA_SEZ = 14.2;

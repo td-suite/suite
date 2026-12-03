@@ -8,6 +8,7 @@ import PDFDocument from 'pdfkit';
 import { getCompany, companyFooter } from '../../../lib/company.js';
 import { COLONNE_DB, LINEE, faseDb, ultimoAvanzamento, giorniDa, inStallo } from './hub.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 
 // Colonne della vista: le 49 del DB (stesse intestazioni) + due della Suite
@@ -87,6 +88,7 @@ export async function pdfVista(righe, colonne, { titolo, filtri }) {
   const molte = colonne.length > 12;
   const size = molte ? 'A3' : 'A4';
   const doc = new PDFDocument({ size, layout: 'landscape', margin: 0, bufferPages: true, info: { Title: titolo || 'DB Opportunità', Author: company.legal_name || 'Toscana Diagnostica', Creator: 'Suite TD · Business Hub' } });
+  cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
   doc.registerFont('R', path.join(ASSETS, 'LiberationSans-Regular.ttf'));
   doc.registerFont('B', path.join(ASSETS, 'LiberationSans-Bold.ttf'));
   const chunks = []; doc.on('data', (c) => chunks.push(c));
@@ -94,7 +96,6 @@ export async function pdfVista(righe, colonne, { titolo, filtri }) {
   const W = doc.page.width; const H = doc.page.height; const M = 28; const TEAL = '#1C505E'; const LINE = '#C9D9DC';
   const footer = companyFooter(company).replace(/\n/g, ' · ');
   const intestazione = () => {
-    try { doc.image(path.join(ASSETS, 'logo-td.png'), M, 18, { height: 26 }); } catch { doc.font('B').fontSize(14).fillColor(TEAL).text(company.legal_name || 'Toscana Diagnostica', M, 22); }
     doc.font('B').fontSize(13).fillColor(TEAL).text(titolo || 'DB Opportunità B2B Laboratorio', M + 170, 20, { width: W - 2 * M - 170, align: 'right' });
     doc.font('R').fontSize(8).fillColor('#5B6B70').text(`${righe.length} righe · ${filtri || 'nessun filtro'} · generato il ${new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`, M + 170, 37, { width: W - 2 * M - 170, align: 'right' });
     doc.moveTo(M, 52).lineTo(W - M, 52).lineWidth(1.2).strokeColor(TEAL).stroke();
@@ -153,8 +154,7 @@ export async function pdfVista(righe, colonne, { titolo, filtri }) {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    doc.font('R').fontSize(7).fillColor(TEAL).text(footer, M, H - 28, { width: W - 2 * M - 80, lineBreak: true, height: 20 });
-    doc.text(`Pagina ${i + 1} di ${range.count}`, W - M - 80, H - 28, { width: 80, align: 'right' });
+    doc.font('R').fontSize(7).fillColor(TEAL).text(`Pagina ${i + 1} di ${range.count}`, W - M - 80, H - 28, { width: 80, align: 'right' });
   }
   doc.end();
   return done;

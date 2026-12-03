@@ -12,6 +12,7 @@ import { getCompany } from '../../../lib/company.js';
 import { KINDS, STATUS_LABEL } from '../config.js';
 import { itemsOf, sectionsOf, levelOf, monthLabel } from './scoring.js';
 
+import { cartaFascia } from '../../../lib/cartaPdf.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const LIB_ASSETS = path.join(here, '..', '..', 'shipments', 'assets');
 const LOGO = fs.existsSync(path.join(LIB_ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(LIB_ASSETS, 'logo-td.png')) : null;
@@ -110,11 +111,8 @@ async function newDoc(title, { landscape = false } = {}) {
     doc.addPage();
     // intestazione: logo (se presente) + ragione sociale a sinistra, titolo a destra
     // il logo TD è largo (1800x351): 22 pt di altezza → circa 113 pt di larghezza; il testo parte dopo
-    const logoW = LOGO ? 22 * 5.13 + 12 : 0;
-    if (LOGO) { try { doc.image(LOGO, M, 24, { height: 22 }); } catch { /* logo non leggibile */ } }
-    doc.font('B').fontSize(10).fillColor(C.teal).text(co.name || 'Toscana Diagnostica', M + logoW, 24, { width: 240, lineBreak: false });
-    doc.font('R').fontSize(7.5).fillColor(C.grey).text(co.address_full || '', M + logoW, 37, { width: 240, lineBreak: false, ellipsis: true });
-    doc.font('B').fontSize(9).fillColor(C.jet).text(title, W / 2, 26, { width: W / 2 - M, align: 'right' });
+    // carta intestata di Toscana Diagnostica in fascia: logo, titolo del documento, contatti; dati societari al piede (v0.99.52)
+    cartaFascia(doc, { titolo: title, margine: M });
     doc.moveTo(M, 56).lineTo(W - M, 56).lineWidth(.8).strokeColor(C.teal).stroke();
     doc.y = 66;
     return doc;
@@ -123,8 +121,8 @@ async function newDoc(title, { landscape = false } = {}) {
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
-      doc.font('R').fontSize(7.5).fillColor(C.grey).text(st.footer, M, H - 30, { width: W - 2 * M - 60, lineBreak: false, ellipsis: true });
-      doc.text(`Pagina ${i - range.start + 1} di ${range.count}`, W - M - 60, H - 30, { width: 60, align: 'right', lineBreak: false });
+      doc.font('R').fontSize(7.5).fillColor(C.grey).text(st.footer, M, H - 41, { width: W - 2 * M - 60, lineBreak: false, ellipsis: true });
+      doc.text(`Pagina ${i - range.start + 1} di ${range.count}`, W - M - 60, H - 41, { width: 60, align: 'right', lineBreak: false });
     }
     doc.end();
     return new Promise((resolve, reject) => { const chunks = []; doc.on('data', (c) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });

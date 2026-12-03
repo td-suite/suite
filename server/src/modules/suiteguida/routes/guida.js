@@ -118,7 +118,7 @@ function inviaPdf(req, res, file, nome) {
   res.setHeader('Cache-Control', 'private, no-cache');
   res.send(fs.readFileSync(f));
 }
-r.get('/guida.pdf', ah(async (req, res) => inviaPdf(req, res, 'manuale.pdf', 'TD-SGI-MAN009_00 - Manuale d\'Uso della Suite TD.pdf')));
+r.get('/guida.pdf', ah(async (req, res) => inviaPdf(req, res, 'manuale.pdf', 'TD-SGI-MAN009_00 con Aggiornamento 1 - Manuale d\'Uso della Suite TD.pdf')));
 // Guida al widget: capitolo, pagina e PDF di ogni widget (chiave del modulo → capitolo della guida)
 r.get('/widget', ah(async (_req, res) => res.json(WIDGET)));
 r.get('/widget/:key.pdf', ah(async (req, res) => {

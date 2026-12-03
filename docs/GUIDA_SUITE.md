@@ -17,3 +17,5 @@ Corretto ModuleFrame: modulo e stato restano legati alla chiave caricata, altrim
 partenza riportava alla propria pagina iniziale e il link non funzionava da nessun widget.
 
 v0.99.51: capitolo 32, Organismo di Vigilanza (`content/32-odv.md`, `widget.json`, `assets/widget-odv.pdf` su carta intestata); nel capitolo 1 i componenti dell'ODV tra i destinatari della Suite. Il `manuale.pdf` distribuito resta quello del MAN009 in vigore: il capitolo entra nel PDF completo generato dalla Guida (`/api/suiteguida/guida.pdf`) e va recepito nella prossima revisione del Manuale.
+
+v0.99.52: `assets/manuale.pdf` è il MAN009_00 seguito dall'Aggiornamento n. 1 del 03/12/2026 (capitoli 29 Recupero Crediti, 30 Public Affairs, 31 Comunicazione, 32 Organismo di Vigilanza, su carta intestata). Si rigenera con lo script descritto in docs/CARTA_INTESTATA_PDF.md. La revisione formale TD-SGI-MAN009_01 nel SGI resta un atto di emissione a parte.

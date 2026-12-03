@@ -10,10 +10,11 @@ import PDFDocument from 'pdfkit';
 import { giorniTra, isoWeekday, quotaInData } from './calendario.js';
 import { STATO_LABEL, itData } from './core.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'shipments', 'assets');
 const FONT_R = path.join(ASSETS, 'LiberationSans-Regular.ttf');
 const FONT_B = path.join(ASSETS, 'LiberationSans-Bold.ttf');
-const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;
+const LOGO = null;   // il logo non si disegna più qui: è nella carta intestata (lib/cartaPdf.js)
 const C = { teal: '#1C505E', blue: '#71B1BD', jet: '#01212C', grey: '#5B6B70', line: '#C9D9DC', ink: '#0F2A33', bg: '#F3F7F8', we: '#E6ECEE', fest: '#D4DDE0', chius: '#DCEFF3', ferie: '#1C505E', half: '#71B1BD', attesa: '#E9A23B', rol: '#8E5BA6', red: '#B3261E', piano: '#8FB8C2' };
 const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GG = ['', 'L', 'M', 'M', 'G', 'V', 'S', 'D'];
@@ -101,6 +102,7 @@ export async function pianoXlsx(piani, { anno, conDettagli = false } = {}) {
 export function pianoPdf(piani, { anno, mesi = null, generato = '' } = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28, info: { Title: `Piano ferie ${anno}`, Author: 'Suite TD · Toscana Diagnostica' } });
+    cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
     const chunks = []; doc.on('data', (c) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
     if (fs.existsSync(FONT_R)) { doc.registerFont('R', FONT_R); doc.registerFont('B', FONT_B); } else { doc.registerFont('R', 'Helvetica'); doc.registerFont('B', 'Helvetica-Bold'); }
     const W = doc.page.width, H = doc.page.height, M = 28;

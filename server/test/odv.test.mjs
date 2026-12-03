@@ -106,6 +106,9 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.equal((await up(m2, `/api/odv/membri/${id.m2}/cv`, {}, 'cv-pratovecchi.pdf')).s, 200, 'il membro carica il proprio CV');
     assert.equal((await up(m2, `/api/odv/membri/${id.m1}/cv`, {}, 'altro.pdf')).s, 403);
     const el = must(await o.get('/api/odv/membri'), 'membri');
+    // v0.99.52: la scheda si salva così come torna dall'elenco (gli id BIGINT arrivano come stringhe)
+    for (const m of el.membri || el) { const b = { ...m }; for (const k of ['id', 'ha_cv', 'cv_nome', 'cv_at', 'accesso', 'anagrafica']) delete b[k]; const r = await o.put(`/api/odv/membri/${m.id}`, b); assert.equal(r.s, 200, `salvataggio di ${m.cognome}: ${JSON.stringify(r.b || r.j || '')}`); }
+    assert.equal((await o.put(`/api/odv/membri/${id.m1}`, { ...base, carica: 'PRESIDENTE', person_id: '' })).s, 200);
     assert.deepEqual(el.map((m) => [m.cognome, m.carica, m.ha_cv, m.accesso.profilo]), [['Scopesi', 'PRESIDENTE', false, 'MEMBRO'], ['Cupelli', 'MEMBRO', false, 'MEMBRO'], ['Pratovecchi', 'MEMBRO', true, 'MEMBRO']]);
   });
 

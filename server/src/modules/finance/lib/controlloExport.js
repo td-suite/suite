@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { getCompany } from '../../../lib/company.js';
 
+import { cartaFascia } from '../../../lib/cartaPdf.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, '..', '..', 'shipments', 'assets');
 const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;
@@ -110,11 +111,8 @@ async function nuovoPdf(title) {
   const st = { doc, W, H, M };
   st.addPage = () => {
     doc.addPage();
-    const logoW = LOGO ? 22 * 5.13 + 12 : 0;
-    if (LOGO) { try { doc.image(LOGO, M, 22, { height: 22 }); } catch { /* logo non leggibile */ } }
-    doc.font('B').fontSize(10).fillColor(C.teal).text(co.name || 'Toscana Diagnostica', M + logoW, 22, { width: 260, lineBreak: false });
-    doc.font('R').fontSize(7.5).fillColor(C.grey).text(co.address_full || '', M + logoW, 35, { width: 260, lineBreak: false, ellipsis: true });
-    doc.font('B').fontSize(10).fillColor(C.jet).text(title, W / 2, 24, { width: W / 2 - M, align: 'right' });
+    // carta intestata di Toscana Diagnostica in fascia: logo, titolo del documento, contatti; dati societari al piede (v0.99.52)
+    cartaFascia(doc, { titolo: title, margine: M });
     doc.moveTo(M, 52).lineTo(W - M, 52).lineWidth(0.8).strokeColor(C.teal).stroke();
     doc.y = 60;
   };
@@ -125,7 +123,7 @@ async function nuovoPdf(title) {
     const row = (cells, { headRow = false, b = false } = {}) => {
       doc.font(headRow || b ? 'B' : 'R').fontSize(size);
       const h = Math.max(12, ...cells.map((x, i) => doc.heightOfString(String(x ?? ''), { width: c[i] - 5 }))) + 5;
-      if (doc.y + h > H - 40) { st.addPage(); if (!headRow) row(head, { headRow: true }); }
+      if (doc.y + h > H - 52) { st.addPage(); if (!headRow) row(head, { headRow: true }); }
       let x = M; const y = doc.y;
       cells.forEach((v, i) => {
         if (headRow) doc.rect(x, y, c[i], h).fill(C.teal); else if (b) doc.rect(x, y, c[i], h).fill(C.soft);
@@ -143,8 +141,8 @@ async function nuovoPdf(title) {
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
-      doc.font('R').fontSize(7).fillColor(C.grey).text(footer, M, H - 24, { width: W - 2 * M - 70, lineBreak: false, ellipsis: true });
-      doc.text(`Pagina ${i - range.start + 1} di ${range.count}`, W - M - 70, H - 24, { width: 70, align: 'right', lineBreak: false });
+      doc.font('R').fontSize(7).fillColor(C.grey).text(footer, M, H - 41, { width: W - 2 * M - 70, lineBreak: false, ellipsis: true });
+      doc.text(`Pagina ${i - range.start + 1} di ${range.count}`, W - M - 70, H - 41, { width: 70, align: 'right', lineBreak: false });
     }
     doc.end();
   };

@@ -12,10 +12,11 @@ import { many } from '../db.js';
 import { MODULI_CARTACEI, RIF_PROCEDURA } from '../config.js';
 import { nomeMese, itData, primoGiorno, ultimoGiorno, METODI } from './calcoli.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'shipments', 'assets');
 const FONT_R = path.join(ASSETS, 'LiberationSans-Regular.ttf');
 const FONT_B = path.join(ASSETS, 'LiberationSans-Bold.ttf');
-const LOGO = fs.existsSync(path.join(ASSETS, 'logo-td.png')) ? fs.readFileSync(path.join(ASSETS, 'logo-td.png')) : null;
+const LOGO = null;   // il logo non si disegna più qui: è nella carta intestata (lib/cartaPdf.js)
 const C = { teal: '#1C505E', head: '#1F4E5A', light: '#EAF3F5', line: '#9FB7BD', ink: '#0F2A33', grey: '#5B6B70', red: '#B3261E', green: '#2F7D5B' };
 const n2 = (v) => Number(v || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const n1 = (v) => Number(v || 0).toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
@@ -36,6 +37,7 @@ export async function notaPdf(sc, { generato = new Date() } = {}) {
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 36, bufferPages: true, info: { Title: `Nota spese ${nomeMese(n.anno, n.mese)} ${sc.persona.nome}`, Author: 'Suite TD · Toscana Diagnostica', Subject: `${MODULI_CARTACEI.MOD025.codice}_${MODULI_CARTACEI.MOD025.revisione} e ${MODULI_CARTACEI.MOD029.codice}_${MODULI_CARTACEI.MOD029.revisione}` } });
+    cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
     const chunks = []; doc.on('data', (c) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
     if (fs.existsSync(FONT_R)) { doc.registerFont('R', FONT_R); doc.registerFont('B', FONT_B); } else { doc.registerFont('R', 'Helvetica'); doc.registerFont('B', 'Helvetica-Bold'); }
     const W = doc.page.width, H = doc.page.height, M = 36, CW = W - 2 * M;
@@ -273,8 +275,6 @@ export async function notaPdf(sc, { generato = new Date() } = {}) {
     for (let i = 0; i < pagine.count; i++) {
       doc.switchToPage(pagine.start + i);
       doc.page.margins.bottom = 0;   // il piè sta sotto il margine: senza questo pdfkit aprirebbe una pagina nuova
-      doc.font('B').fontSize(7.5).fillColor(C.teal).text(company.legal_name || 'Toscana Diagnostica S.r.l.', M, H - 58, { width: CW, align: 'center', lineBreak: false });
-      piede.slice(0, 2).forEach((l, k) => doc.font('R').fontSize(6.8).fillColor(C.teal).text(l, M, H - 48 + k * 9, { width: CW, align: 'center', lineBreak: false }));
       doc.font('R').fontSize(6.5).fillColor(C.grey).text(`Nota spese ${nomeMese(n.anno, n.mese)} · ${sc.persona.nome} · generata dalla Suite TD il ${dataOra(generato)} · pagina ${i + 1} di ${pagine.count}`, M, H - 28, { width: CW, align: 'center', lineBreak: false });
     }
     doc.end();

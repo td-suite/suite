@@ -29,6 +29,7 @@ export async function refreshCompany() {
   } catch { /* resta il ripiego */ }
   return COMPANY;
 }
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const LOGO = fs.readFileSync(path.join(ASSETS, 'logo-td.png'));
 
 export async function barcode(text, opts = {}) {
@@ -38,6 +39,7 @@ export async function barcode(text, opts = {}) {
 export async function newDoc(info) {
   await refreshCompany();
   const doc = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: false, bufferPages: true, info: { Author: COMPANY.name, Creator: 'TD Shipments', ...info } });
+  cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
   doc.registerFont('R', path.join(ASSETS, 'LiberationSans-Regular.ttf'));
   doc.registerFont('B', path.join(ASSETS, 'LiberationSans-Bold.ttf'));
   return doc;
@@ -45,13 +47,7 @@ export async function newDoc(info) {
 
 export function letterhead(doc, title, subtitle) {
   const top = M.top;
-  try { doc.image(LOGO, M.left, top + 2, { fit: [62 * MM, 18 * MM] }); } catch { /* */ }
-  doc.font('R').fontSize(8).fillColor(C.teal);
-  let y = top + 3;
-  for (const txt of [COMPANY.email, COMPANY.website]) { doc.text(txt, PAGE.w - M.right - doc.widthOfString(txt), y, { lineBreak: false }); y += 12; }
-  const fy = PAGE.h - M.bottom - 22;
-  doc.font('B').fontSize(8).fillColor(C.teal).text(COMPANY.name, M.left, fy, { width: W, align: 'center' });
-  doc.font('R').fontSize(7.5).fillColor(C.teal).text(COMPANY.footer, M.left, fy + 10, { width: W, align: 'center', lineGap: 1 });
+  // contatti e piè di pagina: sono nella carta intestata (lib/cartaPdf.js)
   if (title) {
     doc.font('B').fontSize(15).fillColor(C.jet).text(title, M.left, top + 26 * MM, { width: W });
     if (subtitle) doc.font('R').fontSize(9.5).fillColor(C.grey).text(subtitle, M.left, top + 26 * MM + 20, { width: W });

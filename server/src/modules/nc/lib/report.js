@@ -6,6 +6,7 @@ import { many } from '../db.js';
 import { STATO_LABEL } from './nc.js';
 import { MACRO, GRAVITA } from './mail.js';
 
+import { cartaSuOgniPagina } from '../../../lib/cartaPdf.js';
 const TEAL = '#1C505E', JET = '#01212C', BLUE = '#71B1BD', MUTED = '#5b6f75', LINE = '#dbe5e7';
 const itDT = (d) => (d ? new Date(d).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' }) : '–');
 const itD = (d) => (d ? new Date(d).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome' }) : '–');
@@ -15,6 +16,7 @@ const MSG_TIPO = { APERTURA: 'Apertura', RICHIESTA: 'Richiesta del laboratorio',
 
 export async function rapportoPdf(nc, { messaggi, azioni, settings, includiNoteInterne = true }) {
   const doc = new PDFDocument({ size: 'A4', margin: 48, info: { Title: `Rapporto di non conformità ${nc.codice}`, Author: settings.lab_nome } });
+  cartaSuOgniPagina(doc);   // carta intestata di Toscana Diagnostica su ogni pagina (v0.99.52)
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
   const done = new Promise((res) => doc.on('end', () => res(Buffer.concat(chunks))));

@@ -14,7 +14,7 @@ sintesi: Liste di distribuzione uniche e campagne email, SMS e WhatsApp con cont
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Serve a scrivere a gruppi di persone: medici, pazienti, clienti, imprese, personale. Le liste di distribuzione si creano qui e valgono per tutta la Suite: quelle segnate "per Circolari" compaiono nel widget Circolari. Le campagne partono da un modello, passano da un invio di prova e, quando serve, dall'approvazione di un amministratore.
 
@@ -32,7 +32,7 @@ sintesi: Chi usa Comunicazione e da dove si apre.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 È riservato: lo vede solo chi ha un profilo assegnato in Amministrazione. Si apre dalla tessera Comunicazione, area Direzione. Il widget che prima si chiamava Comunicazione, in Retail and Flow, ora si chiama Community.
 
@@ -48,7 +48,7 @@ sintesi: I profili di Comunicazione e che cosa può fare ciascuno.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 Amministratore: approva gli invii, cambia canali e controlli, toglie un'esclusione messa a mano, legge il registro delle operazioni. Redazione: crea contatti, liste, modelli e campagne, invia la prova e chiede l'invio. Sola lettura: consulta.
 
@@ -64,7 +64,7 @@ sintesi: Le operazioni principali di Comunicazione.
 fonte: INTERFACCIA
 livello: OPERATIVO
 stato: VALIDATA
-validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), da recepire nella prossima revisione del Manuale TD-SGI-MAN009
+validazione: Documentazione del widget v0.99.15 (docs/COMUNICAZIONE.md), recepita nel Manuale TD-SGI-MAN009 con l'Aggiornamento n. 1 del 03/12/2026
 ===
 **Creare una lista.** In Liste di distribuzione, Nuova lista. Una lista dinamica è una regola e si aggiorna da sola: personale della Suite per tipo (dipendenti, liberi professionisti, medici, sanitari) e per struttura in cui lavora, clienti, contatti per tipo. Una lista statica raccoglie contatti scelti o incollati. "Vedi chi entra" mostra le persone prima di salvare.
 
