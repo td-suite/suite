@@ -208,5 +208,12 @@
   "estratto": null,
   "slug": "comms-serve",
   "route": "/comms"
+ },
+ "odv": {
+  "capitolo": 32,
+  "nome": "Organismo di Vigilanza",
+  "estratto": null,
+  "slug": "odv-serve",
+  "route": "/odv"
  }
 }

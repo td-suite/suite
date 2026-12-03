@@ -22,6 +22,37 @@ describe('Regole pure', () => {
     assert.equal(R.eur(1234.5), '1.234,50 €');
     assert.deepEqual(R.SEZIONI_REPORT.map((s) => s.chiave), ['risultato', 'costi', 'incassi', 'crediti', 'audit', 'circolari', 'sgi', 'integrazione', 'straordinarie', 'clienti_b2b', 'saturazione', 'ordini', 'magazzino', 'nc', 'personale']);
   });
+  test('bozza con Claude: riempie solo i campi vuoti, non sovrascrive, conta i segnaposti; la richiesta porta odg, presenti e appunti', async () => {
+    const B = await import('../src/modules/odv/lib/bozzaAi.js');
+    const cont = { premessa: '', varie: '', chiusura: '', punti: [{ titolo: 'Flussi informativi', relatore: '', discussione: 'Testo già scritto dal redattore.', decisioni: '' }, { titolo: 'Piano di vigilanza 2027', relatore: '', discussione: '', decisioni: '' }] };
+    const bozza = { premessa: '', varie: '', punti: [{ titolo: 'flussi  informativi', discussione: 'Testo della bozza.', decisioni: 'L\'Organismo prende atto.' }, { titolo: 'Piano di vigilanza 2027', discussione: 'Il Presidente illustra il piano. [da completare: contenuto del piano]', decisioni: '[da completare: determinazioni dell\'Organismo sul punto]' }] };
+    const out = B.applicaBozza(cont, bozza);
+    assert.deepEqual([out.riempiti, out.saltati, out.segnaposti], [3, 1, 2]);
+    assert.deepEqual(out.contenuto.punti.map((p) => [p.discussione.slice(0, 20), p.decisioni.slice(0, 22)]), [['Testo già scritto da', 'L\'Organismo prende att'], ['Il Presidente illust', '[da completare: determ']]);
+    assert.equal(cont.punti[1].discussione, '', 'il contenuto di partenza non viene toccato');
+    assert.equal(B.applicaBozza(cont, bozza, { sovrascrivi: true }).contenuto.punti[0].discussione, 'Testo della bozza.');
+    const req = B.richiestaBozza({ riunione: { numero: 1, anno: 2026, data: '2026-12-10', tipo: 'ORDINARIA', odg: [{ titolo: 'Flussi informativi', relatore: 'Enrico Scopesi' }] }, partecipanti: [{ tipo: 'MEMBRO', nome: 'Enrico', cognome: 'Scopesi', ruolo: 'Presidente', presente: true }, { tipo: 'MEMBRO', nome: 'Iacopo', cognome: 'Cupelli', presente: false }, { tipo: 'ESTERNO', nome: 'Carlo', cognome: 'Bianchi', ruolo: 'Consulente', presente: true }], appunti: 'Esaminato il report di novembre.' });
+    for (const x of ['1. Flussi informativi (relatore: Enrico Scopesi)', 'Componenti presenti: Enrico Scopesi (Presidente)', 'Assenti: Iacopo Cupelli', 'Persone in audizione: Carlo Bianchi (Consulente)', 'Esaminato il report di novembre.']) assert.ok(req.includes(x), x);
+    assert.match(B.richiestaBozza({ riunione: { numero: 1, anno: 2026, data: '2026-12-10', odg: [] }, partecipanti: [], appunti: '' }), /nessun appunto: predisponi la sola struttura/);
+  });
+  test('cockpit dei flussi: sei mesi chiusi, sintesi in parole di mese, semestre e confronto', () => {
+    assert.deepEqual(R.seiMesi('2027-02'), ['2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02']);
+    const mesi = R.seiMesi('2026-11');
+    const s = R.sintesiSerie({ titolo: 'Incassi delle strutture', unita: '€', disponibile: true, valori: [80000, 90000, 100000, 95000, 110000, 121000] }, mesi);
+    assert.equal(s.mese, 'Incassi delle strutture: 121.000 € a novembre, +10% su ottobre (110.000 €).');
+    assert.equal(s.semestre, 'Incassi delle strutture: 596.000 € nel semestre, media mensile 99.333 €; mese più alto novembre (121.000 €), più basso giugno (80.000 €).');
+    assert.equal(s.confronto, 'Incassi delle strutture: novembre 121.000 € contro una media del semestre di 99.333 € (+21,8%).');
+    assert.deepEqual([s.totale, s.variazione_mese], [596000, 10]);
+    const p = R.sintesiSerie({ titolo: 'Copertura dei turni', unita: '%', disponibile: true, valori: [null, 90, 92.5, 88, 95, 97] }, mesi);
+    assert.equal(p.mese, 'Copertura dei turni: 97% a novembre, +2 punti su ottobre (95%).'); assert.match(p.semestre, /media del semestre 92,5%; minimo a settembre \(88%\), massimo a novembre \(97%\)/);
+    assert.match(R.sintesiSerie({ titolo: 'Audit', unita: 'n', disponibile: false, motivo: 'modulo non attivo', valori: [null, null, null, null, null, null] }, mesi).mese, /dato non disponibile \(modulo non attivo\)/);
+    assert.match(R.sintesiSerie({ titolo: 'Uscite di personale', unita: 'n', disponibile: true, valori: [0, 0, 0, 0, 0, 2] }, mesi).mese, /Uscite di personale: 2 a novembre, contro 0 a ottobre\./);
+  });
+  test('convocazione firmata dal Presidente', () => {
+    const r = { numero: 1, anno: 2026, data: '2026-12-10', ora_inizio: '10:00', modalita: 'PRESENZA', tipo: 'ORDINARIA', odg: [{ titolo: 'Punto' }] };
+    const f = A.testoConvocazione(r, [], { ruolo: 'Il Presidente', nome: 'Enrico Scopesi' }).find((b) => b.firme).firme;
+    assert.deepEqual(f, [{ ruolo: 'Il Presidente', nome: 'Enrico Scopesi', quando: '' }]);
+  });
   test('verbale precompilato: un punto per voce dell\'ordine del giorno; presenti, assenti e audizioni nel testo', () => {
     const r = { numero: 3, anno: 2026, data: '2026-12-10', ora_inizio: '10:00', ora_fine: '12:00', luogo: 'Sede di Firenze', modalita: 'PRESENZA', odg: [{ titolo: 'Flussi informativi', relatore: 'A B' }, { titolo: 'Piano di vigilanza 2027' }] };
     const c = A.contenutoIniziale(r);
@@ -49,7 +80,7 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     const bcrypt = (await import('bcryptjs')).default;
     // i tre membri predefiniti ricevono un'email e un utente con il profilo MEMBRO (come farebbe "Crea accesso")
     const membri = (await db.query('SELECT id, cognome, nome, tipo FROM odv.membri ORDER BY id')).rows;
-    assert.deepEqual(membri.map((m) => [m.cognome, m.nome, m.tipo]), [['Scopesi', 'Enrico', 'ESTERNO'], ['Pratovecchi', 'Tommaso', 'ESTERNO'], ['Cupelli', 'Iacopo', 'INTERNO']]);
+    assert.deepEqual((await db.query('SELECT cognome, tipo, carica FROM odv.membri ORDER BY id')).rows.map((m) => [m.cognome, m.tipo, m.carica]), [['Scopesi', 'ESTERNO', 'PRESIDENTE'], ['Pratovecchi', 'ESTERNO', 'MEMBRO'], ['Cupelli', 'INTERNO', 'MEMBRO']], 'Scopesi Presidente, Cupelli membro interno, Pratovecchi membro');
     const accedi = async (m, email) => {
       const pid = (await uno(`INSERT INTO public.people (kind, status, last_name, first_name, email) VALUES ('ESTERNO','ATTIVO',$1,$2,$3) RETURNING id`, [m.cognome, m.nome, email])).id;
       const uid = (await uno(`INSERT INTO public.users (email, full_name, first_name, last_name, level, status, auth_provider, person_id, password_hash, must_change_password) VALUES ($1,$2,$3,$4,'USER','ACTIVE','LOCAL',$5,$6,false) RETURNING id`, [email, `${m.cognome} ${m.nome}`, m.nome, m.cognome, pid, await bcrypt.hash(PW, 4)])).id;
@@ -102,7 +133,7 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     const r = must(await o.post('/api/odv/riunioni', { data: OGGI, ora_inizio: '10:00', ora_fine: '12:00', luogo: 'Direzione Generale, Firenze', modalita: 'MISTA', collegamento: 'https://teams.esempio.test/odv', tipo: 'ORDINARIA',
       odg: [{ titolo: 'Esame dei flussi informativi', relatore: 'Enrico Scopesi' }, { titolo: 'Piano di vigilanza 2027' }] }), 'riunione');
     id.r = r.id;
-    assert.deepEqual([r.numero, r.stato, r.partecipanti.map((p) => [p.cognome, p.ruolo, p.invitato])], [1, 'PIANIFICATA', [['Scopesi', 'Presidente', true], ['Pratovecchi', 'Membro esterno', true], ['Cupelli', 'Membro interno', true]]]);
+    assert.deepEqual([r.numero, r.stato, r.partecipanti.map((p) => [p.cognome, p.ruolo, p.invitato])], [1, 'PIANIFICATA', [['Scopesi', 'Presidente', true], ['Pratovecchi', 'Membro', true], ['Cupelli', 'Membro interno', true]]]);
     const pid = (await uno(`INSERT INTO public.people (kind, status, last_name, first_name, email) VALUES ('DIPENDENTE','ATTIVO','Rossi','Mara','mara.rossi@esempio.test') RETURNING id`)).id;
     assert.deepEqual(must(await m1.get('/api/odv/persone?q=ross'), 'persone').map((p) => [p.id, p.cognome]), [[pid, 'Rossi']]);
     must(await o.post(`/api/odv/riunioni/${id.r}/partecipanti`, { tipo: 'INTERNO', person_id: pid, ruolo: 'Responsabile amministrativa' }), 'invitato interno');
@@ -132,10 +163,15 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.equal((await o.post(`/api/odv/riunioni/${id.r}/verbale`, {})).s, 403);
     const v = must(await m1.post(`/api/odv/riunioni/${id.r}/verbale`, {}), 'verbale'); id.v = v.id;
     assert.deepEqual([v.stato, v.numero, v.contenuto.punti.map((x) => x.titolo)], ['BOZZA', 1, ['Esame dei flussi informativi', 'Piano di vigilanza 2027']]);
+    const ai = await m1.post(`/api/odv/verbali/${id.v}/bozza-ai`, { appunti: 'x' }); assert.equal(ai.s, 400); assert.match(ai.j.error, /chiave Anthropic non è configurata/);
+    assert.equal((await o.post(`/api/odv/verbali/${id.v}/bozza-ai`, { appunti: 'x' })).s, 403);
+    must(await m1.put(`/api/odv/verbali/${id.v}`, { contenuto: { ...v.contenuto, punti: v.contenuto.punti.map((x) => ({ ...x, discussione: 'Testo. [da completare: esito]', decisioni: '' })) } }), 'bozza con segnaposti');
+    const seg = await m1.post(`/api/odv/verbali/${id.v}/chiudi`, {}); assert.equal(seg.s, 400); assert.match(seg.j.error, /restano parti "\[da completare"/);
+    must(await m1.put(`/api/odv/verbali/${id.v}`, { contenuto: v.contenuto }), 'bozza vuota');
     const inc = await m1.post(`/api/odv/verbali/${id.v}/chiudi`, {}); assert.equal(inc.s, 400); assert.match(inc.j.error, /Manca la discussione di: Esame dei flussi informativi; Piano di vigilanza 2027/);
     const cont = { ...v.contenuto, punti: v.contenuto.punti.map((x, i) => ({ ...x, discussione: `Discussione del punto ${i + 1}.`, decisioni: i ? '' : 'L\'Organismo prende atto.' })) };
     must(await m2.put(`/api/odv/verbali/${id.v}`, { contenuto: cont }), 'bozza');
-    assert.deepEqual(must(await o.get('/api/odv/verbali'), 'archivio Direzione'), { riservato: false, solo_approvati: true, verbali: [] });
+    assert.deepEqual(must(await o.get('/api/odv/verbali'), 'archivio Direzione'), { riservato: false, solo_approvati: true, verbali: [], senza_verbale: [], bozza_ai: false });
     assert.equal((await o.get(`/api/odv/verbali/${id.v}`)).s, 403, 'la bozza è riservata ai membri');
     const ch = must(await m1.post(`/api/odv/verbali/${id.v}/chiudi`, {}), 'chiusura');
     assert.deepEqual([ch.stato, ch.firme.map((f) => [f.cognome, f.ruolo, Boolean(f.firmato_at)]), ch.email.destinatari.sort()], ['IN_APPROVAZIONE', [['Scopesi', 'REDATTORE', true], ['Cupelli', 'APPROVATORE', false], ['Pratovecchi', 'APPROVATORE', false]], ['cupelli@esempio.test', 'pratovecchi@esempio.test']]);
@@ -207,6 +243,24 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.deepEqual(sez.filter((s) => !s.disponibile && !/Modulo non attivo/.test(s.motivo)).map((s) => `${s.chiave}: ${s.motivo}`), [], 'nessuna lettura fallita');
     assert.deepEqual(sez.filter((s) => !s.disponibile).map((s) => s.chiave), ['costi'], 'Finance non si avvia in prova (sorgente non collegata); tutte le altre sezioni leggono');
     assert.ok(sez.find((s) => s.chiave === 'personale').kpi.length === 3);
+    const ck = must(await o.get('/api/odv/flussi/cockpit?fresco=1'), 'cockpit');
+    assert.deepEqual([ck.mesi.length, ck.serie.length, ck.gruppi.length, ck.etichette.length], [6, 15, 4, 6]);
+    assert.deepEqual(ck.serie.filter((x) => !x.disponibile && x.motivo !== 'modulo non attivo').map((x) => `${x.chiave}: ${x.motivo}`), [], 'nessuna lettura fallita sugli schemi veri');
+    assert.deepEqual(ck.serie.filter((x) => !x.disponibile).map((x) => x.chiave), ['pagamenti']);
+    assert.ok(ck.serie.every((x) => x.sintesi.mese && x.sintesi.semestre && x.sintesi.confronto));
+  });
+
+  test('membro interno già in anagrafica e già utente: la scheda si collega da sola (persona, email, qualifica) e riceve il profilo Membro', async () => {
+    const pid = (await uno(`INSERT INTO public.people (kind, status, last_name, first_name, email, phone, job_title) VALUES ('DIPENDENTE','ATTIVO','Interni','Ivo','ivo.interni@esempio.test','055 000111','Responsabile Sicurezza e Qualità') RETURNING id`)).id;
+    const uid = (await uno(`INSERT INTO public.users (email, full_name, first_name, last_name, level, status, auth_provider, person_id) VALUES ('ivo.interni@esempio.test','Interni Ivo','Ivo','Interni','USER','ACTIVE','ENTRA',$1) RETURNING id`, [pid])).id;
+    const m = must(await o.post('/api/odv/membri', { cognome: 'interni', nome: 'IVO', tipo: 'INTERNO', carica: 'MEMBRO', attivo: true }), 'membro senza email');
+    const x = must(await o.get('/api/odv/membri'), 'membri').find((y) => y.id === m.id);
+    assert.deepEqual([x.person_id, x.email, x.telefono, x.qualifica, x.accesso.profilo, x.anagrafica.rapporto], [pid, 'ivo.interni@esempio.test', '055 000111', 'Responsabile Sicurezza e Qualità', 'MEMBRO', 'DIPENDENTE']);
+    assert.equal((await uno(`SELECT profile FROM public.grants WHERE user_id=$1 AND module_key='odv'`, [uid])).profile, 'MEMBRO');
+    // omonimi in anagrafica: nessun collegamento automatico
+    await db.query(`INSERT INTO public.people (kind, status, last_name, first_name) VALUES ('DIPENDENTE','ATTIVO','Doppi','Dario'), ('LP','ATTIVO','Doppi','Dario')`);
+    const d = must(await o.post('/api/odv/membri', { cognome: 'Doppi', nome: 'Dario', tipo: 'INTERNO', carica: 'MEMBRO', attivo: false }), 'omonimo');
+    assert.equal(must(await o.get('/api/odv/membri'), 'membri').find((y) => y.id === d.id).person_id, null);
   });
 });
 

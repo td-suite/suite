@@ -4,7 +4,7 @@ export const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno
 export const meseEsteso = (mk) => (mk ? `${MESI[Number(mk.slice(5, 7)) - 1]} ${mk.slice(0, 4)}` : '');
 export const oggi = () => new Date().toLocaleDateString('sv-SE');
 export const nomeM = (m) => `${m.nome} ${m.cognome}`.trim();
-export const CARICA = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro esterno');
+export const CARICA = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro');
 export const STATO_R = { PIANIFICATA: ['Pianificata', 'grey'], CONVOCATA: ['Convocata', 'blue'], SVOLTA: ['Svolta', 'green'], ANNULLATA: ['Annullata', 'red'] };
 export const STATO_V = { BOZZA: ['Bozza', 'grey'], IN_APPROVAZIONE: ['In approvazione', 'blue'], APPROVATO: ['Approvato', 'green'] };
 export const MODALITA = { PRESENZA: 'In presenza', REMOTO: 'Da remoto', MISTA: 'Presenza e remoto' };

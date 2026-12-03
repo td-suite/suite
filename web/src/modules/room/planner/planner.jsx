@@ -1,5 +1,6 @@
 /* Room Planning · motore di pianificazione e interfaccia struttura.
    Codice portato dalla versione artifact (v8) senza modifiche funzionali: solo import ESM al posto dei globali. */
+import { testataCarta, cartaAlSalvataggio } from '../../../lib/cartaPdf.js';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -105,11 +106,14 @@ async function mkPdf(str, title, brand) {
     format: 'a4'
   });
   const [r, g, b] = hexRgb(brand.c.p);
-  doc.setFillColor(r, g, b);
-  doc.rect(0, 0, 297, 4, 'F');
+  // v0.99.51: senza un logo proprio della struttura il documento esce sulla carta intestata di Toscana Diagnostica (lib/cartaPdf.js)
   let tx = 12;
-  const lg = str.logo || brand.logo || TD_LOGO;
+  const lg = str.logo || brand.logo;
+  const suCarta = !lg;
+  if (suCarta) tx = testataCarta(doc, { margine: 12, compatta: true }).logoFinoA + 6;
   if (lg) {
+    doc.setFillColor(r, g, b);
+    doc.rect(0, 0, 297, 4, 'F');
     const im = await loadImg(lg);
     if (im && im.width) {
       const h = 12,
@@ -131,7 +135,7 @@ async function mkPdf(str, title, brand) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.text((str.indirizzo || '') + '   ·   Generato il ' + new Date().toLocaleString('it-IT'), tx, 25);
-  return doc;
+  return suCarta ? cartaAlSalvataggio(doc, { margine: 12, compatta: true }) : doc;
 }
 function pdfTable(doc, head, body, startY, brand) {
   doc.autoTable({

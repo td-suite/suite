@@ -22,3 +22,4 @@
 @media (max-width: 900px) { .odv-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .odv-avviso { padding: 10px 14px; border-radius: 10px; background: #fdf6c9; color: #5c4d00; margin-bottom: 12px; font-size: 14px; }
 .odv-riservato { padding: 10px 14px; border-radius: 10px; background: var(--teal-050, #e6f0f2); color: var(--teal, #1c505e); margin-bottom: 12px; font-size: 14px; }
+@media (max-width: 1100px) { .odv-cockpit { grid-template-columns: 1fr !important; } }

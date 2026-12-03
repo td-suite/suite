@@ -5,35 +5,23 @@ import { fileURLToPath } from 'node:url';
 import { itDate } from '../lib/util.js';
 
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
+import { cartaIntestata } from '../../../lib/cartaPdf.js';
 const C = { teal: '#1C505E', blue: '#71B1BD', jet: '#01212C', silk: '#FFFAE3', grey: '#5B6B70', line: '#C9D9DC', light: '#EEF4F5' };
 const MM = 2.8346;
 const PAGE = { w: 595.28, h: 841.89 };
 const M = { left: 18 * MM, right: 18 * MM, top: 12 * MM, bottom: 14 * MM };
 const W = PAGE.w - M.left - M.right;
-const TOP = 40 * MM;
+const TOP = 46 * MM;   // sotto la carta intestata e la riga del modulo
 const BOTTOM = PAGE.h - 30 * MM;
 const fullDT = (d) => (d ? new Date(d).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 const STATUS = { BOZZA: 'Bozza', INVIATO: 'Inviato a Toscana Diagnostica', APPROVATO: 'Approvato, in attesa del magazzino', PRESO_IN_CARICO: 'Preso in carico dal magazzino', SPEDITO: 'Spedito', CONSEGNATO: 'Consegnato', IMMAGAZZINATO: 'Caricato nel magazzino interno', CHIUSO: 'Chiuso', ANNULLATO: 'Annullato' };
 
+// Carta intestata dalla funzione unica della Suite (v0.99.51); sotto, il riferimento del modulo SGI e il numero dell'ordine
 function letterhead(doc, company, order) {
-  const top = M.top;
-  if (company.logo) { try { doc.image(company.logo, M.left, top + 2, { fit: [66 * MM, 20 * MM] }); } catch { /* */ } }
-  const contacts = [company.email, company.pec, company.website].filter(Boolean);
-  let y = top + 3;
-  doc.font('R').fontSize(8).fillColor(C.teal);
-  for (const [i, txt] of contacts.entries()) {
-    const tw = doc.widthOfString(txt);
-    const x = PAGE.w - M.right - tw;
-    try { doc.image(path.join(ASSETS, i < 2 ? 'icon-mail.png' : 'icon-web.png'), x - 11, y + 0.5, { width: 8 }); } catch { /* */ }
-    doc.text(txt, x, y, { lineBreak: false });
-    y += 13;
-  }
+  cartaIntestata(doc, { company, margine: 18 });
   doc.font('B').fontSize(8.5).fillColor(C.teal).text(`TD-SGI-MOD252_00 · Rev. 00 · Richiesta di Approvvigionamento Materiale · Ordine ${order.number}`, M.left, TOP - 14, { width: W });
   doc.moveTo(M.left, TOP - 3).lineTo(PAGE.w - M.right, TOP - 3).lineWidth(.6).strokeColor(C.blue).stroke();
-  const fy = PAGE.h - M.bottom - 20;
-  doc.font('B').fontSize(8).fillColor(C.teal).text(company.name, M.left, fy, { width: W, align: 'center' });
-  doc.font('R').fontSize(7.5).fillColor(C.teal).text(company.letterhead_footer || '', M.left, fy + 10, { width: W, align: 'center', lineGap: 1 });
 }
 
 function section(doc, y, title) {

@@ -203,3 +203,66 @@ export async function documentoReport(dati) {
   return { docx, pdf: await inPdf(docx) };
 }
 export const nomeReport = (mk, est) => `Report_ODV_${mk}_${MESI[Number(mk.slice(5, 7)) - 1]}.${est}`;
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Cockpit dei flussi informativi (v0.99.51, CEO 03/12/2026: "metti a video anche quello che è stato trasmesso l'ultimo mese con
+// grafici e sintesi testuali e nell'ultimo semestre; possono anche essere fatti a confronto"). Sei mesi chiusi fino all'ultimo
+// mese trasmesso: per ogni indicatore una serie mensile numerica (una sola lettura per indicatore), più le sintesi in parole
+// dell'ultimo mese (contro il precedente), del semestre e del confronto tra l'ultimo mese e la media del semestre.
+// Solo grandezze di flusso, sommabili per mese: i valori "alla data" (crediti aperti, valore di magazzino) restano nel report.
+const MK = (campo) => `to_char(${campo}, 'YYYY-MM')`;
+const INDICATORI = [
+  ['ricavi_b2c', 'Ricavi B2C', '€', 'RISULTATO', 'retail', (P) => [`SELECT ${MK('s.sale_date')} AS mk, sum(s.net_amount) AS v FROM sales s WHERE s.source <> 'DEMO' AND s.b2b_customer_id IS NULL AND s.sale_date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['fatturato_b2b', 'Fatturato B2B', '€', 'RISULTATO', 'crediti', (P) => [`SELECT ${MK('data')} AS mk, sum(importo) AS v FROM fatture WHERE stato <> 'ANNULLATA' AND data BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['incassi', 'Incassi delle strutture', '€', 'RISULTATO', 'cash', (P) => [`SELECT ${MK('report_date')} AS mk, sum(cash_to_deposit + pos_total + transfer_total) AS v FROM cash_reports WHERE status IN ('CLOSED','PROCESSED','PICKED_UP','VERIFIED','DEPOSITED') AND report_date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['pagamenti', 'Pagamenti eseguiti', '€', 'RISULTATO', 'finance', (P) => [`SELECT ${MK('executed_at')} AS mk, sum(amount) AS v FROM payment_requests WHERE status = 'ESEGUITA' AND executed_at BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['incassi_crediti', 'Incassi da recupero crediti', '€', 'RISULTATO', 'crediti', (P) => [`SELECT ${MK('data')} AS mk, sum(importo) AS v FROM incassi WHERE stato = 'CONFERMATO' AND data BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['nc_aperte', 'Non conformità aperte', 'n', 'QUALITA', 'nc', (P) => [`SELECT ${MK(`(opened_at AT TIME ZONE 'Europe/Rome')::date`)} AS mk, count(*) AS v FROM nc WHERE stato <> 'ANNULLATA' AND (opened_at AT TIME ZONE 'Europe/Rome')::date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['nc_chiuse', 'Non conformità chiuse', 'n', 'QUALITA', 'nc', (P) => [`SELECT ${MK(`(closed_at AT TIME ZONE 'Europe/Rome')::date`)} AS mk, count(*) AS v FROM nc WHERE stato IN ('CHIUSA','VERIFICATA') AND (closed_at AT TIME ZONE 'Europe/Rome')::date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['audit', 'Audit', 'n', 'QUALITA', 'audit', (P) => [`SELECT ${MK(`coalesce(period, (conducted_at AT TIME ZONE 'Europe/Rome')::date)`)} AS mk, count(*) AS v FROM audits WHERE deleted_at IS NULL AND status <> 'BOZZA' AND coalesce(period, (conducted_at AT TIME ZONE 'Europe/Rome')::date) BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['ordini', 'Ordini inviati', 'n', 'OPERATIVITA', 'orders', (P) => [`SELECT ${MK(`(submitted_at AT TIME ZONE 'Europe/Rome')::date`)} AS mk, count(*) AS v FROM orders WHERE status NOT IN ('BOZZA','ANNULLATO') AND (submitted_at AT TIME ZONE 'Europe/Rome')::date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['ordini_evasi', 'Ordini evasi', 'n', 'OPERATIVITA', 'orders', (P) => [`SELECT ${MK(`(submitted_at AT TIME ZONE 'Europe/Rome')::date`)} AS mk, count(*) AS v FROM orders WHERE status IN ('CONSEGNATO','CHIUSO') AND (submitted_at AT TIME ZONE 'Europe/Rome')::date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['copertura_turni', 'Copertura dei turni', '%', 'OPERATIVITA', 'room', (P, mesi) => [`SELECT mese AS mk, round(100.0 * count(*) FILTER (WHERE prof_id IS NOT NULL) / nullif(count(*), 0), 1) AS v FROM turni WHERE mese = ANY($1::text[]) GROUP BY 1`, [mesi]]],
+  ['contratti_b2b', 'Contratti B2B firmati', 'n', 'SVILUPPO', 'business', (P) => [`SELECT ${MK('signed_at')} AS mk, count(*) AS v FROM contracts WHERE kind IN ('PP','SRV','MDL') AND status IN ('FIRMATO','AUTORIZZATO','ATTIVO','CESSATO') AND signed_at BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['circolari', 'Circolari pubblicate', 'n', 'SVILUPPO', 'circolari', (P) => [`SELECT ${MK(`(published_at AT TIME ZONE 'Europe/Rome')::date`)} AS mk, count(*) AS v FROM circolari WHERE stato = 'PUBBLICATA' AND (published_at AT TIME ZONE 'Europe/Rome')::date BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['ingressi', 'Ingressi di personale', 'n', 'SVILUPPO', null, (P) => [`SELECT ${MK('hired_at')} AS mk, count(*) AS v FROM public.people WHERE hired_at BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+  ['uscite', 'Uscite di personale', 'n', 'SVILUPPO', null, (P) => [`SELECT ${MK('terminated_at')} AS mk, count(*) AS v FROM public.people WHERE terminated_at BETWEEN $1::date AND $2::date GROUP BY 1`, P]],
+];
+export const GRUPPI_COCKPIT = [['RISULTATO', 'Risultato e flussi di cassa'], ['QUALITA', 'Qualità'], ['OPERATIVITA', 'Operatività'], ['SVILUPPO', 'Sviluppo e persone']];
+/** I sei mesi chiusi che finiscono con quello indicato (AAAA-MM), dal più vecchio. */
+export function seiMesi(ultimo) { const out = []; let [y, m] = ultimo.split('-').map(Number); for (let i = 0; i < 6; i++) { out.unshift(`${y}-${String(m).padStart(2, '0')}`); m -= 1; if (m === 0) { m = 12; y -= 1; } } return out; }
+const valore = (v, u) => (v == null ? 'n.d.' : u === '€' ? `${Math.round(v).toLocaleString('it-IT', { useGrouping: 'always' })} €` : u === '%' ? `${String(v).replace('.', ',')}%` : Number(v).toLocaleString('it-IT', { useGrouping: 'always' }));
+const variazione = (a, b) => (b ? `${a >= b ? '+' : ''}${(Math.round(((a - b) / Math.abs(b)) * 1000) / 10).toLocaleString('it-IT')}%` : null);
+const nomeMese = (mk) => MESI[Number(mk.slice(5, 7)) - 1];
+
+/** Sintesi in parole di una serie: ultimo mese contro il precedente, semestre, confronto tra ultimo mese e media del semestre. Pura. */
+export function sintesiSerie(s, mesi) {
+  const v = s.valori; const ult = v[5], prec = v[4], u = s.unita; const pieni = v.filter((x) => x != null);
+  if (!s.disponibile || !pieni.length) return { mese: `${s.titolo}: dato non disponibile${s.motivo ? ` (${s.motivo})` : ''}.`, semestre: `${s.titolo}: dato non disponibile.`, confronto: `${s.titolo}: dato non disponibile.` };
+  const somma = pieni.reduce((a, b) => a + b, 0); const media = Math.round((somma / pieni.length) * 10) / 10; const perc = u === '%';
+  const iMax = v.indexOf(Math.max(...pieni)), iMin = v.indexOf(Math.min(...pieni)); const dv = variazione(ult ?? 0, prec ?? 0);
+  const diffPunti = (a, b) => `${a - b >= 0 ? '+' : ''}${String(Math.round((a - b) * 10) / 10).replace('.', ',')} punti`;
+  const mese = `${s.titolo}: ${valore(ult ?? 0, u)} a ${nomeMese(mesi[5])}${prec == null ? '' : perc ? `, ${diffPunti(ult ?? 0, prec)} su ${nomeMese(mesi[4])} (${valore(prec, u)})` : dv ? `, ${dv} su ${nomeMese(mesi[4])} (${valore(prec, u)})` : `, contro ${valore(prec, u)} a ${nomeMese(mesi[4])}`}.`;
+  const semestre = perc ? `${s.titolo}: media del semestre ${valore(media, u)}; minimo a ${nomeMese(mesi[iMin])} (${valore(v[iMin], u)}), massimo a ${nomeMese(mesi[iMax])} (${valore(v[iMax], u)}).`
+    : `${s.titolo}: ${valore(somma, u)} nel semestre, media mensile ${valore(media, u)}; mese più alto ${nomeMese(mesi[iMax])} (${valore(v[iMax], u)}), più basso ${nomeMese(mesi[iMin])} (${valore(v[iMin], u)}).`;
+  const dm = perc ? diffPunti(ult ?? 0, media) : variazione(ult ?? 0, media);
+  const confronto = `${s.titolo}: ${nomeMese(mesi[5])} ${valore(ult ?? 0, u)} contro una media del semestre di ${valore(media, u)}${dm ? ` (${dm})` : ''}.`;
+  return { mese, semestre, confronto, media, totale: perc ? null : Math.round(somma * 100) / 100, variazione_mese: perc ? null : (prec ? Math.round(((ult ?? 0) - prec) / Math.abs(prec) * 1000) / 10 : null) };
+}
+
+export async function cockpitFlussi(oggiIso) {
+  const ultimo = mesePrecedente(oggiIso); const mesi = seiMesi(ultimo); const P = [`${mesi[0]}-01`, periodoMese(ultimo).a];
+  const stato = {}; const serie = [];
+  for (const [chiave, titolo, unita, gruppo, modulo, sql] of INDICATORI) {
+    const s = { chiave, titolo, unita, gruppo, valori: mesi.map(() => null), disponibile: true, motivo: null };
+    try {
+      if (modulo) { stato[modulo] ??= (await getModuleState(modulo)).mode; if (!['LIVE', 'MIRROR'].includes(stato[modulo])) throw Object.assign(new Error('modulo non attivo'), { atteso: true }); }
+      const [testo, parametri] = sql(P, mesi); const righe = modulo ? await moduleDb(modulo).many(testo, parametri) : await coreMany(testo, parametri);
+      s.valori = mesi.map((mk) => { const r = righe.find((x) => x.mk === mk); return r ? Number(r.v) : (unita === '%' ? null : 0); });
+    } catch (e) { s.disponibile = false; s.motivo = e.atteso ? e.message : `lettura non riuscita: ${String(e.message).slice(0, 120)}`; if (!e.atteso) console.warn(`[odv:cockpit:${chiave}] ${e.message}`); }
+    serie.push({ ...s, sintesi: sintesiSerie(s, mesi) });
+  }
+  const trasmesso = await one(`SELECT id, periodo, generato_at, inviato_at, destinatari, origine FROM flussi WHERE tipo='REPORT_MENSILE' AND periodo=$1 ORDER BY (inviato_at IS NOT NULL) DESC, generato_at DESC LIMIT 1`, [ultimo]);
+  const inviati = await one(`SELECT count(DISTINCT periodo)::int AS n FROM flussi WHERE tipo='REPORT_MENSILE' AND inviato_at IS NOT NULL AND periodo = ANY($1::text[])`, [mesi]);
+  return { ultimo, mesi, etichette: mesi.map((mk) => `${nomeMese(mk).slice(0, 3)} ${mk.slice(2, 4)}`), gruppi: GRUPPI_COCKPIT.map(([chiave, titolo]) => ({ chiave, titolo })), serie, trasmesso: trasmesso || null, report_inviati_nel_semestre: inviati.n, generato_at: new Date().toISOString() };
+}

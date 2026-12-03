@@ -5,6 +5,7 @@ import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { cartaIntestata } from '../../../lib/cartaPdf.js';
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'orders', 'assets');
 const C = { teal: '#1C505E', jet: '#01212C', grey: '#5B6B70', line: '#C9D9DC', light: '#EEF4F5' };
 const MM = 2.8346;
@@ -24,12 +25,11 @@ export function pdfTurniPersona({ mese, nome, profilo = null, turni, confermatoI
     const pezzi = []; doc.on('data', (b) => pezzi.push(b)); doc.on('end', () => resolve(Buffer.concat(pezzi))); doc.on('error', reject);
     try { doc.registerFont('R', path.join(ASSETS, 'LiberationSans-Regular.ttf')); doc.registerFont('B', path.join(ASSETS, 'LiberationSans-Bold.ttf')); }
     catch { doc.registerFont('R', 'Helvetica'); doc.registerFont('B', 'Helvetica-Bold'); }
-    const L = doc.page.margins.left; const W = doc.page.width - L - doc.page.margins.right; const FONDO = doc.page.height - doc.page.margins.bottom - 10;
+    const L = doc.page.margins.left; const W = doc.page.width - L - doc.page.margins.right; const FONDO = doc.page.height - 30 * MM;   // sopra il piè della carta intestata
     const COL = [{ t: 'Giorno', w: 0.24 }, { t: 'Dalle', w: 0.09 }, { t: 'Alle', w: 0.09 }, { t: 'Sede', w: 0.26 }, { t: 'Attività', w: 0.16 }, { t: 'Note', w: 0.16 }].map((c) => ({ ...c, w: c.w * W }));
     const intestazione = () => {
-      doc.rect(0, 0, doc.page.width, 4).fill(C.teal);
-      try { doc.image(path.join(ASSETS, 'logo-td.png'), L, 9 * MM, { fit: [52 * MM, 14 * MM] }); } catch { /* logo assente */ }
-      doc.font('B').fontSize(15).fillColor(C.jet).text(`Turni di ${meseEsteso(mese)}`, L, 28 * MM, { width: W });
+      cartaIntestata(doc, { margine: 16 });   // carta intestata di Toscana Diagnostica (v0.99.51)
+      doc.font('B').fontSize(15).fillColor(C.jet).text(`Turni di ${meseEsteso(mese)}`, L, 41 * MM, { width: W });
       doc.font('R').fontSize(10.5).fillColor(C.grey).text([nome, profilo].filter(Boolean).join(' · '), L, doc.y + 2, { width: W });
       let y = doc.y + 10;
       doc.rect(L, y, W, 18).fill(C.teal);

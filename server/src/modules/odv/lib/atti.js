@@ -7,7 +7,7 @@ import { dataEstesa, itDataOra, nomeMembro } from './core.js';
 const MOD = { PRESENZA: 'in presenza', REMOTO: 'in collegamento da remoto', MISTA: 'in presenza e in collegamento da remoto' };
 export const titoloRiunione = (r) => `Riunione n. ${r.numero}/${r.anno} dell'Organismo di Vigilanza`;
 const nomeP = (p) => `${p.nome} ${p.cognome}`.trim();
-const carica = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro esterno');
+const carica = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro');
 
 export function testoConvocazione(r, partecipanti, firmatario) {
   const membri = partecipanti.filter((p) => p.tipo === 'MEMBRO'), invitati = partecipanti.filter((p) => p.tipo !== 'MEMBRO' && p.invitato);
@@ -20,7 +20,7 @@ export function testoConvocazione(r, partecipanti, firmatario) {
     ...(invitati.length ? [{ h2: 'Invitati' }, { tabella: { head: ['Persona', 'Funzione o motivo dell\'invito'], rows: invitati.map((p) => [nomeP(p), p.ruolo || (p.tipo === 'ESTERNO' ? 'Esterno' : '')]), widths: [50, 50] } }] : []),
     ...(r.note ? [{ h2: 'Note' }, { p: r.note }] : []),
     { p: 'Chi non può partecipare è pregato di comunicarlo rispondendo a questo indirizzo.' },
-    { firme: [{ ruolo: 'Per l\'Organismo di Vigilanza', nome: firmatario || 'Organismo di Vigilanza', quando: '' }] },
+    { firme: [{ ruolo: firmatario?.ruolo || 'Per l\'Organismo di Vigilanza', nome: firmatario?.nome || 'Organismo di Vigilanza', quando: '' }] },
   ];
 }
 export async function documentoConvocazione(r, partecipanti, firmatario) {

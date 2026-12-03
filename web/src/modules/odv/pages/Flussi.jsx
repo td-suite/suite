@@ -4,6 +4,7 @@ import { api, useApi, apiBase } from '../api.js';
 import { Card, Loading, ErrorBox, PageHead, Badge, Field, Modal, useToast } from '../../../components/ui.jsx';
 import { Icon } from '../../../components/Icons.jsx';
 import { itDataOra, meseEsteso, apri } from '../util.js';
+import CockpitFlussi from './CockpitFlussi.jsx';
 
 export default function Flussi({ u }) {
   const { data, error, reload } = useApi('/flussi'); const toast = useToast();
@@ -19,6 +20,7 @@ export default function Flussi({ u }) {
     <div>
       <PageHead title="Flussi informativi e report" icon="send" sub={`Informazioni periodiche verso l'Organismo di Vigilanza: inviate ai membri da ${data.casella} e archiviate qui`} actions={<button className="btn ghost" onClick={() => setCom({ titolo: '', testo: '', file: null })}><Icon name="mail" />Nuova comunicazione all'ODV</button>} />
       {err && <ErrorBox error={err} />}
+      <CockpitFlussi />
       <Card title="Report mensile" icon="stats">
         <p className="small muted">Il report del mese precedente parte in automatico dal giorno {data.giorno_invio} di ogni mese. Qui si genera a richiesta, anche per un altro mese. Contiene: {data.sezioni.map((s) => s.titolo.split(':')[0].toLowerCase()).join(', ')}.</p>
         <div className="form-grid">

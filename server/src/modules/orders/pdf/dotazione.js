@@ -5,6 +5,7 @@ import PDFDocument from 'pdfkit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { itDate } from '../lib/util.js';
+import { cartaIntestata } from '../../../lib/cartaPdf.js';
 
 const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 const C = { teal: '#1C505E', blue: '#71B1BD', jet: '#01212C', grey: '#5B6B70', line: '#C9D9DC', light: '#EEF4F5', bg: '#F3F6F6' };
@@ -12,7 +13,7 @@ const MM = 2.8346;
 const PAGE = { w: 595.28, h: 841.89 };
 const M = { left: 16 * MM, right: 16 * MM, top: 12 * MM, bottom: 14 * MM };
 const W = PAGE.w - M.left - M.right;
-const TOP = 36 * MM;
+const TOP = 46 * MM;   // sotto la carta intestata e la riga del titolo
 const BOTTOM = PAGE.h - 28 * MM;
 const STATO = { NON_PIANIFICATA: 'Non pianificata', PIANIFICATA: 'Pianificata', CONSEGNATA: 'Consegnata (Giacenza 0 registrata)' };
 
@@ -39,19 +40,11 @@ function drawArt(doc, icon, color, x, y, size) {
   doc.restore();
 }
 
+// Carta intestata dalla funzione unica della Suite (v0.99.51); sotto, il titolo del documento
 function letterhead(doc, company, titolo) {
-  const top = M.top;
-  if (company.logo) { try { doc.image(company.logo, M.left, top + 2, { fit: [60 * MM, 18 * MM] }); } catch { /* */ } }
-  else { try { doc.image(path.join(ASSETS, 'logo-td.png'), M.left, top + 2, { fit: [60 * MM, 18 * MM] }); } catch { /* */ } }
-  const contacts = [company.email, company.pec, company.website].filter(Boolean);
-  let y = top + 3;
-  doc.font('R').fontSize(8).fillColor(C.teal);
-  for (const txt of contacts) { const tw = doc.widthOfString(txt); doc.text(txt, PAGE.w - M.right - tw, y, { lineBreak: false }); y += 12; }
+  cartaIntestata(doc, { company, margine: M.left / MM });
   doc.font('B').fontSize(8.5).fillColor(C.teal).text(titolo, M.left, TOP - 14, { width: W });
   doc.moveTo(M.left, TOP - 3).lineTo(PAGE.w - M.right, TOP - 3).lineWidth(.6).strokeColor(C.blue).stroke();
-  const fy = PAGE.h - M.bottom - 20;
-  doc.font('B').fontSize(8).fillColor(C.teal).text(company.name || '', M.left, fy, { width: W, align: 'center' });
-  doc.font('R').fontSize(7.5).fillColor(C.teal).text(company.letterhead_footer || '', M.left, fy + 10, { width: W, align: 'center', lineGap: 1 });
 }
 function section(doc, y, title) {
   doc.rect(M.left, y, W, 14).fill(C.teal);

@@ -4,6 +4,7 @@
 // con numero di pagina. Solo disegno: jsPDF e autoTable arrivano da fuori (lib/exports.js), così il foglio si prova anche fuori dal browser.
 // I rendiconti generati prima della v0.99.42 (senza oneri.compenso) si stampano con le voci di allora.
 import { etichettaCassa } from '../../contracts/fiscaleLp.js';
+import { testataCarta, piedeCarta } from '../../../lib/cartaPdf.js';
 
 const JET = [1, 33, 44], TEAL = [28, 80, 94], PACIFIC = [113, 177, 189], CANARY = [247, 240, 82], CORN = [255, 250, 227], GREY = [96, 110, 116], LINE = [221, 229, 232], SOFT = [243, 247, 248];
 const W = 210, H = 297, M = 16, CW = W - 2 * M;
@@ -28,15 +29,14 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
   const etichetta = (t, x, y) => { font('bold', 6.5, PACIFIC); doc.text(String(t).toUpperCase(), x, y, { charSpace: 0.35 }); };
 
   // ---- testata
-  doc.setFillColor(...TEAL); doc.rect(0, 0, W, 5, 'F');
-  doc.setFillColor(...CANARY); doc.rect(0, 5, W, 1.2, 'F');
-  if (logo) { try { doc.addImage(logo, 'PNG', M, 14, 50, 9.8, undefined, 'FAST'); } catch { /* logo assente */ } }
-  etichetta('Rendiconto compensi', W - M - doc.getTextWidth('RENDICONTO COMPENSI') - 6.5, 16);
-  font('bold', 19, TEAL); doc.text(maiuscola(meseTxt(r.mese)), W - M, 24.5, { align: 'right' });
-  doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, 31, W - M, 31);
+  // carta intestata di Toscana Diagnostica (v0.99.51); sotto, a sinistra il tipo di documento e a destra il mese
+  testataCarta(doc, { margine: M });
+  etichetta('Rendiconto compensi', M, 44);
+  font('bold', 19, TEAL); doc.text(maiuscola(meseTxt(r.mese)), W - M, 46, { align: 'right' });
+  doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, 50, W - M, 50);
 
   // ---- professionista e stato
-  let y = 39;
+  let y = 58;
   etichetta('Professionista', M, y);
   font('bold', 14); doc.text(String(r.nome || prof.nome || ''), M, y + 7);
   font('normal', 9, GREY);
@@ -73,8 +73,8 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
   y += bh + 9;
 
   // ---- sezioni e tabelle
-  const sezione = (t, yy) => { if (yy > H - 60) { doc.addPage(); yy = 22; } font('bold', 10.5, TEAL); doc.text(t, M, yy); doc.setFillColor(...CANARY); doc.rect(M, yy + 1.6, 9, 0.9, 'F'); return yy + 5.5; };
-  const tabella = (opz) => { autoTable(doc, { theme: 'plain', margin: { left: M, right: M, top: 22, bottom: 22 }, styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 1.7, bottom: 1.7, left: 2, right: 2 }, textColor: JET, lineColor: LINE, lineWidth: { bottom: 0.2 }, overflow: 'linebreak' },
+  const sezione = (t, yy) => { if (yy > H - 68) { doc.addPage(); yy = 48; } font('bold', 10.5, TEAL); doc.text(t, M, yy); doc.setFillColor(...CANARY); doc.rect(M, yy + 1.6, 9, 0.9, 'F'); return yy + 5.5; };
+  const tabella = (opz) => { autoTable(doc, { theme: 'plain', margin: { left: M, right: M, top: 46, bottom: 30 }, styles: { font: 'helvetica', fontSize: 8, cellPadding: { top: 1.7, bottom: 1.7, left: 2, right: 2 }, textColor: JET, lineColor: LINE, lineWidth: { bottom: 0.2 }, overflow: 'linebreak' },
     headStyles: { fillColor: TEAL, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.3, lineWidth: 0 }, alternateRowStyles: { fillColor: [250, 252, 252] }, footStyles: { fillColor: SOFT, textColor: JET, fontStyle: 'bold', lineWidth: 0 }, ...opz }); return doc.lastAutoTable.finalY; };
 
   y = sezione(fisso ? 'Presenze registrate nel mese' : 'Prestazioni confermate', y);
@@ -99,12 +99,12 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
   voci.push(['Netto a pagare', eur(o.netto), 'netto']);
   const perSede = det.perSede || [];
   const wt = 84, hRiga = 6.2, hTot = voci.length * hRiga + 15;
-  if (y + Math.max(hTot, perSede.length ? perSede.length * 6 + 18 : 0) > H - 34) { doc.addPage(); y = 22; }
+  if (y + Math.max(hTot, perSede.length ? perSede.length * 6 + 18 : 0) > H - 40) { doc.addPage(); y = 48; }
   const y0 = y;
   let ySin = y0;
   if (perSede.length) {
     ySin = sezione('Riepilogo per sede', y0);
-    ySin = tabella({ startY: ySin, margin: { left: M, right: W - M - (CW - wt - 8), top: 22, bottom: 22 }, tableWidth: CW - wt - 8,
+    ySin = tabella({ startY: ySin, margin: { left: M, right: W - M - (CW - wt - 8), top: 46, bottom: 30 }, tableWidth: CW - wt - 8,
       head: [['Sede', 'Presenze', 'Ore', fisso ? '' : 'Importo']], body: perSede.map((s) => [s.sede, String(s.presenze), oreTxt(s.ore), fisso ? '' : eur(s.importo)]),
       columnStyles: { 1: { halign: 'right', cellWidth: 16 }, 2: { halign: 'right', cellWidth: 15 }, 3: { halign: 'right', cellWidth: 21 } }, didParseCell: (h) => { if (h.column.index > 0) h.cell.styles.halign = 'right'; } });
   }
@@ -123,7 +123,7 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
 
   // ---- nota e avvertenza
   const altNota = r.nota ? 12 + doc.splitTextToSize(String(r.nota), CW - 12).length * 4 : 0;
-  if (y + altNota + 12 > H - 17) { doc.addPage(); y = 22; }
+  if (y + altNota + 12 > H - 31) { doc.addPage(); y = 48; }
   if (r.nota) { doc.setFillColor(...CORN); const righeNota = doc.splitTextToSize(String(r.nota), CW - 12); doc.roundedRect(M, y, CW, 8 + righeNota.length * 4, 2, 2, 'F'); doc.setFillColor(...CANARY); doc.rect(M, y, 1.4, 8 + righeNota.length * 4, 'F'); etichetta('Nota', M + 5, y + 4.8); font('normal', 8.5); doc.text(righeNota, M + 5, y + 9); y += 12 + righeNota.length * 4; }
   font('normal', 7.4, GREY);
   const avv = doc.splitTextToSize(`Importi calcolati dalle presenze confermate dai gestori di sede e dalle condizioni di compenso in anagrafica. ${c.cassaPct ? (soloCompenso ? 'Il contributo integrativo della cassa si somma al compenso e forma l\'imponibile IVA; la ritenuta d\'acconto si calcola sul solo compenso. ' : 'La cassa previdenziale si somma al compenso e forma l\'imponibile, su cui si calcolano IVA e ritenuta d\'acconto. ') : ''}Gli oneri fiscali sono indicativi e vanno verificati in fattura. La fattura va intestata a Toscana Diagnostica S.r.l. allegando questo rendiconto.`, CW - 6);
@@ -133,11 +133,8 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
   const n = doc.getNumberOfPages();
   for (let i = 1; i <= n; i++) {
     doc.setPage(i);
-    if (i > 1) { doc.setFillColor(...TEAL); doc.rect(0, 0, W, 5, 'F'); doc.setFillColor(...CANARY); doc.rect(0, 5, W, 1.2, 'F'); font('normal', 7.5, GREY); doc.text(`Rendiconto compensi · ${meseTxt(r.mese)} · ${r.nome || ''}`, M, 13); }
-    doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, H - 15, W - M, H - 15);
-    font('normal', 7, GREY);
-    doc.text(`Toscana Diagnostica S.r.l. · Room Planning · generato il ${generatoIl.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`, M, H - 10.5);
-    doc.text(`Pagina ${i} di ${n}`, W - M, H - 10.5, { align: 'right' });
+    if (i > 1) { testataCarta(doc, { margine: M }); font('normal', 7.5, GREY); doc.text(`Rendiconto compensi · ${meseTxt(r.mese)} · ${r.nome || ''}`, M, 40); }
+    piedeCarta(doc, { margine: M, nota: `Room Planning · generato il ${generatoIl.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`, pagina: `Pagina ${i} di ${n}` });
   }
   return doc;
 }

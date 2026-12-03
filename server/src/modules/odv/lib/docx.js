@@ -54,10 +54,10 @@ function carta() {
 }
 
 /** Documento su carta intestata: testata con occhiello, titolo e sottotitolo, poi i blocchi. Il piè della carta (dati societari e numero di pagina) resta com'è. */
-export async function componiDocx({ titolo, sottotitolo = null, riservato = true, blocchi = [] }) {
+export async function componiDocx({ titolo, sottotitolo = null, riservato = true, blocchi = [], occhiello = null }) {
   const { buf, head, sect } = carta();
   const zip = new PizZip(buf);
-  const corpo = testata(`Organismo di Vigilanza ex D.Lgs. 231/2001${riservato ? ' · Documento riservato' : ''}`, titolo, sottotitolo) + blocchiXml(blocchi);
+  const corpo = testata(occhiello || `Organismo di Vigilanza ex D.Lgs. 231/2001${riservato ? ' · Documento riservato' : ''}`, titolo, sottotitolo) + blocchiXml(blocchi);
   zip.file('word/document.xml', head + corpo + margini(sect));
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }

@@ -15,3 +15,5 @@ Dalla v0.89.0.
 v0.89.1: la pagina Guida al widget ha il formato di Chiedi (campo unico per cercare o chiedere, riferito al widget, e PDF del widget da scaricare).
 Corretto ModuleFrame: modulo e stato restano legati alla chiave caricata, altrimenti passando da un widget all'altro il widget di
 partenza riportava alla propria pagina iniziale e il link non funzionava da nessun widget.
+
+v0.99.51: capitolo 32, Organismo di Vigilanza (`content/32-odv.md`, `widget.json`, `assets/widget-odv.pdf` su carta intestata); nel capitolo 1 i componenti dell'ODV tra i destinatari della Suite. Il `manuale.pdf` distribuito resta quello del MAN009 in vigore: il capitolo entra nel PDF completo generato dalla Guida (`/api/suiteguida/guida.pdf`) e va recepito nella prossima revisione del Manuale.

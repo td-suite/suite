@@ -11,7 +11,8 @@ import { sendMail, layout } from '../../lib/mailer.js';
 import { config } from './config.js';
 import { contesto, soloMembri, registra, membriAttivi, COLS_MEMBRO, oggi, oraRoma, itData, itDataOra, dataEstesa, meseEsteso, nomeMembro } from './lib/core.js';
 import { documentoConvocazione, documentoVerbale, contenutoIniziale, titoloRiunione } from './lib/atti.js';
-import { datiReport, documentoReport, nomeReport, validoMese, mesePrecedente, SEZIONI_REPORT } from './lib/report.js';
+import { generaBozza, applicaBozza, bozzaDisponibile, SEGNAPOSTO } from './lib/bozzaAi.js';
+import { datiReport, documentoReport, nomeReport, validoMese, mesePrecedente, SEZIONI_REPORT, cockpitFlussi } from './lib/report.js';
 
 const r = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
@@ -45,10 +46,33 @@ r.get('/home', ah(async (req, res) => {
 const membroSchema = z.object({ cognome: z.string().min(1).max(80), nome: z.string().min(1).max(80), tipo: z.enum(['INTERNO', 'ESTERNO']), carica: z.enum(['PRESIDENTE', 'MEMBRO']).default('MEMBRO'),
   email: z.string().email().max(160).nullable().optional().or(z.literal('')), telefono: testo(40), qualifica: testo(200), profilo: testo(6000), person_id: z.number().int().nullable().optional(),
   nominato_il: iso.nullable().optional().or(z.literal('')), scadenza: iso.nullable().optional().or(z.literal('')), attivo: z.boolean().default(true), cessato_il: iso.nullable().optional().or(z.literal('')) });
-const accessoMembro = async (m) => (m.email ? coreOne(`SELECT u.id, u.status, (SELECT profile FROM grants g WHERE g.user_id=u.id AND g.module_key='odv') AS profilo FROM users u WHERE lower(u.email)=lower($1)`, [m.email]) : null);
+const accessoMembro = async (m) => ((m.email || m.person_id) ? coreOne(`SELECT u.id, u.email, u.status, (SELECT profile FROM grants g WHERE g.user_id=u.id AND g.module_key='odv') AS profilo FROM users u
+  WHERE lower(u.email)=lower($1) OR ($2::int IS NOT NULL AND u.person_id=$2) ORDER BY (lower(u.email)=lower($1)) DESC, (u.status='ACTIVE') DESC LIMIT 1`, [m.email || '', m.person_id || null]) : null);
+// Collegamento all'anagrafica unica (v0.99.51, CEO 03/12/2026: "ha già un profilo, è già tra gli utenti, è membro interno: collega le
+// schede"). La scheda del membro si aggancia alla persona (per email, altrimenti per cognome e nome se la persona è una sola) e ne
+// prende email, telefono e qualifica dove mancano. Il membro interno che ha già un utente riceve il profilo Membro senza altri passaggi.
+async function collegaAnagrafica(req, m) {
+  const c = await contesto(req);
+  if (!m.person_id) {
+    let p = m.email ? await coreMany(`SELECT id FROM people WHERE lower(email)=lower($1) OR id IN (SELECT person_id FROM users WHERE lower(email)=lower($1) AND person_id IS NOT NULL)`, [m.email]) : [];
+    if (p.length !== 1) p = await coreMany(`SELECT id FROM people WHERE status='ATTIVO' AND lower(btrim(last_name))=lower(btrim($1)) AND lower(btrim(first_name))=lower(btrim($2))`, [m.cognome, m.nome]);
+    if (p.length === 1) { m.person_id = p[0].id; await q('UPDATE membri SET person_id=$2, updated_at=now() WHERE id=$1', [m.id, m.person_id]); await registra(req, 'MEMBRO_COLLEGATO_ANAGRAFICA', 'membro', m.id, { persona: m.person_id }); }
+  }
+  if (!m.person_id) return null;
+  const p = await coreOne(`SELECT p.id, p.email, p.phone, p.job_title, p.kind, p.status, s.name AS sede, (SELECT u.email FROM users u WHERE u.person_id=p.id AND u.status='ACTIVE' ORDER BY u.id LIMIT 1) AS email_utente FROM people p LEFT JOIN sites s ON s.id=p.site_id WHERE p.id=$1`, [m.person_id]);
+  if (!p) return null;
+  const nuovi = { email: m.email || p.email_utente || p.email || null, telefono: m.telefono || p.phone || null, qualifica: m.qualifica || p.job_title || null };
+  if (nuovi.email !== m.email || nuovi.telefono !== m.telefono || nuovi.qualifica !== m.qualifica) { await q('UPDATE membri SET email=$2, telefono=$3, qualifica=$4, updated_at=now() WHERE id=$1', [m.id, nuovi.email ? String(nuovi.email).toLowerCase() : null, nuovi.telefono, nuovi.qualifica]); Object.assign(m, nuovi); }
+  const u = await accessoMembro(m);
+  if (u && u.status === 'ACTIVE' && u.profilo !== 'MEMBRO' && m.tipo === 'INTERNO' && m.attivo && c.adminSuite) {
+    if (u.profilo) await coreQ(`UPDATE grants SET profile='MEMBRO', proposed=FALSE, updated_at=now() WHERE user_id=$1 AND module_key='odv'`, [u.id]); else await coreQ(`INSERT INTO grants (user_id, module_key, profile, created_by) VALUES ($1,'odv','MEMBRO',$2)`, [u.id, c.suiteUserId]);
+    await registra(req, 'MEMBRO_ACCESSO', 'membro', m.id, { creato: false, automatico: true });
+  }
+  return { person_id: p.id, sede: p.sede, qualifica: p.job_title, rapporto: p.kind };
+}
 r.get('/membri', ah(async (req, res) => {
   const rows = await many(`SELECT ${COLS_MEMBRO} FROM membri ORDER BY attivo DESC, (carica='PRESIDENTE') DESC, cognome, nome`);
-  for (const m of rows) { const u = await accessoMembro(m); m.accesso = u ? { utente: true, attivo: u.status === 'ACTIVE', profilo: u.profilo || null } : { utente: false }; }
+  for (const m of rows) { m.anagrafica = await collegaAnagrafica(req, m).catch((e) => { console.warn('[odv] collegamento anagrafica:', e.message); return null; }); const u = await accessoMembro(m); m.accesso = u ? { utente: true, attivo: u.status === 'ACTIVE', profilo: u.profilo || null } : { utente: false }; }
   res.json(rows);
 }));
 const salvaMembro = async (req, id) => {
@@ -78,7 +102,7 @@ r.post('/membri/:id/accesso', direzione, ah(async (req, res) => {
   const c = await contesto(req); if (!c.adminSuite) throw forbidden('Gli accessi li crea un amministratore della Suite');
   const m = await one(`SELECT ${COLS_MEMBRO} FROM membri WHERE id=$1`, [Number(req.params.id)]);
   if (!m) throw notFound(); if (!m.email) throw bad('Inserisci prima l\'email del membro');
-  const u = await coreOne('SELECT id, status FROM users WHERE lower(email)=lower($1)', [m.email]);
+  const u = await accessoMembro(m);
   let esito;
   if (u) {
     const g = await coreOne(`SELECT id, profile FROM grants WHERE user_id=$1 AND module_key='odv'`, [u.id]);
@@ -127,7 +151,7 @@ r.get('/persone', ah(async (req, res) => {
 const riunioneSchema = z.object({ data: iso, ora_inizio: ora, ora_fine: ora.nullable().optional().or(z.literal('')), luogo: testo(200), modalita: z.enum(['PRESENZA', 'REMOTO', 'MISTA']).default('PRESENZA'), collegamento: testo(400),
   tipo: z.enum(['ORDINARIA', 'STRAORDINARIA']).default('ORDINARIA'), note: testo(3000), odg: z.array(z.object({ titolo: z.string().min(1).max(300), relatore: z.string().max(120).nullable().optional() })).max(40).default([]) });
 const COLS_R = `id, anno, numero, data::text AS data, ora_inizio, ora_fine, luogo, modalita, collegamento, tipo, odg, note, stato, convocata_at, convocata_da, convocazione_destinatari, ora_inizio_effettiva, ora_fine_effettiva, (convocazione_pdf IS NOT NULL) AS ha_convocazione_pdf, (convocazione_docx IS NOT NULL) AS ha_convocazione, created_by, created_at`;
-const caricaTesto = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro esterno');
+const caricaTesto = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro');
 async function riunioneCompleta(id, c) {
   const x = await one(`SELECT ${COLS_R} FROM riunioni WHERE id=$1`, [id]); if (!x) throw notFound('Riunione non trovata');
   let p = await many(`SELECT id, tipo, membro_id, person_id, cognome, nome, ruolo, email, documento_tipo, documento_numero, invitato, presente, collegato, nota FROM partecipanti WHERE riunione_id=$1 ORDER BY (tipo='MEMBRO') DESC, id`, [id]);
@@ -220,7 +244,9 @@ r.post('/riunioni/:id/convoca', gestisceRiunioni, ah(async (req, res) => {
   const x = await one(`SELECT ${COLS_R} FROM riunioni WHERE id=$1`, [id]); if (!x) throw notFound(); if (x.stato === 'ANNULLATA') throw bad('Riunione annullata');
   if (!(x.odg || []).length && !req.body?.senza_odg) throw bad('Inserisci almeno un punto all\'ordine del giorno prima di convocare');
   const p = await many('SELECT tipo, cognome, nome, ruolo, email, invitato FROM partecipanti WHERE riunione_id=$1 ORDER BY (tipo=\'MEMBRO\') DESC, id', [id]);
-  const firmatario = c.membro ? `${nomeMembro(c.membro)}${c.membro.carica === 'PRESIDENTE' ? ', Presidente' : ''}` : (await membriAttivi()).filter((m) => m.carica === 'PRESIDENTE').map((m) => `${nomeMembro(m)}, Presidente`)[0] || null;
+  // la convocazione la firma il Presidente (CEO, 03/12/2026: "firma: Il Presidente, Enrico Scopesi"); senza Presidente indicato, il membro che convoca
+  const pres = (await membriAttivi()).find((m) => m.carica === 'PRESIDENTE');
+  const firmatario = pres ? { ruolo: 'Il Presidente', nome: nomeMembro(pres) } : c.membro ? { ruolo: 'Per l\'Organismo di Vigilanza', nome: nomeMembro(c.membro) } : null;
   const { docx, pdf } = await documentoConvocazione(x, p, firmatario);
   let esito = { inviata: false, destinatari: [] };
   if (!soloDocumento) {
@@ -269,7 +295,9 @@ r.get('/verbali', ah(async (req, res) => {
   if (!c.leggeVerbaliApprovati) return res.json({ riservato: true, verbali: [] });
   const rows = await many(`SELECT ${COLS_V}, (SELECT count(*)::int FROM verbale_firme f WHERE f.verbale_id=v.id AND f.firmato_at IS NOT NULL AND f.esito='APPROVATO') AS firme, (SELECT count(*)::int FROM verbale_firme f WHERE f.verbale_id=v.id) AS firme_attese
     FROM verbali v JOIN riunioni r ON r.id=v.riunione_id ${c.isMembro ? '' : `WHERE v.stato='APPROVATO'`} ORDER BY r.data DESC, v.numero DESC`);
-  res.json({ riservato: false, solo_approvati: !c.isMembro, verbali: rows });
+  // per i membri: le riunioni svolte o di oggi che non hanno ancora un verbale
+  const senza = c.isMembro ? await many(`SELECT r.id, r.anno, r.numero, r.data::text AS data, r.ora_inizio, r.stato FROM riunioni r WHERE r.stato <> 'ANNULLATA' AND r.data <= $1::date AND NOT EXISTS (SELECT 1 FROM verbali v WHERE v.riunione_id=r.id) ORDER BY r.data DESC`, [oggi()]) : [];
+  res.json({ riservato: false, solo_approvati: !c.isMembro, verbali: rows, senza_verbale: senza, bozza_ai: bozzaDisponibile() });
 }));
 r.get('/verbali/:id', ah(async (req, res) => res.json(await verbaleCompleto(Number(req.params.id), await contesto(req)))));
 r.post('/riunioni/:id/verbale', soloMembri, ah(async (req, res) => {
@@ -287,6 +315,21 @@ r.put('/verbali/:id', soloMembri, ah(async (req, res) => {
   await q('UPDATE verbali SET contenuto=$2, redatto_da=coalesce(redatto_da, $3), updated_at=now() WHERE id=$1', [id, JSON.stringify(d), c.membro?.id || null]);
   res.json(await verbaleCompleto(id, c));
 }));
+// Bozza con Claude: dagli appunti del redattore, un testo per ogni punto dell'ordine del giorno. Riempie i campi vuoti; non salva nulla
+// di definitivo (resta una bozza da rileggere) e non scrive ciò che gli appunti non dicono.
+r.post('/verbali/:id/bozza-ai', soloMembri, ah(async (req, res) => {
+  const c = await contesto(req); const id = Number(req.params.id);
+  const d = parse(z.object({ appunti: z.string().max(30000).default(''), sovrascrivi: z.boolean().default(false), contenuto: contenutoSchema.optional() }), req.body);
+  if (!bozzaDisponibile()) throw bad('La bozza automatica non è disponibile: la chiave Anthropic non è configurata (Amministrazione > Impostazioni > Claude)');
+  const v = await one('SELECT * FROM verbali WHERE id=$1', [id]); if (!v) throw notFound(); if (v.stato !== 'BOZZA') throw bad('Il verbale è chiuso: non si modifica più');
+  const x = await one(`SELECT ${COLS_R} FROM riunioni WHERE id=$1`, [v.riunione_id]);
+  const p = await many('SELECT tipo, cognome, nome, ruolo, presente FROM partecipanti WHERE riunione_id=$1 ORDER BY id', [v.riunione_id]);
+  const bozza = await generaBozza({ riunione: x, partecipanti: p, appunti: d.appunti, userId: c.suiteUserId });
+  const out = applicaBozza(d.contenuto || v.contenuto, bozza, { sovrascrivi: d.sovrascrivi });
+  await q('UPDATE verbali SET contenuto=$2, redatto_da=coalesce(redatto_da, $3), updated_at=now() WHERE id=$1', [id, JSON.stringify(out.contenuto), c.membro?.id || null]);
+  await registra(req, 'VERBALE_BOZZA_AI', 'verbale', id, { riempiti: out.riempiti, saltati: out.saltati, segnaposti: out.segnaposti });
+  res.json({ ...(await verbaleCompleto(id, c)), bozza: { riempiti: out.riempiti, saltati: out.saltati, segnaposti: out.segnaposti } });
+}));
 r.get('/verbali/:id/file.:est', ah(async (req, res) => {
   const c = await contesto(req); const id = Number(req.params.id); const m = await verbaleCompleto(id, c);
   let v = await one('SELECT docx, pdf, numero, anno, stato FROM verbali WHERE id=$1', [id]);
@@ -301,6 +344,8 @@ r.post('/verbali/:id/chiudi', soloMembri, ah(async (req, res) => {
   const v = await one('SELECT * FROM verbali WHERE id=$1', [id]); if (!v) throw notFound(); if (v.stato !== 'BOZZA') throw bad('Il verbale è già stato chiuso');
   const punti = v.contenuto?.punti || []; const vuoti = punti.filter((x) => !String(x.discussione || '').trim()).map((x) => x.titolo);
   if (vuoti.length) throw bad(`Manca la discussione di: ${vuoti.join('; ')}`);
+  const daCompletare = [...punti.filter((x) => SEGNAPOSTO.test(`${x.discussione} ${x.decisioni}`)).map((x) => x.titolo), ...(SEGNAPOSTO.test(`${v.contenuto?.premessa || ''} ${v.contenuto?.varie || ''}`) ? ['premessa o varie'] : [])];
+  if (daCompletare.length) throw bad(`Nel verbale restano parti "[da completare" della bozza: ${daCompletare.join('; ')}`);
   const pres = await many(`SELECT presente FROM partecipanti WHERE riunione_id=$1 AND tipo='MEMBRO'`, [v.riunione_id]);
   if (pres.some((x) => x.presente == null)) throw bad('Registra prima le presenze dei membri nella riunione');
   const altri = (await membriAttivi()).filter((m) => m.id !== c.membro.id);
@@ -378,6 +423,13 @@ export async function reportMensileAutomatico() {
 r.get('/flussi', ah(async (_req, res) => res.json({ sezioni: SEZIONI_REPORT, mese_proposto: mesePrecedente(oggi()), giorno_invio: config.reportGiorno, casella: config.mailbox,
   flussi: await many(`SELECT id, tipo, periodo, titolo, origine, testo, generato_da, generato_at, inviato_at, destinatari, invio_esito, (pdf IS NOT NULL) AS ha_pdf, (docx IS NOT NULL) AS ha_docx, allegato_nome,
     (SELECT count(*)::int FROM jsonb_array_elements(coalesce(dati->'sezioni','[]'::jsonb)) s WHERE (s->>'disponibile')::boolean IS FALSE) AS sezioni_senza_dati FROM flussi ORDER BY generato_at DESC LIMIT 200`) })));
+// Cockpit dei flussi: ultimo mese trasmesso e semestre, serie numeriche e sintesi in parole (cache di 10 minuti)
+let cacheCockpit = { at: 0, giorno: null, dati: null };
+r.get('/flussi/cockpit', ah(async (req, res) => {
+  const o = oggi();
+  if (!cacheCockpit.dati || cacheCockpit.giorno !== o || Date.now() - cacheCockpit.at > 600_000 || req.query.fresco) cacheCockpit = { at: Date.now(), giorno: o, dati: await cockpitFlussi(o) };
+  res.json(cacheCockpit.dati);
+}));
 r.post('/flussi/report', ah(async (req, res) => {
   const c = await contesto(req); const d = parse(z.object({ periodo: z.string(), invia: z.boolean().default(false) }), req.body);
   if (!validoMese(d.periodo)) throw bad('Mese non valido'); if (d.periodo > oggi().slice(0, 7)) throw bad('Il mese non è ancora iniziato');

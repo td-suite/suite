@@ -43,6 +43,18 @@ Sezioni e fonti: ricavi B2C per struttura (Retail) e fatturato B2B per linea (Re
 
 Una sezione il cui modulo non è attivo, o la cui lettura fallisce, compare nel report con "Dato non disponibile" e il motivo. Limiti: "costi" sono i pagamenti eseguiti in Finance, non il conto economico; il valore di magazzino è quello alla data di generazione, non a fine mese.
 
+## Bozza del verbale con Claude (v0.99.51)
+
+Nel verbale in bozza, "Bozza con Claude": il redattore scrive gli appunti della riunione e il servizio Anthropic già configurato nella Suite restituisce un testo per ogni punto all'ordine del giorno (`odv/lib/bozzaAi.js`). Il modello scrive solo ciò che risulta dagli appunti; dove manca qualcosa lascia "[da completare: …]" e un verbale con queste scritte non si può chiudere. La bozza riempie i campi vuoti e non sovrascrive i testi già scritti, salvo richiesta. Appunti e dati della riunione (nomi dei presenti, ordine del giorno) escono verso Anthropic per l'elaborazione.
+
+## Collegamento all'anagrafica (v0.99.51)
+
+La scheda di un membro si collega alla persona dell'anagrafica unica (per email, altrimenti per cognome e nome se la persona è una sola) e ne prende email, telefono e qualifica dove mancano. Un membro interno che ha già un utente riceve il profilo Membro senza altri passaggi. Cariche iniziali: Scopesi Presidente, Cupelli membro interno, Pratovecchi membro. La convocazione è firmata dal Presidente.
+
+## Guida
+
+Capitolo 32 della Guida alla Suite (`suiteguida/content/32-odv.md`), voce in `widget.json`, estratto PDF `assets/widget-odv.pdf` su carta intestata. Il link "Guida al widget" del menu apre il capitolo.
+
 ## Impaginazione dei documenti
 
 Convocazione, verbale e report mensile escono sulla carta intestata di Toscana Diagnostica (luglio 2026): `server/src/modules/business/templates/carta_intestata_2026-07.docx`, la stessa del Business Hub. Logo e contatti in testa, dati societari e numero di pagina al piede, font Arial e colori della carta (`odv/lib/docx.js`, v0.99.50). Nessun documento della Suite deve disegnare una propria intestazione.

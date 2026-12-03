@@ -3,6 +3,7 @@ import bwipjs from 'bwip-js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eur, itDate } from '../lib/util.js';
+import { cartaIntestata } from '../../../lib/cartaPdf.js';
 
 const fullDT = (d) => new Date(d).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 import { BANKNOTES, COINS, dkey } from '../lib/cash.js';
@@ -22,36 +23,9 @@ async function barcode(text) {
   return bwipjs.toBuffer({ bcid: 'code128', text, scale: 3, height: 13, includetext: false, backgroundcolor: 'FFFFFF' });
 }
 
-export function letterhead(doc, company) {
-  // Intestazione: logo a sinistra, contatti a destra (come la carta intestata aziendale)
-  const top = M.top;
-  if (company.logo) {
-    try { doc.image(company.logo, M.left, top + 2, { fit: [66 * MM, 20 * MM] }); } catch { /* logo non leggibile */ }
-  } else {
-    doc.font('B').fontSize(16).fillColor(C.teal).text(company.name, M.left, top + 8);
-  }
-  const contacts = [
-    company.email && ['icon-mail.png', company.email],
-    company.pec && ['icon-mail.png', company.pec],
-    company.website && ['icon-web.png', company.website],
-  ].filter(Boolean);
-  let y = top + 3;
-  doc.font('R').fontSize(8).fillColor(C.teal);
-  for (const [icon, txt] of contacts) {
-    const tw = doc.widthOfString(txt);
-    const x = PAGE.w - M.right - tw;
-    try { doc.image(path.join(ASSETS, icon), x - 11, y + 0.5, { width: 8 }); } catch { /* */ }
-    doc.text(txt, x, y, { lineBreak: false });
-    y += 13;
-  }
-  // Piè di pagina
-  const fy = PAGE.h - M.bottom - 20;
-  doc.font('B').fontSize(8).fillColor(C.teal).text(company.name, M.left, fy, { width: W, align: 'center' });
-  const footer = company.letterhead_footer ||
-    [company.address, [company.zip, company.city, company.province && `(${company.province})`].filter(Boolean).join(' '),
-      company.vat_number && `P.IVA ${company.vat_number}`].filter(Boolean).join(', ');
-  doc.font('R').fontSize(7.5).fillColor(C.teal).text(footer, M.left, fy + 10, { width: W, align: 'center', lineGap: 1 });
-}
+// Carta intestata (v0.99.51, CEO 03/12/2026): la disegna la funzione unica della Suite (lib/cartaPdf.js). Per Toscana Diagnostica è la
+// carta di luglio 2026; per un'altra azienda di Cash, stessa disposizione con il suo logo e i suoi dati societari.
+export function letterhead(doc, company) { cartaIntestata(doc, { company, margine: 20 }); }
 
 export async function buildSlipPdf({ report, company, site, number, revision, processedBy, processedAt }) {
   const doc = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: false, bufferPages: true,

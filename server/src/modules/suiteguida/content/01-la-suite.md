@@ -23,6 +23,7 @@ La Suite TD è un unico luogo di lavoro digitale: riunisce gli strumenti con cui
 - **Medici e liberi professionisti**: portale personale in Room Planning.
 - **Responsabili di sede**: cassa, giacenze e ordini, auto-audit, segnalazione guasti, turni.
 - **Direzione e funzioni centrali**: Cockpit, Finance, Business Hub, Gestione del Personale, Amministrazione.
+- **Organismo di Vigilanza**: i componenti dell'Organismo previsto dal D.Lgs. 231/2001, anche esterni, con il widget dedicato in area Direzione.
 - **Clienti Service**: Portale Service con documenti, ordini di materiale, non conformità, circolari, ticket.
 - **Strutture ospitanti**: royalty della sede ospitata e rubrica dei contatti pubblici.
 

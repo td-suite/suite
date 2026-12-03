@@ -24,7 +24,7 @@ export default function Home({ u }) {
       </div>
       <div className="odv-doc">
         <Card title="Composizione" icon="users" actions={<Link className="btn sm ghost" to={`${base}/membri`}>Apri</Link>}>
-          {d.membri.map((m) => <div key={m.id} className="row" style={{ marginBottom: 8 }}><div><b>{m.nome}</b><div className="small muted">{m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro esterno'}{m.scadenza ? ` · in carica fino al ${itData(m.scadenza)}` : ''}</div></div></div>)}
+          {d.membri.map((m) => <div key={m.id} className="row" style={{ marginBottom: 8 }}><div><b>{m.nome}</b><div className="small muted">{m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro'}{m.scadenza ? ` · in carica fino al ${itData(m.scadenza)}` : ''}</div></div></div>)}
         </Card>
         <Card title="Documenti in vigore" icon="folder" actions={<Link className="btn sm ghost" to={`${base}/documenti`}>Apri</Link>}>
           {['MODELLO_231', 'CODICE_ETICO', 'REGOLAMENTO_ODV'].map((k) => { const x = d.documenti.find((y) => y.kind === k); return <div key={k} style={{ marginBottom: 8 }}><b>{KIND_DOC[k]}</b><div className="small muted">{x ? `${x.revisione ? `rev. ${x.revisione}` : 'caricato'}${x.data_doc ? ` del ${itData(x.data_doc)}` : ''}` : 'non ancora caricato'}</div></div>; })}

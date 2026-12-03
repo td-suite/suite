@@ -6,17 +6,21 @@ async function caricaPdf() {
 }
 async function caricaXlsx() { if (!XLSX) XLSX = await import('xlsx'); }
 import { TD_LOGO, durTxt } from '../planner/planner.jsx';
+import { testataCarta, cartaAlSalvataggio } from '../../../lib/cartaPdf.js';
 import { DAYS, DAYS_S, m2t, itDate } from './network.js';
 
 const P = [28, 80, 94], INK = [1, 33, 44];
 export async function mkDoc(title, sub) {
   await caricaPdf();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  doc.setFillColor(...P); doc.rect(0, 0, 297, 4, 'F');
-  try { doc.addImage(TD_LOGO, 'PNG', 12, 9, 44, 10, undefined, 'FAST'); } catch { /* logo assente */ }
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(...P); doc.text(title, 62, 14);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(80, 90, 95); doc.text(`${sub || ''}   ·   Room Planning · generato il ${new Date().toLocaleString('it-IT')}`, 62, 20);
-  return doc;
+  // Carta intestata di Toscana Diagnostica (v0.99.51): logo e contatti in testa, dati societari al piede di ogni pagina.
+  // Titolo e sottotitolo stanno tra il logo e i contatti, così il contenuto dei documenti parte dove partiva prima.
+  const t = testataCarta(doc, { margine: 12, compatta: true }); const x = t.logoFinoA + 6, larg = t.contattiDa - x - 4;
+  doc.setFont('helvetica', 'bold'); let corpo = 15; doc.setFontSize(corpo); while (corpo > 9 && doc.getTextWidth(String(title)) > larg) { corpo -= 0.5; doc.setFontSize(corpo); }
+  doc.setTextColor(...P); doc.text(String(title), x, 13);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(80, 90, 95);
+  doc.text(doc.splitTextToSize(`${sub ? `${sub}   ·   ` : ''}Room Planning · generato il ${new Date().toLocaleString('it-IT')}`, larg).slice(0, 2), x, 18.5);
+  return cartaAlSalvataggio(doc, { margine: 12, compatta: true });
 }
 // Foglio A4 verticale vuoto con gli strumenti per disegnarlo (v0.99.43: rendiconto compensi, lib/rendicontoPdf.js)
 export async function mkDocVerticale() {

@@ -10,7 +10,7 @@ export default function Membri({ u }) {
   const { data, error, reload } = useApi('/membri'); const toast = useToast();
   const [edit, setEdit] = useState(null); const [err, setErr] = useState(null); const [esito, setEsito] = useState(null);
   if (error) return <ErrorBox error={error} />; if (!data) return <Loading />;
-  const salva = async () => { setErr(null); try { const b = { ...edit, person_id: edit.person_id ?? null }; for (const k of ['id', 'ha_cv', 'cv_nome', 'cv_at', 'accesso']) delete b[k];
+  const salva = async () => { setErr(null); try { const b = { ...edit, person_id: edit.person_id ?? null }; for (const k of ['id', 'ha_cv', 'cv_nome', 'cv_at', 'accesso', 'anagrafica']) delete b[k]; b.person_id = b.person_id === '' ? null : b.person_id;
     for (const k of ['nominato_il', 'scadenza', 'cessato_il']) b[k] = b[k] ? String(b[k]).slice(0, 10) : '';
     if (edit.id) await api.put(`/membri/${edit.id}`, b); else await api.post('/membri', b); setEdit(null); toast('Membro salvato'); reload(); } catch (e) { setErr(e); } };
   const cv = async (m, file) => { if (!file) return; const fd = new FormData(); fd.append('file', file); try { await api.upload(`/membri/${m.id}/cv`, fd); toast('CV caricato'); reload(); } catch (e) { toast(e.message); } };
@@ -25,6 +25,7 @@ export default function Membri({ u }) {
             <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}><Badge tone={m.carica === 'PRESIDENTE' ? 'teal' : 'grey'}>{CARICA(m)}</Badge>{!m.attivo && <Badge tone="red">Cessato</Badge>}
               <Badge tone={m.accesso?.profilo === 'MEMBRO' ? 'green' : 'grey'}>{m.accesso?.profilo === 'MEMBRO' ? 'Accesso attivo' : m.accesso?.utente ? 'Utente senza profilo ODV' : 'Senza accesso'}</Badge></div>
             {m.qualifica && <div className="strong">{m.qualifica}</div>}
+            {m.anagrafica && <div className="small muted">Scheda collegata all'anagrafica{m.anagrafica.sede ? ` · ${m.anagrafica.sede}` : ''}{u.adminSuite && ['DIPENDENTE', 'LP', 'MEDICO', 'SANITARIO', 'TIROCINANTE'].includes(m.anagrafica.rapporto) ? <> · <a href={`/contracts/risorse/${m.anagrafica.person_id}`}>apri in Gestione del Personale</a></> : null}</div>}
             <div className="small muted">{m.email || 'email non indicata'}{m.telefono ? ` · ${m.telefono}` : ''}</div>
             <div className="small muted">{m.nominato_il ? `Nominato il ${itData(m.nominato_il)}` : 'Data di nomina non indicata'}{m.scadenza ? ` · in carica fino al ${itData(m.scadenza)}` : ''}</div>
             {m.profilo && <p className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>{m.profilo}</p>}

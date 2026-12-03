@@ -20,7 +20,8 @@ export const COLS_MEMBRO = `id, cognome, nome, tipo, carica, email, telefono, qu
 export async function contesto(req) {
   if (req.odvCtx) return req.odvCtx;
   const su = req.suiteUser || req.user; const email = String(su.email || '').toLowerCase();
-  const membro = await one(`SELECT ${COLS_MEMBRO} FROM membri WHERE attivo AND lower(email)=$1`, [email]);
+  // membro = stessa email oppure stessa persona dell'anagrafica (v0.99.51: le schede dei membri sono collegate all'anagrafica)
+  const membro = await one(`SELECT ${COLS_MEMBRO} FROM membri WHERE attivo AND (lower(email)=$1 OR (person_id IS NOT NULL AND person_id=$2)) ORDER BY (lower(email)=$1) DESC LIMIT 1`, [email, su.person_id || null]);
   const profilo = req.moduleUser?.role || 'DIREZIONE';
   const isMembro = Boolean(membro) || (profilo === 'MEMBRO' && !su.vedi_come);
   const titolare = su.level === 'OWNER';
