@@ -22,7 +22,7 @@ export default function mount(app) {
   r.get('/state', ah(async (req, res) => {
     const st = await getModuleState(KEY); const c = await contesto(req);
     res.json({ mode: st.mode, user: { id: req.user.id, email: c.email, full_name: c.nome, role: c.profilo, isMembro: c.isMembro, membroId: c.membro?.id || null, direzione: c.direzione, titolare: c.titolare, adminSuite: c.adminSuite,
-      leggeVerbali: c.leggeVerbaliApprovati, casella: config.mailbox, segnalazioniUrl: config.segnalazioniUrl } });
+      leggeVerbali: c.leggeVerbaliApprovati, redige: c.redige, casella: config.mailbox, segnalazioniUrl: config.segnalazioniUrl } });
   }));
   r.get('/badges', ah(async (req, res) => {
     const c = await contesto(req);

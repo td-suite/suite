@@ -67,7 +67,7 @@ describe('Regole pure', () => {
 });
 
 describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
-  let S, o, db, m1, m2, m3; const id = {}; const PW = 'Membro-Odv-2026x!';
+  let S, o, dz, db, m1, m2, m3; const id = {}; const PW = 'Membro-Odv-2026x!';
   const uno = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   const OGGI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
   const up = async (cl, url, campi, nome = 'file.pdf', tipo = 'application/pdf') => { const fd = new FormData(); for (const [k, v] of Object.entries(campi)) fd.append(k, v); fd.append('file', new Blob([`%PDF-1.4 ${nome}`], { type: tipo }), nome);
@@ -90,6 +90,11 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
       const da = (await c.get('/api/auth/me')).j?.user?.consensi_da_accettare || []; if (da.length) await c.post('/api/consensi/accetta', { documenti: da }); return c;
     };
     [id.m1, id.m2, id.m3] = membri.map((m) => m.id);
+    // Direzione che non è il titolare della Suite (amministratore): legge solo i verbali approvati, non vede presenze né bozze
+    { const email = 'direzione.test@toscanadiagnostica.it';
+      await db.query(`INSERT INTO public.users (email, full_name, first_name, last_name, level, status, auth_provider, password_hash, must_change_password) VALUES ($1,'Direzione Test','Dora','Direzione','ADMIN','ACTIVE','LOCAL',$2,false)`, [email, await bcrypt.hash(PW, 4)]);
+      dz = client(S.base); const r = await dz.post('/api/auth/login', { email, password: PW }); if (r.s >= 300) throw new Error(`login direzione: ${r.s} ${r.text}`);
+      const da = (await dz.get('/api/auth/me')).j?.user?.consensi_da_accettare || []; if (da.length) await dz.post('/api/consensi/accetta', { documenti: da }); }
     m1 = await accedi(membri[0], 'scopesi@esempio.test'); m2 = await accedi(membri[1], 'pratovecchi@esempio.test'); m3 = await accedi(membri[2], 'cupelli@esempio.test');
   });
   after(async () => { await db?.end(); await S?.stop(); });
@@ -153,29 +158,34 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
   test('presenze: solo i membri; l\'esterno presente richiede il documento; la Direzione non vede presenze né documenti', async () => {
     const p = must(await m1.get(`/api/odv/riunioni/${id.r}`), 'riunione').partecipanti; const di = (c) => p.find((x) => x.cognome === c).id;
     const pres = [{ id: di('Scopesi'), presente: true }, { id: di('Pratovecchi'), presente: true, collegato: true }, { id: di('Cupelli'), presente: false, nota: 'assente giustificato' }, { id: di('Rossi'), presente: true }];
-    assert.equal((await o.put(`/api/odv/riunioni/${id.r}/presenze`, { presenze: pres })).s, 403);
+    assert.equal((await dz.put(`/api/odv/riunioni/${id.r}/presenze`, { presenze: pres })).s, 403);
     const no = await m1.put(`/api/odv/riunioni/${id.r}/presenze`, { presenze: [...pres, { id: id.est, presente: true }] });
     assert.equal(no.s, 400); assert.match(no.j.error, /Carlo Bianchi \(esterno\) indica il documento di identità/);
     const ok = must(await m1.put(`/api/odv/riunioni/${id.r}/presenze`, { presenze: [...pres, { id: id.est, presente: true, documento_tipo: 'Carta di identità', documento_numero: 'CA1234567' }], ora_inizio_effettiva: '10:05', ora_fine_effettiva: '11:50' }), 'presenze');
     assert.deepEqual([ok.stato, ok.ora_inizio_effettiva, ok.partecipanti.find((x) => x.id === id.est).documento_numero], ['SVOLTA', '10:05', 'CA1234567']);
-    const dir = must(await o.get(`/api/odv/riunioni/${id.r}`), 'riunione');
+    const dir = must(await dz.get(`/api/odv/riunioni/${id.r}`), 'riunione');
     assert.deepEqual([dir.riservato, dir.partecipanti.some((x) => x.presente != null || x.documento_numero), dir.partecipanti.some((x) => x.cognome === 'Bianchi')], [true, false, false], 'la Direzione vede convocati e invitati, non presenze, documenti e persone audite non invitate');
   });
 
   test('verbale: precompilato, chiuso e firmato dal redattore, approvato dagli altri due con giorno e ora; la Direzione legge solo quello approvato', async () => {
-    assert.equal((await o.post(`/api/odv/riunioni/${id.r}/verbale`, {})).s, 403);
+    assert.equal((await dz.post(`/api/odv/riunioni/${id.r}/verbale`, {})).s, 403);
     const v = must(await m1.post(`/api/odv/riunioni/${id.r}/verbale`, {}), 'verbale'); id.v = v.id;
     assert.deepEqual([v.stato, v.numero, v.contenuto.punti.map((x) => x.titolo)], ['BOZZA', 1, ['Esame dei flussi informativi', 'Piano di vigilanza 2027']]);
     const ai = await m1.post(`/api/odv/verbali/${id.v}/bozza-ai`, { appunti: 'x' }); assert.equal(ai.s, 400); assert.match(ai.j.error, /chiave Anthropic non è configurata/);
-    assert.equal((await o.post(`/api/odv/verbali/${id.v}/bozza-ai`, { appunti: 'x' })).s, 403);
+    assert.equal((await dz.post(`/api/odv/verbali/${id.v}/bozza-ai`, { appunti: 'x' })).s, 403);
     must(await m1.put(`/api/odv/verbali/${id.v}`, { contenuto: { ...v.contenuto, punti: v.contenuto.punti.map((x) => ({ ...x, discussione: 'Testo. [da completare: esito]', decisioni: '' })) } }), 'bozza con segnaposti');
     const seg = await m1.post(`/api/odv/verbali/${id.v}/chiudi`, {}); assert.equal(seg.s, 400); assert.match(seg.j.error, /restano parti "\[da completare"/);
     must(await m1.put(`/api/odv/verbali/${id.v}`, { contenuto: v.contenuto }), 'bozza vuota');
     const inc = await m1.post(`/api/odv/verbali/${id.v}/chiudi`, {}); assert.equal(inc.s, 400); assert.match(inc.j.error, /Manca la discussione di: Esame dei flussi informativi; Piano di vigilanza 2027/);
     const cont = { ...v.contenuto, punti: v.contenuto.punti.map((x, i) => ({ ...x, discussione: `Discussione del punto ${i + 1}.`, decisioni: i ? '' : 'L\'Organismo prende atto.' })) };
     must(await m2.put(`/api/odv/verbali/${id.v}`, { contenuto: cont }), 'bozza');
-    assert.deepEqual(must(await o.get('/api/odv/verbali'), 'archivio Direzione'), { riservato: false, solo_approvati: true, verbali: [], senza_verbale: [], bozza_ai: false });
-    assert.equal((await o.get(`/api/odv/verbali/${id.v}`)).s, 403, 'la bozza è riservata ai membri');
+    assert.deepEqual(must(await dz.get('/api/odv/verbali'), 'archivio Direzione'), { riservato: true, verbali: [] }, 'chi è Direzione ma non titolare non apre i verbali');
+    assert.equal((await dz.get(`/api/odv/verbali/${id.v}`)).s, 403, 'la bozza è riservata ai membri');
+    // v0.99.55: il titolare della Suite legge e scrive la bozza come un componente, ma non chiude né approva
+    { const b = must(await o.get(`/api/odv/verbali/${id.v}`), 'bozza al titolare'); assert.equal(b.sola_lettura, false);
+      assert.equal(must(await o.get('/api/odv/verbali'), 'archivio titolare').solo_approvati, false);
+      if (b.stato === 'BOZZA') { must(await o.put(`/api/odv/verbali/${id.v}`, { contenuto: b.contenuto }), 'il titolare salva la bozza'); assert.equal((await o.post(`/api/odv/verbali/${id.v}/chiudi`, {})).s, 403, 'la chiusura con firma resta di un componente'); }
+      assert.equal((await o.post(`/api/odv/verbali/${id.v}/approva`, { esito: 'APPROVATO' })).s, 403); }
     const ch = must(await m1.post(`/api/odv/verbali/${id.v}/chiudi`, {}), 'chiusura');
     assert.deepEqual([ch.stato, ch.firme.map((f) => [f.cognome, f.ruolo, Boolean(f.firmato_at)]), ch.email.destinatari.sort()], ['IN_APPROVAZIONE', [['Scopesi', 'REDATTORE', true], ['Cupelli', 'APPROVATORE', false], ['Pratovecchi', 'APPROVATORE', false]], ['cupelli@esempio.test', 'pratovecchi@esempio.test']]);
     assert.equal((await uno(`SELECT from_addr FROM public.email_log WHERE ref=$1 ORDER BY id DESC LIMIT 1`, [`odv:verbale:${id.v}`])).from_addr, 'odv@toscanadiagnostica.it');
@@ -188,7 +198,7 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.deepEqual([a3.stato, a3.firme.every((f) => f.firmato_at && f.esito === 'APPROVATO'), Boolean(a3.approvato_at)], ['APPROVATO', true, true]);
     const arch = must(await o.get('/api/odv/verbali'), 'archivio Direzione');
     assert.deepEqual(arch.verbali.map((x) => [x.id, x.stato, x.firme, x.firme_attese]), [[id.v, 'APPROVATO', 3, 3]]);
-    assert.equal(must(await o.get(`/api/odv/verbali/${id.v}`), 'verbale approvato').sola_lettura, true);
+    assert.equal((await dz.get(`/api/odv/verbali/${id.v}`)).s, 403); assert.equal(must(await o.get(`/api/odv/verbali/${id.v}`), 'verbale approvato al titolare').stato, 'APPROVATO');
     const f = await fetch(`${S.base}/api/odv/verbali/${id.v}/file.docx`, { headers: { cookie: o.cookie } }); assert.equal(f.status, 200);
     assert.equal((await m1.put(`/api/odv/riunioni/${id.r}`, { data: OGGI, ora_inizio: '09:00', odg: [] })).s, 400, 'riunione con verbale chiuso: non si modifica');
   });
@@ -203,6 +213,11 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.equal((await m3.post(`/api/odv/verbali/${v.id}/approva`, { esito: 'RESPINTO' })).s, 400, 'serve la modifica richiesta');
     const b = must(await m3.post(`/api/odv/verbali/${v.id}/approva`, { esito: 'RESPINTO', nota: 'Correggere il punto unico.' }), 'richiesta di modifica');
     assert.deepEqual([b.stato, b.firme, b.chiuso_at], ['BOZZA', [], null]);
+    // v0.99.55: senza l'email di un componente la convocazione non parte e la riunione non risulta convocata
+    { const pg = (await import('pg')).default; const d2 = new pg.Client({ connectionString: S.url }); await d2.connect();
+      await d2.query(`UPDATE odv.partecipanti SET email=NULL WHERE riunione_id=$1 AND membro_id=$2`, [r.id, id.m1]);
+      const no = await m2.post(`/api/odv/riunioni/${r.id}/convoca`, {}); assert.equal(no.s, 400); assert.match(JSON.stringify(no.j || no.b || no.text || ''), /manca l'email di Enrico Scopesi/);
+      assert.equal((await d2.query('SELECT convocata_at FROM odv.riunioni WHERE id=$1', [r.id])).rows[0].convocata_at, null); await d2.end(); }
     // v0.99.54: la scheda corretta dopo la creazione della riunione arriva ai partecipanti (email per la convocazione, carica)
     const scheda = { cognome: 'Scopesi', nome: 'Enrico', tipo: 'ESTERNO', carica: 'PRESIDENTE', qualifica: 'Avvocato', attivo: true };
     must(await o.put(`/api/odv/membri/${id.m1}`, { ...scheda, email: 'nuova.scopesi@esempio.test' }), 'email corretta');

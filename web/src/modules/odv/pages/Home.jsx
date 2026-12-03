@@ -12,7 +12,7 @@ export default function Home({ u }) {
   if (error) return <ErrorBox error={error} />; if (!d) return <Loading />;
   return (
     <div>
-      <PageHead title="Organismo di Vigilanza" icon="shield" sub={`D.Lgs. 231/2001 · ${u.isMembro ? 'accesso come componente dell\'Organismo' : 'accesso come Direzione: verbali in bozza, presenze e piano di vigilanza restano riservati ai membri'}`}
+      <PageHead title="Organismo di Vigilanza" icon="shield" sub={`D.Lgs. 231/2001 · ${u.isMembro ? 'accesso come componente dell\'Organismo' : u.redige ? 'accesso come titolare della Suite: presenze e verbali anche in redazione; chiusura con firma e approvazione ai componenti; piano di vigilanza riservato ai componenti' : 'accesso come Direzione: verbali in bozza, presenze e piano di vigilanza restano riservati ai membri'}`}
         actions={<a className="btn ghost" href={d.segnalazioni_url} target="_blank" rel="noopener noreferrer"><Icon name="external" />Canale segnalazioni</a>} />
       {d.da_approvare.length > 0 && <div className="odv-avviso">Hai {d.da_approvare.length === 1 ? 'un verbale' : `${d.da_approvare.length} verbali`} da approvare: {d.da_approvare.map((v) => <Link key={v.id} to={`${base}/verbali/${v.id}`} style={{ marginRight: 10 }}>n. {v.numero}/{v.anno}</Link>)}</div>}
       {d.mancanti.length > 0 && <div className="odv-avviso">Documenti ancora da caricare: {d.mancanti.map((k) => KIND_DOC[k]).join(', ')}. <Link to={`${base}/documenti`}>Caricali ora</Link></div>}

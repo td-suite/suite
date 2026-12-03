@@ -60,7 +60,7 @@ Membro: vede e fa tutto. Programma le riunioni, registra presenze e audizioni, r
 
 Direzione: gestisce i membri, i documenti e i flussi informativi, vede il calendario con convocati e invitati, legge i rilievi e scrive il riscontro. Non vede presenze, audizioni, verbali in bozza o in approvazione, piano di vigilanza e registro.
 
-Il titolare della Suite, oltre a quanto vede la Direzione, legge in sola lettura i verbali approvati e può programmare e convocare una riunione.
+Il titolare della Suite, oltre a quanto vede la Direzione, può programmare e convocare una riunione, registrare le presenze e redigere il verbale, anche con la bozza di Claude; legge tutti i verbali. La chiusura con firma e l'approvazione restano dei componenti dell'Organismo. Non vede piano di vigilanza e registro.
 
 ### Da ricordare
 La riservatezza serve all'autonomia dell'Organismo: bozze, presenze e verifiche restano ai suoi componenti.

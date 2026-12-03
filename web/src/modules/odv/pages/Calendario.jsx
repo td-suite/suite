@@ -56,12 +56,12 @@ function Riunione({ u, id, nuova, onClose, onCreata }) {
   const bloccata = r && r.verbale && r.verbale.stato && r.verbale.stato !== 'BOZZA';
   const s = (k, v) => setF((x) => ({ ...x, [k]: v })); const sOdg = (i, k, v) => setF((x) => ({ ...x, odg: x.odg.map((o, j) => (j === i ? { ...o, [k]: v } : o)) }));
   if (!f) return <Modal title="Riunione" onClose={onClose}>{err ? <ErrorBox error={err} /> : <Loading />}</Modal>;
-  const tabs = [{ value: 'dati', label: 'Dati e ordine del giorno' }, ...(r ? [{ value: 'invitati', label: `Convocati e invitati (${r.partecipanti.filter((p) => p.tipo === 'MEMBRO' || p.invitato).length})` }, ...(u.isMembro ? [{ value: 'presenze', label: 'Presenze e audizioni' }] : []), { value: 'convocazione', label: 'Convocazione' }] : [])];
+  const tabs = [{ value: 'dati', label: 'Dati e ordine del giorno' }, ...(r ? [{ value: 'invitati', label: `Convocati e invitati (${r.partecipanti.filter((p) => p.tipo === 'MEMBRO' || p.invitato).length})` }, ...(u.redige ? [{ value: 'presenze', label: 'Presenze e audizioni' }] : []), { value: 'convocazione', label: 'Convocazione' }] : [])];
   return (
     <Modal wide title={r ? `Riunione n. ${r.numero}/${r.anno} · ${itData(r.data)}` : `Nuova riunione · ${itData(f.data)}`} onClose={onClose}
       footer={<>{r && <Badge tone={STATO_R[r.stato][1]}>{STATO_R[r.stato][0]}</Badge>}<span className="spacer" />
-        {r && u.isMembro && r.stato !== 'ANNULLATA' && <button className="btn ghost" disabled={busy} onClick={async () => { const v = r.verbale?.id ? r.verbale : await fai(() => api.post(`/riunioni/${r.id}/verbale`, {})); if (v?.id) nav(`${base}/verbali/${v.id}`); }}><Icon name="doc" />{r.verbale?.id ? 'Apri il verbale' : 'Redigi il verbale'}</button>}
-        {r && !u.isMembro && r.verbale?.id && <button className="btn ghost" onClick={() => nav(`${base}/verbali/${r.verbale.id}`)}><Icon name="doc" />Apri il verbale approvato</button>}
+        {r && u.redige && r.stato !== 'ANNULLATA' && <button className="btn ghost" disabled={busy} onClick={async () => { const v = r.verbale?.id ? r.verbale : await fai(() => api.post(`/riunioni/${r.id}/verbale`, {})); if (v?.id) nav(`${base}/verbali/${v.id}`); }}><Icon name="doc" />{r.verbale?.id ? 'Apri il verbale' : 'Redigi il verbale'}</button>}
+        {r && !u.redige && r.verbale?.id && <button className="btn ghost" onClick={() => nav(`${base}/verbali/${r.verbale.id}`)}><Icon name="doc" />Apri il verbale approvato</button>}
         {r && gestisce && !r.verbale && r.stato !== 'ANNULLATA' && <button className="btn ghost" style={{ color: 'var(--red)' }} disabled={busy} onClick={() => window.confirm('Annullare la riunione?') && fai(async () => { await api.post(`/riunioni/${r.id}/stato`, { stato: 'ANNULLATA' }); await carica(r.id); }, 'Riunione annullata')}>Annulla la riunione</button>}
         {gestisce && tab === 'dati' && !bloccata && <button className="btn" disabled={busy} onClick={salva}>{r ? 'Salva' : 'Crea la riunione'}</button>}</>}>
       {err && <ErrorBox error={err} />}
@@ -117,7 +117,7 @@ function Aggiungi({ r, ricarica, fai, audizione, u }) {
         <Field label="Nome" required><input value={e.nome} onChange={(ev) => setE({ ...e, nome: ev.target.value })} /></Field>
         <Field label="Funzione o motivo"><input value={e.ruolo} onChange={(ev) => setE({ ...e, ruolo: ev.target.value })} /></Field>
         {!audizione && <Field label="Email (per la convocazione)"><input type="email" value={e.email} onChange={(ev) => setE({ ...e, email: ev.target.value })} /></Field>}
-        {u.isMembro && <><Field label="Documento di identità"><select value={e.documento_tipo} onChange={(ev) => setE({ ...e, documento_tipo: ev.target.value })}>{['Carta di identità', 'Passaporto', 'Patente di guida', 'Altro documento'].map((x) => <option key={x}>{x}</option>)}</select></Field>
+        {u.redige && <><Field label="Documento di identità"><select value={e.documento_tipo} onChange={(ev) => setE({ ...e, documento_tipo: ev.target.value })}>{['Carta di identità', 'Passaporto', 'Patente di guida', 'Altro documento'].map((x) => <option key={x}>{x}</option>)}</select></Field>
           <Field label="Numero del documento"><input value={e.documento_numero} onChange={(ev) => setE({ ...e, documento_numero: ev.target.value })} /></Field></>}
       </div>}
       <button className="btn sm" style={{ marginTop: 8 }} disabled={tipo === 'INTERNO' ? !p : !(e.cognome.trim() && e.nome.trim())} onClick={aggiungi}>Aggiungi</button>

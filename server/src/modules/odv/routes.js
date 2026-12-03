@@ -9,7 +9,7 @@ import { one as coreOne, many as coreMany, q as coreQ } from '../../db.js';
 import { ah, bad, forbidden, notFound, parse } from '../../lib/util.js';
 import { sendMail, layout } from '../../lib/mailer.js';
 import { config } from './config.js';
-import { contesto, soloMembri, registra, membriAttivi, COLS_MEMBRO, oggi, oraRoma, itData, itDataOra, dataEstesa, meseEsteso, nomeMembro } from './lib/core.js';
+import { contesto, soloMembri, chiRedige, registra, membriAttivi, COLS_MEMBRO, oggi, oraRoma, itData, itDataOra, dataEstesa, meseEsteso, nomeMembro } from './lib/core.js';
 import { documentoConvocazione, documentoVerbale, contenutoIniziale, titoloRiunione } from './lib/atti.js';
 import { generaBozza, applicaBozza, bozzaDisponibile, SEGNAPOSTO } from './lib/bozzaAi.js';
 import { datiReport, documentoReport, nomeReport, validoMese, mesePrecedente, SEZIONI_REPORT, cockpitFlussi } from './lib/report.js';
@@ -166,9 +166,9 @@ async function riunioneCompleta(id, c) {
   const x = await one(`SELECT ${COLS_R} FROM riunioni WHERE id=$1`, [id]); if (!x) throw notFound('Riunione non trovata');
   let p = await many(`SELECT id, tipo, membro_id, person_id, cognome, nome, ruolo, email, documento_tipo, documento_numero, invitato, presente, collegato, nota FROM partecipanti WHERE riunione_id=$1 ORDER BY (tipo='MEMBRO') DESC, id`, [id]);
   // la Direzione vede convocati e invitati, non le presenze né i documenti delle persone audite
-  if (!c.isMembro) p = p.filter((y) => y.tipo === 'MEMBRO' || y.invitato).map((y) => ({ ...y, presente: null, collegato: false, nota: null, documento_tipo: null, documento_numero: null }));
+  if (!c.redige) p = p.filter((y) => y.tipo === 'MEMBRO' || y.invitato).map((y) => ({ ...y, presente: null, collegato: false, nota: null, documento_tipo: null, documento_numero: null }));
   const v = await one('SELECT id, stato, numero, anno FROM verbali WHERE riunione_id=$1', [id]);
-  return { ...x, partecipanti: p, verbale: v && (c.isMembro || (c.leggeVerbaliApprovati && v.stato === 'APPROVATO')) ? v : (v ? { stato: v.stato } : null), riservato: !c.isMembro };
+  return { ...x, partecipanti: p, verbale: v && (c.redige || (c.leggeVerbaliApprovati && v.stato === 'APPROVATO')) ? v : (v ? { stato: v.stato } : null), riservato: !c.redige };
 }
 const gestisceRiunioni = async (req, _res, next) => { try { const c = await contesto(req); (c.isMembro || c.titolare) ? next() : next(forbidden('Le riunioni le gestiscono i membri dell\'Organismo di Vigilanza')); } catch (e) { next(e); } };
 r.get('/riunioni', ah(async (req, res) => {
@@ -224,7 +224,7 @@ r.post('/riunioni/:id/partecipanti', gestisceRiunioni, ah(async (req, res) => {
     cognome = p.last_name; nome = p.first_name; email = email || p.email;
   } else if (!cognome || !nome) throw bad('Per una persona esterna servono cognome e nome');
   const row = await one(`INSERT INTO partecipanti (riunione_id, tipo, person_id, cognome, nome, ruolo, email, documento_tipo, documento_numero, invitato) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-    [id, d.tipo, d.tipo === 'INTERNO' ? d.person_id : null, cognome, nome, ruolo, email, c.isMembro ? d.documento_tipo || null : null, c.isMembro ? d.documento_numero || null : null, d.invitato]);
+    [id, d.tipo, d.tipo === 'INTERNO' ? d.person_id : null, cognome, nome, ruolo, email, c.redige ? d.documento_tipo || null : null, c.redige ? d.documento_numero || null : null, d.invitato]);
   await registra(req, 'PARTECIPANTE_AGGIUNTO', 'riunione', id, { tipo: d.tipo, nome: `${nome} ${cognome}` }); res.status(201).json(row);
 }));
 r.delete('/riunioni/:id/partecipanti/:pid', gestisceRiunioni, ah(async (req, res) => {
@@ -232,7 +232,7 @@ r.delete('/riunioni/:id/partecipanti/:pid', gestisceRiunioni, ah(async (req, res
   if (!row) throw bad('I membri dell\'Organismo non si tolgono dalla riunione: se assenti, si registra l\'assenza'); res.json({ ok: true });
 }));
 // Presenze: i membri si cliccano; per gli esterni presenti serve il documento di identità
-r.put('/riunioni/:id/presenze', soloMembri, ah(async (req, res) => {
+r.put('/riunioni/:id/presenze', chiRedige, ah(async (req, res) => {
   const id = Number(req.params.id);
   const d = parse(z.object({ presenze: z.array(z.object({ id: z.coerce.number().int(), presente: z.boolean().nullable(), collegato: z.boolean().optional(), nota: testo(200), documento_tipo: testo(60), documento_numero: testo(60), ruolo: testo(200) })).max(80),
     ora_inizio_effettiva: ora.nullable().optional().or(z.literal('')), ora_fine_effettiva: ora.nullable().optional().or(z.literal('')) }), req.body);
@@ -263,6 +263,9 @@ r.post('/riunioni/:id/convoca', gestisceRiunioni, ah(async (req, res) => {
     const dest = [...new Set(p.filter((y) => (y.tipo === 'MEMBRO' || y.invitato) && y.email).map((y) => y.email.toLowerCase()))];
     const senza = p.filter((y) => (y.tipo === 'MEMBRO' || y.invitato) && !y.email).map((y) => `${y.nome} ${y.cognome}`);
     if (!dest.length) throw bad('Nessun destinatario con indirizzo email: completa le email dei membri');
+    // v0.99.55: una riunione non risulta "Convocata" se un componente dell'Organismo non può ricevere la convocazione
+    const membriSenza = p.filter((y) => y.tipo === 'MEMBRO' && !y.email).map((y) => `${y.nome} ${y.cognome}`);
+    if (membriSenza.length) throw bad(`Convocazione non inviata: manca l'email di ${membriSenza.join(', ')}. Completa la scheda in Componenti e riprova.`);
     const odg = (x.odg || []).map((o, i) => `<li>${esc(o.titolo)}${o.relatore ? ` <i>(relatore: ${esc(o.relatore)})</i>` : ''}</li>`).join('');
     const html = layout(`Convocazione · ${titoloRiunione(x)}`, `<p>È convocata la riunione dell'Organismo di Vigilanza di ${esc(config.societa)}.</p>
       <p><b>Data</b>: ${esc(dataEstesa(x.data))}, ore ${esc(x.ora_inizio)}<br><b>Luogo</b>: ${esc(x.luogo || 'da definire')}${x.collegamento ? `<br><b>Collegamento</b>: ${esc(x.collegamento)}` : ''}</p>
@@ -288,8 +291,8 @@ const COLS_V = `v.id, v.riunione_id, v.anno, v.numero, v.stato, v.redatto_da, v.
 const firmeDi = (id) => many(`SELECT f.membro_id, f.ruolo, f.esito, f.firmato_at, f.nota, m.cognome, m.nome, m.carica FROM verbale_firme f JOIN membri m ON m.id=f.membro_id WHERE f.verbale_id=$1 ORDER BY (f.ruolo='REDATTORE') DESC, m.cognome`, [id]);
 async function verbaleCompleto(id, c) {
   const v = await one(`SELECT ${COLS_V}, v.contenuto FROM verbali v JOIN riunioni r ON r.id=v.riunione_id WHERE v.id=$1`, [id]); if (!v) throw notFound('Verbale non trovato');
-  if (!c.isMembro && !(c.leggeVerbaliApprovati && v.stato === 'APPROVATO')) throw forbidden('Il verbale è riservato ai membri dell\'Organismo di Vigilanza');
-  return { ...v, firme: await firmeDi(id), sola_lettura: !c.isMembro };
+  if (!c.redige && !(c.leggeVerbaliApprovati && v.stato === 'APPROVATO')) throw forbidden('Il verbale è riservato ai membri dell\'Organismo di Vigilanza');
+  return { ...v, firme: await firmeDi(id), sola_lettura: !c.redige };
 }
 async function rigenera(id) {
   const v = await one('SELECT * FROM verbali WHERE id=$1', [id]);
@@ -304,13 +307,13 @@ r.get('/verbali', ah(async (req, res) => {
   const c = await contesto(req);
   if (!c.leggeVerbaliApprovati) return res.json({ riservato: true, verbali: [] });
   const rows = await many(`SELECT ${COLS_V}, (SELECT count(*)::int FROM verbale_firme f WHERE f.verbale_id=v.id AND f.firmato_at IS NOT NULL AND f.esito='APPROVATO') AS firme, (SELECT count(*)::int FROM verbale_firme f WHERE f.verbale_id=v.id) AS firme_attese
-    FROM verbali v JOIN riunioni r ON r.id=v.riunione_id ${c.isMembro ? '' : `WHERE v.stato='APPROVATO'`} ORDER BY r.data DESC, v.numero DESC`);
+    FROM verbali v JOIN riunioni r ON r.id=v.riunione_id ${c.redige ? '' : `WHERE v.stato='APPROVATO'`} ORDER BY r.data DESC, v.numero DESC`);
   // per i membri: le riunioni svolte o di oggi che non hanno ancora un verbale
-  const senza = c.isMembro ? await many(`SELECT r.id, r.anno, r.numero, r.data::text AS data, r.ora_inizio, r.stato FROM riunioni r WHERE r.stato <> 'ANNULLATA' AND r.data <= $1::date AND NOT EXISTS (SELECT 1 FROM verbali v WHERE v.riunione_id=r.id) ORDER BY r.data DESC`, [oggi()]) : [];
-  res.json({ riservato: false, solo_approvati: !c.isMembro, verbali: rows, senza_verbale: senza, bozza_ai: bozzaDisponibile() });
+  const senza = c.redige ? await many(`SELECT r.id, r.anno, r.numero, r.data::text AS data, r.ora_inizio, r.stato FROM riunioni r WHERE r.stato <> 'ANNULLATA' AND r.data <= $1::date AND NOT EXISTS (SELECT 1 FROM verbali v WHERE v.riunione_id=r.id) ORDER BY r.data DESC`, [oggi()]) : [];
+  res.json({ riservato: false, solo_approvati: !c.redige, verbali: rows, senza_verbale: senza, bozza_ai: bozzaDisponibile() });
 }));
 r.get('/verbali/:id', ah(async (req, res) => res.json(await verbaleCompleto(Number(req.params.id), await contesto(req)))));
-r.post('/riunioni/:id/verbale', soloMembri, ah(async (req, res) => {
+r.post('/riunioni/:id/verbale', chiRedige, ah(async (req, res) => {
   const c = await contesto(req); const rid = Number(req.params.id);
   const x = await one(`SELECT ${COLS_R} FROM riunioni WHERE id=$1`, [rid]); if (!x) throw notFound(); if (x.stato === 'ANNULLATA') throw bad('Riunione annullata');
   const gia = await one('SELECT id FROM verbali WHERE riunione_id=$1', [rid]); if (gia) return res.json(await verbaleCompleto(gia.id, c));
@@ -319,7 +322,7 @@ r.post('/riunioni/:id/verbale', soloMembri, ah(async (req, res) => {
 }));
 const contenutoSchema = z.object({ premessa: z.string().max(8000).default(''), varie: z.string().max(8000).default(''), chiusura: z.string().max(4000).default(''),
   punti: z.array(z.object({ titolo: z.string().min(1).max(300), relatore: z.string().max(120).default(''), discussione: z.string().max(20000).default(''), decisioni: z.string().max(10000).default('') })).max(40) });
-r.put('/verbali/:id', soloMembri, ah(async (req, res) => {
+r.put('/verbali/:id', chiRedige, ah(async (req, res) => {
   const c = await contesto(req); const id = Number(req.params.id); const d = parse(contenutoSchema, req.body?.contenuto);
   const v = await one('SELECT stato FROM verbali WHERE id=$1', [id]); if (!v) throw notFound(); if (v.stato !== 'BOZZA') throw bad('Il verbale è chiuso: non si modifica più');
   await q('UPDATE verbali SET contenuto=$2, redatto_da=coalesce(redatto_da, $3), updated_at=now() WHERE id=$1', [id, JSON.stringify(d), c.membro?.id || null]);
@@ -327,7 +330,7 @@ r.put('/verbali/:id', soloMembri, ah(async (req, res) => {
 }));
 // Bozza con Claude: dagli appunti del redattore, un testo per ogni punto dell'ordine del giorno. Riempie i campi vuoti; non salva nulla
 // di definitivo (resta una bozza da rileggere) e non scrive ciò che gli appunti non dicono.
-r.post('/verbali/:id/bozza-ai', soloMembri, ah(async (req, res) => {
+r.post('/verbali/:id/bozza-ai', chiRedige, ah(async (req, res) => {
   const c = await contesto(req); const id = Number(req.params.id);
   const d = parse(z.object({ appunti: z.string().max(30000).default(''), sovrascrivi: z.boolean().default(false), contenuto: contenutoSchema.optional() }), req.body);
   if (!bozzaDisponibile()) throw bad('La bozza automatica non è disponibile: la chiave Anthropic non è configurata (Amministrazione > Impostazioni > Claude)');

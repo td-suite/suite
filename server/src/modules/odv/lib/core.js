@@ -27,10 +27,14 @@ export async function contesto(req) {
   const titolare = su.level === 'OWNER';
   const ctx = { email, nome: su.full_name || email, suiteUserId: su.id, profilo: isMembro ? 'MEMBRO' : 'DIREZIONE', isMembro, membro, titolare,
     direzione: !isMembro || titolare || su.level === 'ADMIN', adminSuite: su.level === 'OWNER' || su.level === 'ADMIN',
-    leggeVerbaliApprovati: isMembro || titolare };
+    leggeVerbaliApprovati: isMembro || titolare,
+    // v0.99.55 (CEO, 03/12/2026: "Abilita anche me"): il titolare della Suite registra le presenze e redige i verbali come i componenti.
+    // Chiusura con firma e approvazione restano dei componenti dell'Organismo.
+    redige: isMembro || titolare };
   req.odvCtx = ctx; return ctx;
 }
 export const soloMembri = async (req, _res, next) => { try { (await contesto(req)).isMembro ? next() : next(forbidden('Sezione riservata ai membri dell\'Organismo di Vigilanza')); } catch (e) { next(e); } };
+export const chiRedige = async (req, _res, next) => { try { (await contesto(req)).redige ? next() : next(forbidden('Presenze e verbali li gestiscono i componenti dell\'Organismo di Vigilanza e il titolare della Suite')); } catch (e) { next(e); } };
 export const membriODirezione = async (req, _res, next) => { try { await contesto(req); next(); } catch (e) { next(e); } };
 
 export async function registra(req, azione, entita = null, entitaId = null, dettaglio = null) {

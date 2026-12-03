@@ -62,3 +62,6 @@ Convocazione, verbale e report mensile escono sulla carta intestata di Toscana D
 ## Test
 
 `server/test/odv.test.mjs` (12 prove): profili, accesso del membro esterno, documenti e revisioni, riunione con invitati e convocazione, presenze e riservatezza, verbale con firma e approvazioni, richiesta di modifica, report con note e invio, piano e rilievi, lettura di tutte le sezioni del report sugli schemi veri.
+
+v0.99.55 (CEO, 03/12/2026: "Abilita anche me"): il titolare della Suite (`contesto().redige`) registra le presenze, apre e scrive il verbale e usa la bozza con Claude; legge anche bozze e verbali in approvazione. Chiusura con firma e approvazione restano dei componenti (`soloMembri`). Chi è Direzione senza essere titolare resta escluso. La convocazione non parte se a un componente manca l'email (prima partiva verso i soli indirizzi presenti e la riunione risultava "Convocata").
+v0.99.54: i componenti tra i partecipanti seguono la scheda finché il verbale non è approvato (`allineaPartecipanti`, migrazione 003).
