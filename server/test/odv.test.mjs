@@ -137,6 +137,16 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.deepEqual(must(await o.get('/api/odv/home'), 'home').mancanti, ['CODICE_ETICO']);
   });
 
+  test('documenti: la Direzione corregge i dati senza ricaricare il file; la correzione va nel registro; i membri non possono', async () => {
+    const doc = must(await o.get('/api/odv/documenti'), 'documenti').find((d) => d.kind === 'MODELLO_231' && d.corrente);
+    const r = must(await o.put(`/api/odv/documenti/${doc.id}`, { titolo: doc.titolo, revisione: '01', data_doc: '2026-12-03', approvato_da: 'CdA del 31/07/2026', note: '' }), 'correzione');
+    assert.equal(r.cambi.approvato_da.a, 'CdA del 31/07/2026');
+    const dopo = must(await o.get('/api/odv/documenti'), 'documenti').find((d) => d.id === doc.id);
+    assert.deepEqual([dopo.revisione, dopo.data_doc, dopo.approvato_da, dopo.nome, dopo.bytes], ['01', '2026-12-03', 'CdA del 31/07/2026', doc.nome, doc.bytes]);
+    assert.equal((await m2.put(`/api/odv/documenti/${doc.id}`, { titolo: 'x x' })).s, 403);
+    assert.ok(must(await m1.get('/api/odv/registro'), 'registro').some((x) => x.azione === 'DOCUMENTO_DATI_MODIFICATI'));
+  });
+
   test('riunione: membri convocati di diritto, invitati interni dall\'elenco ed esterni con documento, convocazione da odv@', async () => {
     const r = must(await o.post('/api/odv/riunioni', { data: OGGI, ora_inizio: '10:00', ora_fine: '12:00', luogo: 'Direzione Generale, Firenze', modalita: 'MISTA', collegamento: 'https://teams.esempio.test/odv', tipo: 'ORDINARIA',
       odg: [{ titolo: 'Esame dei flussi informativi', relatore: 'Enrico Scopesi' }, { titolo: 'Piano di vigilanza 2027' }] }), 'riunione');

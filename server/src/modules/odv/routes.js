@@ -168,6 +168,18 @@ r.post('/documenti', upload.single('file'), ah(async (req, res) => {
   await registra(req, 'DOCUMENTO_CARICATO', 'documento', row.id, { kind: d.kind, titolo: d.titolo, revisione: d.revisione || null, file: req.file.originalname }); res.status(201).json(row);
 }));
 r.get('/documenti/:id/file', ah(async (req, res) => { const d = await one('SELECT file, nome, mime FROM documenti WHERE id=$1', [Number(req.params.id)]); if (!d) throw notFound(); invia(res, d.file, d.mime || 'application/octet-stream', d.nome); }));
+// Correzione dei dati di un documento già caricato (titolo, revisione, data, approvazione, note), senza ricaricare il file (v0.99.60).
+// Resta nel registro chi ha cambiato cosa.
+r.put('/documenti/:id', direzione, ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const d = parse(z.object({ titolo: z.string().min(2).max(200), revisione: testo(40), data_doc: iso.nullable().optional().or(z.literal('')), approvato_da: testo(200), note: testo(1000) }), req.body);
+  const prima = await one('SELECT titolo, revisione, data_doc::text AS data_doc, approvato_da, note FROM documenti WHERE id=$1', [id]); if (!prima) throw notFound();
+  const dopo = { titolo: d.titolo.trim(), revisione: d.revisione || null, data_doc: d.data_doc || null, approvato_da: d.approvato_da || null, note: d.note || null };
+  await q('UPDATE documenti SET titolo=$2, revisione=$3, data_doc=$4, approvato_da=$5, note=$6 WHERE id=$1', [id, dopo.titolo, dopo.revisione, dopo.data_doc, dopo.approvato_da, dopo.note]);
+  const cambi = Object.fromEntries(Object.keys(dopo).filter((k) => (prima[k] || null) !== dopo[k]).map((k) => [k, { da: prima[k] || null, a: dopo[k] }]));
+  await registra(req, 'DOCUMENTO_DATI_MODIFICATI', 'documento', id, cambi);
+  res.json({ id, cambi });
+}));
 r.delete('/documenti/:id', direzione, ah(async (req, res) => {
   const d = await one('SELECT id, kind, titolo, corrente FROM documenti WHERE id=$1', [Number(req.params.id)]); if (!d) throw notFound();
   if (d.corrente && ['MODELLO_231', 'CODICE_ETICO', 'REGOLAMENTO_ODV'].includes(d.kind)) throw bad('La revisione in vigore non si elimina: carica la nuova revisione, questa passa in archivio');
