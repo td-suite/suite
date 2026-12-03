@@ -1,0 +1,12 @@
+export const itData = (d) => { const s = String(d || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : ''; };
+export const itDataOra = (d) => (d ? new Date(d).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+export const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+export const meseEsteso = (mk) => (mk ? `${MESI[Number(mk.slice(5, 7)) - 1]} ${mk.slice(0, 4)}` : '');
+export const oggi = () => new Date().toLocaleDateString('sv-SE');
+export const nomeM = (m) => `${m.nome} ${m.cognome}`.trim();
+export const CARICA = (m) => (m.carica === 'PRESIDENTE' ? 'Presidente' : m.tipo === 'INTERNO' ? 'Membro interno' : 'Membro esterno');
+export const STATO_R = { PIANIFICATA: ['Pianificata', 'grey'], CONVOCATA: ['Convocata', 'blue'], SVOLTA: ['Svolta', 'green'], ANNULLATA: ['Annullata', 'red'] };
+export const STATO_V = { BOZZA: ['Bozza', 'grey'], IN_APPROVAZIONE: ['In approvazione', 'blue'], APPROVATO: ['Approvato', 'green'] };
+export const MODALITA = { PRESENZA: 'In presenza', REMOTO: 'Da remoto', MISTA: 'Presenza e remoto' };
+export const KIND_DOC = { MODELLO_231: 'Modello 231', CODICE_ETICO: 'Codice etico', REGOLAMENTO_ODV: 'Regolamento dell\'ODV', NOMINA: 'Atti di nomina', ALTRO: 'Altri documenti' };
+export const apri = (url) => window.open(url, '_blank', 'noopener');

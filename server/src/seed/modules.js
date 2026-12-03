@@ -106,6 +106,10 @@ export const MODULES = [
     profiles: [P('LAB', 'Laboratorio'), P('QUALITA', 'Qualità'), P('VIEWER', 'Consultazione')] },
   // Audit SGI (29/10/2026): auto-audit mensili delle sedi (Site Manager, con verifica di Qualità/Retail/AD), audit interni, audit di
   // terze parti, audit ISO 37001 sui partner, sintesi con Claude. Solo con grant (open_to_all FALSE); "AD" = Owner della Suite.
+  // v0.99.49 (CEO, 03/12/2026): Organismo di Vigilanza ex D.Lgs. 231/2001. MEMBRO = componente dell'ODV (tutto); DIREZIONE = gestione di membri,
+  // documenti e flussi informativi, senza i contenuti riservati (Owner e Admin della Suite entrano con questo profilo)
+  { key: 'odv', area: 'DIREZIONE', name: 'Organismo di Vigilanza', tagline: 'Modello 231, riunioni, verbali e flussi informativi', icon: 'shield', kind: 'LEGACY', legacy_url: null, sort_order: 40, scope_type: null, open_to_all: false,
+    profiles: [P('MEMBRO', 'Membro dell\'Organismo di Vigilanza (riunioni, verbali, vigilanza)'), P('DIREZIONE', 'Direzione (membri, documenti, flussi informativi; verbali approvati solo al titolare)')] },
   { key: 'audit', area: 'HQS', name: 'Audit SGI', tagline: 'Auto-audit, audit interni e partner', icon: 'audit', kind: 'LEGACY', legacy_url: null, sort_order: 15, scope_type: 'SITE', open_to_all: false,
     profiles: [P('ADMIN', 'Amministratore'), P('QUALITA', 'Qualità'), P('AUDITOR', 'Auditor (Retail, Service, MDL)'), P('SITE', 'Site manager', true), P('VIEWER', 'Consultazione')] },
 
