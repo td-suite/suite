@@ -203,6 +203,12 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.equal((await m3.post(`/api/odv/verbali/${v.id}/approva`, { esito: 'RESPINTO' })).s, 400, 'serve la modifica richiesta');
     const b = must(await m3.post(`/api/odv/verbali/${v.id}/approva`, { esito: 'RESPINTO', nota: 'Correggere il punto unico.' }), 'richiesta di modifica');
     assert.deepEqual([b.stato, b.firme, b.chiuso_at], ['BOZZA', [], null]);
+    // v0.99.54: la scheda corretta dopo la creazione della riunione arriva ai partecipanti (email per la convocazione, carica)
+    const scheda = { cognome: 'Scopesi', nome: 'Enrico', tipo: 'ESTERNO', carica: 'PRESIDENTE', qualifica: 'Avvocato', attivo: true };
+    must(await o.put(`/api/odv/membri/${id.m1}`, { ...scheda, email: 'nuova.scopesi@esempio.test' }), 'email corretta');
+    const dopo = must(await m2.get(`/api/odv/riunioni/${r.id}`), 'riunione').partecipanti.find((x) => x.membro_id === id.m1);
+    assert.deepEqual([dopo.email, dopo.ruolo], ['nuova.scopesi@esempio.test', 'Presidente']);
+    must(await o.put(`/api/odv/membri/${id.m1}`, { ...scheda, email: 'scopesi@esempio.test' }), 'email ripristinata');
   });
 
   test('flussi informativi: report mensile con le sezioni, note della Direzione, invio da odv@ ai membri; report automatico una volta sola', async () => {

@@ -58,13 +58,13 @@ async function collegaAnagrafica(req, m) {
   if (!m.person_id) {
     let p = m.email ? await coreMany(`SELECT id FROM people WHERE lower(email)=lower($1) OR id IN (SELECT person_id FROM users WHERE lower(email)=lower($1) AND person_id IS NOT NULL)`, [m.email]) : [];
     if (p.length !== 1) p = await coreMany(`SELECT id FROM people WHERE status='ATTIVO' AND lower(btrim(last_name))=lower(btrim($1)) AND lower(btrim(first_name))=lower(btrim($2))`, [m.cognome, m.nome]);
-    if (p.length === 1) { m.person_id = p[0].id; await q('UPDATE membri SET person_id=$2, updated_at=now() WHERE id=$1', [m.id, m.person_id]); await registra(req, 'MEMBRO_COLLEGATO_ANAGRAFICA', 'membro', m.id, { persona: m.person_id }); }
+    if (p.length === 1) { m.person_id = p[0].id; await q('UPDATE membri SET person_id=$2, updated_at=now() WHERE id=$1', [m.id, m.person_id]); await allineaPartecipanti(m.id); await registra(req, 'MEMBRO_COLLEGATO_ANAGRAFICA', 'membro', m.id, { persona: m.person_id }); }
   }
   if (!m.person_id) return null;
   const p = await coreOne(`SELECT p.id, p.email, p.phone, p.job_title, p.kind, p.status, s.name AS sede, (SELECT u.email FROM users u WHERE u.person_id=p.id AND u.status='ACTIVE' ORDER BY u.id LIMIT 1) AS email_utente FROM people p LEFT JOIN sites s ON s.id=p.site_id WHERE p.id=$1`, [m.person_id]);
   if (!p) return null;
   const nuovi = { email: m.email || p.email_utente || p.email || null, telefono: m.telefono || p.phone || null, qualifica: m.qualifica || p.job_title || null };
-  if (nuovi.email !== m.email || nuovi.telefono !== m.telefono || nuovi.qualifica !== m.qualifica) { await q('UPDATE membri SET email=$2, telefono=$3, qualifica=$4, updated_at=now() WHERE id=$1', [m.id, nuovi.email ? String(nuovi.email).toLowerCase() : null, nuovi.telefono, nuovi.qualifica]); Object.assign(m, nuovi); }
+  if (nuovi.email !== m.email || nuovi.telefono !== m.telefono || nuovi.qualifica !== m.qualifica) { await q('UPDATE membri SET email=$2, telefono=$3, qualifica=$4, updated_at=now() WHERE id=$1', [m.id, nuovi.email ? String(nuovi.email).toLowerCase() : null, nuovi.telefono, nuovi.qualifica]); await allineaPartecipanti(m.id); Object.assign(m, nuovi); }
   const u = await accessoMembro(m);
   if (u && u.status === 'ACTIVE' && u.profilo !== 'MEMBRO' && m.tipo === 'INTERNO' && m.attivo && c.adminSuite) {
     if (u.profilo) await coreQ(`UPDATE grants SET profile='MEMBRO', proposed=FALSE, updated_at=now() WHERE user_id=$1 AND module_key='odv'`, [u.id]); else await coreQ(`INSERT INTO grants (user_id, module_key, profile, created_by) VALUES ($1,'odv','MEMBRO',$2)`, [u.id, c.suiteUserId]);
@@ -77,6 +77,13 @@ r.get('/membri', ah(async (req, res) => {
   for (const m of rows) { m.anagrafica = await collegaAnagrafica(req, m).catch((e) => { console.warn('[odv] collegamento anagrafica:', e.message); return null; }); const u = await accessoMembro(m); m.accesso = u ? { utente: true, attivo: u.status === 'ACTIVE', profilo: u.profilo || null } : { utente: false }; }
   res.json(rows);
 }));
+// I componenti tra i partecipanti delle riunioni seguono la scheda (email, nome, carica) finché il verbale non è approvato (v0.99.54).
+const allineaPartecipanti = (membroId) => q(`UPDATE partecipanti p SET email = m.email, cognome = m.cognome, nome = m.nome, person_id = m.person_id,
+       ruolo = CASE WHEN m.carica = 'PRESIDENTE' THEN 'Presidente' WHEN m.tipo = 'INTERNO' THEN 'Membro interno' ELSE 'Membro' END
+  FROM membri m
+ WHERE p.tipo = 'MEMBRO' AND p.membro_id = m.id
+   AND NOT EXISTS (SELECT 1 FROM verbali v WHERE v.riunione_id = p.riunione_id AND v.stato = 'APPROVATO')
+   AND m.id = $1`, [membroId]);
 const salvaMembro = async (req, id) => {
   const d = parse(membroSchema, req.body); const v = (x) => (x === '' || x == null ? null : x);
   const email = v(d.email) ? String(d.email).toLowerCase() : null;
@@ -85,6 +92,7 @@ const salvaMembro = async (req, id) => {
   const row = id ? await one(`UPDATE membri SET cognome=$1, nome=$2, tipo=$3, carica=$4, email=$5, telefono=$6, qualifica=$7, profilo=$8, person_id=$9, nominato_il=$10, scadenza=$11, attivo=$12, cessato_il=$13, updated_at=now() WHERE id=$14 RETURNING id`, [...vals, id])
     : await one(`INSERT INTO membri (cognome, nome, tipo, carica, email, telefono, qualifica, profilo, person_id, nominato_il, scadenza, attivo, cessato_il) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, vals);
   if (!row) throw notFound();
+  await allineaPartecipanti(row.id);
   await registra(req, id ? 'MEMBRO_MODIFICATO' : 'MEMBRO_AGGIUNTO', 'membro', row.id, { nome: `${d.nome} ${d.cognome}`, carica: d.carica, attivo: d.attivo });
   return row;
 };

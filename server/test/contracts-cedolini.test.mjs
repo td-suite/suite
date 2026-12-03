@@ -70,7 +70,9 @@ describe('Simulazione dei cedolini del mese: elenco, XLSX e PDF', { skip: SALTA 
     const bx = Buffer.from(await x.arrayBuffer()); assert.equal(bx.subarray(0, 2).toString(), 'PK');
     const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook(); await wb.xlsx.load(bx);
     const t = []; wb.worksheets[0].eachRow((row) => t.push(row.values.slice(1).map((v) => String(v ?? '')).join('|')));
-    assert.ok(t.some((l) => /NETTO IN BUSTA/.test(l) && /F24/.test(l))); assert.ok(t.some((l) => l.startsWith('Cedolinotest Carla|Tempo indeterminato|3|28000|14|intero|2000|')));
+    assert.ok(t.some((l) => /NETTO IN BUSTA/.test(l) && /F24/.test(l))); // lordo del mese: 2.000 € (28.000 / 14), più la tredicesima a dicembre e la quattordicesima a giugno (v0.99.53: la prova non dipende dal mese in cui gira)
+    const meseOra = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date()).slice(5, 7)); const lordoAtteso = 2000 * (meseOra === 12 || meseOra === 6 ? 2 : 1);
+    assert.ok(t.some((l) => l.startsWith(`Cedolinotest Carla|Tempo indeterminato|3|28000|14|intero|${lordoAtteso}|`)), t.find((l) => l.startsWith('Cedolinotest')));
     assert.ok(t.some((l) => l.startsWith('Totale|')));
     const p = await fetch(`${S.base}/api/contracts/stats/cedolini.pdf`, { headers: { cookie: O.cookie } });
     assert.equal(p.status, 200); assert.equal(p.headers.get('content-type'), 'application/pdf');

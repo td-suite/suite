@@ -181,7 +181,8 @@ describe('Etichette, migrazione 017, pivot e consumo dai campioni (database, fix
     const c = await M.sl.consumptionByArticle(-ID.org, 3);
     assert.equal(c.fonte, 'CAMPIONI');
     const v = c.map.get(ID.viola);
-    assert.deepEqual([v.fonte, v.months], ['CAMPIONI', 2]); assert.ok(v.giorni >= 27 && v.giorni <= 62);
+    // i mesi osservati dipendono dal giorno in cui gira la prova: dal primo campione (il 5 del mese scorso) a oggi (v0.99.53)
+    assert.deepEqual([v.fonte, v.months], ['CAMPIONI', Math.max(1, Math.round(v.giorni / 30.44))]); assert.ok(v.giorni >= 27 && v.giorni <= 62);
     const alMese = (n) => Math.round((n / (v.giorni / 30.44)) * 100) / 100;
     assert.deepEqual([v.units, v.packs], [alMese(3), Math.round((3 / (v.giorni / 30.44) / 100) * 100) / 100], '3 provette nei giorni osservati dal primo campione, riportati al mese');
     // con esami × correlazione sarebbero (E1 2 + E2 1 + E3 1 + E1 1 + E2 1) / 2 = 3: sovrastima
