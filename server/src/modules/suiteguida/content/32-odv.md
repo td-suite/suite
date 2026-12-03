@@ -40,7 +40,7 @@ validazione: Documentazione del widget v0.99.51 (docs/ODV.md), recepita nel Manu
 Ai componenti dell'Organismo di Vigilanza, interni ed esterni, e alla Direzione per la parte organizzativa e per i flussi informativi.
 
 ### Come si apre
-Dalla Home, area Direzione, tessera Organismo di Vigilanza. È riservato: lo vede solo chi ha un profilo assegnato. Un membro esterno riceve l'accesso dalla pagina Membri, con il pulsante "Crea l'accesso". Un membro interno che ha già un utente della Suite viene collegato alla propria scheda dell'anagrafica e riceve il profilo senza altri passaggi.
+Dalla Home, area Direzione, tessera Organismo di Vigilanza. Lo vede tutto il personale, in sola consultazione; il lavoro dell'Organismo resta riservato a chi ha un profilo assegnato. Un membro esterno riceve l'accesso dalla pagina Membri, con il pulsante "Crea l'accesso". Un membro interno che ha già un utente della Suite viene collegato alla propria scheda dell'anagrafica e riceve il profilo senza altri passaggi.
 
 ### Da ricordare
 Chi non ha il profilo non vede la tessera e non può aprire l'indirizzo.
@@ -59,6 +59,8 @@ validazione: Documentazione del widget v0.99.51 (docs/ODV.md), recepita nel Manu
 Membro: vede e fa tutto. Programma le riunioni, registra presenze e audizioni, redige, firma e approva i verbali, tiene il piano di vigilanza, apre e chiude i rilievi, legge il registro delle attività.
 
 Direzione: gestisce i membri, i documenti e i flussi informativi, vede il calendario con convocati e invitati, legge i rilievi e scrive il riscontro. Non vede presenze, audizioni, verbali in bozza o in approvazione, piano di vigilanza e registro.
+
+Tutto il personale: senza bisogno di un profilo assegnato, consulta il cruscotto, i componenti dell'Organismo (nome, carica, qualifica e profilo professionale), la revisione in vigore di Modello 231, Codice etico e Regolamento, le date delle riunioni e il canale di segnalazione. Non apre le riunioni e non vede ordine del giorno, partecipanti, verbali, flussi informativi, rilievi, piano di vigilanza. Gli accessi esterni senza profilo non vedono il widget.
 
 Il titolare della Suite, oltre a quanto vede la Direzione, può programmare e convocare una riunione, registrare le presenze e redigere il verbale, anche con la bozza di Claude; legge tutti i verbali. La chiusura con firma e l'approvazione restano dei componenti dell'Organismo. Non vede piano di vigilanza e registro.
 

@@ -28,6 +28,30 @@ const direzione = async (req, _res, next) => { try { (await contesto(req)).direz
 const posta = (a) => sendMail({ ...a, from: config.mailbox }).catch((e) => ({ ok: false, error: e.message }));
 
 // ---------- Cruscotto ----------
+// ---------------------------------------------------------------- personale (v0.99.56, CEO 03/12/2026)
+// Tutto il personale consulta: cruscotto, componenti, Modello 231 e documenti in vigore, date delle riunioni, canale di segnalazione.
+// Qui le sole letture ammesse, già ridotte; ogni altra richiesta del profilo PERSONALE è rifiutata, anche quelle aggiunte in futuro.
+const perPersonale = Router();
+const membriPubblici = async () => (await membriAttivi()).map((m) => ({ id: m.id, cognome: m.cognome, nome: m.nome, tipo: m.tipo, carica: m.carica, qualifica: m.qualifica, profilo: m.profilo, attivo: true }));
+const DOC_PUBBLICI = `corrente AND kind IN ('MODELLO_231','CODICE_ETICO','REGOLAMENTO_ODV')`;
+perPersonale.get('/home', ah(async (_req, res) => {
+  const o = oggi(); const anno = Number(o.slice(0, 4));
+  const prossime = await many(`SELECT id, anno, numero, data::text AS data, ora_inizio, stato, tipo FROM riunioni WHERE data >= $1::date AND stato <> 'ANNULLATA' ORDER BY data, ora_inizio LIMIT 5`, [o]);
+  const k = await one(`SELECT (SELECT count(*)::int FROM riunioni WHERE anno=$1 AND stato='SVOLTA') AS svolte, (SELECT count(*)::int FROM riunioni WHERE anno=$1 AND stato <> 'ANNULLATA') AS previste`, [anno]);
+  const documenti = await many(`SELECT kind, titolo, revisione, data_doc::text AS data_doc FROM documenti WHERE ${DOC_PUBBLICI}`);
+  res.json({ personale: true, anno, prossime, k, documenti, membri: (await membriPubblici()).map((m) => ({ id: m.id, nome: nomeMembro(m), carica: m.carica, tipo: m.tipo })), da_approvare: [], mancanti: [], segnalazioni_url: config.segnalazioniUrl });
+}));
+perPersonale.get('/membri', ah(async (_req, res) => res.json(await membriPubblici())));
+perPersonale.get('/documenti', ah(async (_req, res) => res.json(await many(`SELECT id, kind, titolo, revisione, data_doc::text AS data_doc, nome, mime, bytes, corrente FROM documenti WHERE ${DOC_PUBBLICI} ORDER BY kind`))));
+perPersonale.get('/documenti/:id/file', ah(async (req, res) => { const d = await one(`SELECT file, nome, mime FROM documenti WHERE id=$1 AND ${DOC_PUBBLICI}`, [Number(req.params.id)]); if (!d) throw notFound();
+  invia(res, d.file, d.mime || 'application/octet-stream', d.nome); }));
+perPersonale.get('/riunioni', ah(async (req, res) => {
+  const anno = Number(req.query.anno) || Number(oggi().slice(0, 4));
+  res.json(await many(`SELECT r.id, r.anno, r.numero, r.data::text AS data, r.ora_inizio, r.ora_fine, r.tipo, r.stato FROM riunioni r WHERE r.stato <> 'ANNULLATA' AND r.data BETWEEN make_date($1,1,1) - 31 AND make_date($1,12,31) + 31 ORDER BY r.data, r.ora_inizio`, [anno]));
+}));
+perPersonale.use((_req, _res, next) => next(forbidden('Sezione non disponibile per il tuo profilo')));
+r.use(async (req, res, next) => { try { (await contesto(req)).personale ? perPersonale(req, res, next) : next(); } catch (e) { next(e); } });
+
 r.get('/home', ah(async (req, res) => {
   const c = await contesto(req); const o = oggi();
   const prossime = await many(`SELECT id, anno, numero, data::text AS data, ora_inizio, luogo, modalita, stato, tipo FROM riunioni WHERE data >= $1::date AND stato <> 'ANNULLATA' ORDER BY data, ora_inizio LIMIT 5`, [o]);

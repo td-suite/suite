@@ -41,7 +41,7 @@ export const AREAS = [
 
 // Moduli aperti a tutti gli INTERNI ma non agli accessi esterni (salvo grant esplicito): Piano Ferie, Guida GIPO (v0.70.0). Il server li
 // rifiuta comunque (soloInterni dei moduli); qui spariscono anche dalla Home e dal catalogo dell'esterno.
-export const SOLO_INTERNI = ['ferie', 'gipoguida'];
+export const SOLO_INTERNI = ['ferie', 'gipoguida', 'odv'];   // odv (v0.99.56): il personale lo consulta, gli accessi esterni solo con il profilo (componenti esterni)
 // Moduli SOLO per i dipendenti (v0.72.0, Rimborso Spese: "accessibile SOLO ai dipendenti e a nessun altro"): regola più stretta di
 // SOLO_INTERNI, apertura automatica senza grant per chi è dipendente (lib/access.js isDipendente: persona DIPENDENTE, ATTIVO o IMPEGNO,
 // accesso interno) e chiusura per tutti gli altri, amministratori e titolare compresi se non sono dipendenti. Il server del

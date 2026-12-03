@@ -274,6 +274,39 @@ describe('ODV con la Suite su un database temporaneo', { skip: SALTA }, () => {
     assert.ok(ck.serie.every((x) => x.sintesi.mese && x.sintesi.semestre && x.sintesi.confronto));
   });
 
+  test('tutto il personale: consulta cruscotto, componenti, documenti in vigore e date delle riunioni; nient\'altro; gli esterni senza profilo no', async () => {
+    const bcrypt = (await import('bcryptjs')).default;
+    const nuovo = async (email) => { await db.query(`INSERT INTO public.users (email, full_name, first_name, last_name, level, status, auth_provider, password_hash, must_change_password) VALUES ($1,'Persona Prova','Paola','Prova','USER','ACTIVE','LOCAL',$2,false)`, [email, await bcrypt.hash(PW, 4)]);
+      const c = client(S.base); const r = await c.post('/api/auth/login', { email, password: PW }); if (r.s >= 300) throw new Error(`login ${email}: ${r.s} ${r.text}`);
+      const da = (await c.get('/api/auth/me')).j?.user?.consensi_da_accettare || []; if (da.length) await c.post('/api/consensi/accetta', { documenti: da }); return c; };
+    const p = await nuovo('personale.test@toscanadiagnostica.it');
+    const st = must(await p.get('/api/odv/state'), 'stato').user;
+    assert.deepEqual([st.role, st.personale, st.isMembro, st.direzione, st.leggeVerbali, st.redige], ['PERSONALE', true, false, false, false, false]);
+    const h = must(await p.get('/api/odv/home'), 'cruscotto');
+    assert.deepEqual(Object.keys(h.k).sort(), ['previste', 'svolte'], 'nessun numero su verbali, rilievi, piano e report');
+    assert.ok(h.prossime.every((r) => !('luogo' in r)) && h.membri.length === 3 && h.membri.every((m) => !('scadenza' in m)));
+    const mm = must(await p.get('/api/odv/membri'), 'componenti');
+    assert.deepEqual(Object.keys(mm[0]).sort(), ['attivo', 'carica', 'cognome', 'id', 'nome', 'profilo', 'qualifica', 'tipo'], 'niente email, telefono, CV, accesso');
+    const dd = must(await p.get('/api/odv/documenti'), 'documenti');
+    assert.ok(dd.length >= 1 && dd.every((d) => d.corrente && ['MODELLO_231', 'CODICE_ETICO', 'REGOLAMENTO_ODV'].includes(d.kind)), 'solo le revisioni in vigore dei tre documenti');
+    const f = await fetch(`${S.base}/api/odv/documenti/${dd[0].id}/file`, { headers: { cookie: p.cookie } }); assert.equal(f.status, 200);
+    const arch = (await db.query(`SELECT id FROM odv.documenti WHERE NOT corrente LIMIT 1`)).rows[0]; if (arch) assert.equal((await p.get(`/api/odv/documenti/${arch.id}/file`)).s, 404, 'le revisioni in archivio no');
+    const rr = must(await p.get('/api/odv/riunioni'), 'calendario');
+    assert.ok(rr.length >= 1); assert.deepEqual(Object.keys(rr[0]).sort(), ['anno', 'data', 'id', 'numero', 'ora_fine', 'ora_inizio', 'stato', 'tipo'], 'solo date e orari');
+    for (const url of [`/api/odv/riunioni/${rr[0].id}`, '/api/odv/verbali', '/api/odv/flussi', '/api/odv/flussi/cockpit', '/api/odv/rilievi', '/api/odv/attivita', '/api/odv/registro', '/api/odv/persone', `/api/odv/membri/${id.m1}/cv`, `/api/odv/riunioni/${rr[0].id}/convocazione.pdf`])
+      assert.equal((await p.get(url)).s, 403, url);
+    assert.equal((await p.post('/api/odv/riunioni', { data: OGGI, ora_inizio: '09:00', odg: [{ titolo: 'x' }] })).s, 403);
+    assert.equal((await up(p, '/api/odv/documenti', { kind: 'ALTRO', titolo: 'Prova' })).s, 403);
+    assert.equal((await p.post('/api/odv/flussi/report', { periodo: '2026-11' })).s, 403);
+    assert.deepEqual(must(await p.get('/api/odv/badges'), 'contatori'), { da_approvare: 0, verbali: 0, rilievi: 0, prossime: 0, membro: 0, verbali_visibili: 0, gestione: 0 });
+    const tessere = (c) => c.get('/api/home/modules').then((r) => (r.j.areas || []).flatMap((a) => a.modules.map((m) => m.key)));
+    assert.ok((await tessere(p)).includes('odv'), 'il widget è nella Home del personale');
+    // accesso esterno senza profilo: fuori
+    const e = await nuovo('esterno.senza.profilo@esempio.test');
+    assert.equal((await e.get('/api/odv/home')).s, 403); assert.ok(!(await tessere(e)).includes('odv'), 'e non nella Home di un esterno senza profilo');
+    assert.ok((await tessere(m1)).includes('odv'), 'il componente esterno con profilo lo vede');
+  });
+
   test('membro interno già in anagrafica e già utente: la scheda si collega da sola (persona, email, qualifica) e riceve il profilo Membro', async () => {
     const pid = (await uno(`INSERT INTO public.people (kind, status, last_name, first_name, email, phone, job_title) VALUES ('DIPENDENTE','ATTIVO','Interni','Ivo','ivo.interni@esempio.test','055 000111','Responsabile Sicurezza e Qualità') RETURNING id`)).id;
     const uid = (await uno(`INSERT INTO public.users (email, full_name, first_name, last_name, level, status, auth_provider, person_id) VALUES ('ivo.interni@esempio.test','Interni Ivo','Ivo','Interni','USER','ACTIVE','ENTRA',$1) RETURNING id`, [pid])).id;

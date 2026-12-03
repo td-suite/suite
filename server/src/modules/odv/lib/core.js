@@ -24,9 +24,11 @@ export async function contesto(req) {
   const membro = await one(`SELECT ${COLS_MEMBRO} FROM membri WHERE attivo AND (lower(email)=$1 OR (person_id IS NOT NULL AND person_id=$2)) ORDER BY (lower(email)=$1) DESC LIMIT 1`, [email, su.person_id || null]);
   const profilo = req.moduleUser?.role || 'DIREZIONE';
   const isMembro = Boolean(membro) || (profilo === 'MEMBRO' && !su.vedi_come);
+  // v0.99.56 (CEO, 03/12/2026): tutto il personale consulta il widget con il profilo implicito PERSONALE
+  const personale = !isMembro && profilo === 'PERSONALE';
   const titolare = su.level === 'OWNER';
-  const ctx = { email, nome: su.full_name || email, suiteUserId: su.id, profilo: isMembro ? 'MEMBRO' : 'DIREZIONE', isMembro, membro, titolare,
-    direzione: !isMembro || titolare || su.level === 'ADMIN', adminSuite: su.level === 'OWNER' || su.level === 'ADMIN',
+  const ctx = { email, nome: su.full_name || email, suiteUserId: su.id, profilo: isMembro ? 'MEMBRO' : personale ? 'PERSONALE' : 'DIREZIONE', isMembro, membro, titolare, personale,
+    direzione: (!isMembro && !personale) || titolare || su.level === 'ADMIN', adminSuite: su.level === 'OWNER' || su.level === 'ADMIN',
     leggeVerbaliApprovati: isMembro || titolare,
     // v0.99.55 (CEO, 03/12/2026: "Abilita anche me"): il titolare della Suite registra le presenze e redige i verbali come i componenti.
     // Chiusura con firma e approvazione restano dei componenti dell'Organismo.

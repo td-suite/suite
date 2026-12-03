@@ -11,10 +11,22 @@ import Calendario from './pages/Calendario.jsx';
 import Verbali, { Verbale } from './pages/Verbali.jsx';
 import Flussi from './pages/Flussi.jsx';
 import { Piano, Rilievi, Registro, Segnalazioni } from './pages/Vigilanza.jsx';
+import { HomeP, MembriP, DocumentiP, CalendarioP } from './pages/Personale.jsx';
 
 export default function Module({ moduleUser }) {
   const u = moduleUser;
   if (!u) return null;
+  // v0.99.56: tutto il personale consulta cruscotto, componenti, Modello 231, date delle riunioni e segnalazioni; nient'altro
+  if (u.personale) return (
+    <div className="page"><Routes>
+      <Route path="" element={<HomeP u={u} />} />
+      <Route path="membri" element={<MembriP />} />
+      <Route path="documenti" element={<DocumentiP />} />
+      <Route path="calendario" element={<CalendarioP />} />
+      <Route path="segnalazioni" element={<Segnalazioni u={u} />} />
+      <Route path="*" element={<Navigate to={base} replace />} />
+    </Routes></div>
+  );
   return (
     <div className="page"><Routes>
       <Route path="" element={<Home u={u} />} />
