@@ -46,3 +46,17 @@ test('Manuale distribuito: contiene il capitolo dell\'Organismo di Vigilanza', (
   const t = execFileSync('pdftotext', [path.join(SRC, 'modules/suiteguida/assets/manuale.pdf'), '-'], { maxBuffer: 64e6 }).toString();
   for (const c of ['32. Organismo di Vigilanza', '29. Recupero Crediti', '30. Public Affairs', '31. Comunicazione']) assert.ok(t.includes(c), c);
 });
+
+// v0.99.58: in produzione (03/12/2026) la stampa della pipeline dal Business Hub teneva fermo il server e Render rispondeva 502.
+// Con la carta nel documento pdfkit rileggeva il file del carattere a ogni doc.font() del documento: 120 righe, 15 secondi di blocco.
+test('la carta non rallenta il documento: il carattere si legge una volta, non a ogni cella', async () => {
+  const FONT = path.join(SRC, 'modules/business/assets/LiberationSans-Regular.ttf');
+  const doc = new PDFDocument({ size: 'A4', margin: 0 }); cartaSuOgniPagina(doc);
+  doc.registerFont('R', FONT); doc.registerFont('B', path.join(SRC, 'modules/business/assets/LiberationSans-Bold.ttf'));
+  const pezzi = []; doc.on('data', (c) => pezzi.push(c)); const fine = new Promise((r) => doc.on('end', r));
+  const t0 = Date.now();
+  for (let i = 0; i < 10000; i++) doc.font(i % 2 ? 'B' : 'R').fontSize(7).widthOfString('cella');   // quante ne fa una stampa di 100 righe e 50 colonne
+  doc.text('fine', 40, 40); doc.end(); await fine; const ms = Date.now() - t0;
+  assert.ok(ms < 2500, `10.000 cambi di carattere in ${ms} ms: il file del carattere viene riletto ogni volta`);
+  assert.ok(Buffer.concat(pezzi).length > 5000);
+});

@@ -51,6 +51,7 @@ export default function Billing({ project }) {
                 <tbody>{d.byMode.map((x) => <tr key={x.code}><td>{lang === 'en' ? x.name_en : x.name_it}</td><td className="num">{num(x.n)}</td><td className="num">{eur(x.unit, lang)}</td><td className="num">{eur(x.amount, lang)}</td></tr>)}
                   <tr><td>{t('bil.sampleLine')}</td><td className="num">{num(d.samples.length)}</td><td className="num">{eur(d.sampleUnit, lang)}</td><td className="num">{eur(d.totalSamples, lang)}</td></tr></tbody>
                 <tfoot><tr><td colSpan={3}>{t('c.total')}</td><td className="num">{eur(d.total, lang)}</td></tr></tfoot></table>
+              {d.insieme > 0 && <div className="inner tight small muted">{lang === 'en' ? `${d.insieme} kit(s) travelled in the same shipment as another kit (same recipient, address and day): shipping charged once.` : `${d.insieme} kit hanno viaggiato nella stessa spedizione di un altro (stesso destinatario, stesso indirizzo, stesso giorno): spese di spedizione addebitate una volta sola.`}</div>}
             </Card>
             <div style={{ marginTop: 14 }}><Card title={`${t('bil.detailShip')} (${d.ship.length})`} flush>
               {!d.ship.length ? <Empty>{t('c.none')}</Empty> : <div className="table-wrap"><table className="t"><thead><tr><th>{t('c.date')}</th><th>{t('c.ref')}</th><th>{t('c.kit')}</th><th>{t('c.patient')}</th><th>{t('c.mode')}</th><th className="num">€</th></tr></thead>

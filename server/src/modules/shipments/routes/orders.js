@@ -11,6 +11,7 @@ import { sendMail } from '../lib/mailer.js';
 import { shippingSheet } from '../pdf/sheet.js';
 import { requesterIssue, shipNoticeRecipient, patientLabel } from '../lib/requestParse.js';
 import { INBOX_COLS, loadMessage, lifestyleReview } from './inbox.js';
+import { chiaveSpese, ricalcolaSpese } from '../lib/speseUniche.js';
 
 const r = Router();
 const PROJECT = z.enum(['ENDEAVOR', 'LIFESTYLE']);
@@ -184,7 +185,12 @@ r.put('/:id(\\d+)', requireRole(...OPERATORS), ah(async (req, res) => {
   }
   if (d.email === '') d.email = null;
   const cols = Object.keys(d);
-  if (cols.length) await q(`UPDATE orders SET ${cols.map((c, i) => `${c}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [o.id, ...cols.map((c) => d[c])]);
+  if (cols.length) await tx(async (c) => {
+    const prima = await chiaveSpese(c, o.id);
+    await c.query(`UPDATE orders SET ${cols.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [o.id, ...cols.map((k) => d[k])]);
+    const dopo = await chiaveSpese(c, o.id);   // nome o indirizzo corretti dopo la spedizione: il gruppo delle spese può cambiare
+    if (prima && dopo && (prima.dest !== dopo.dest || prima.ind !== dopo.ind)) { await ricalcolaSpese(c, prima); await ricalcolaSpese(c, dopo); }
+  });
   await logEvent(null, { orderId: o.id, event: 'EDITED', data: d, userId: req.user.id });
   await audit(req, 'ORDER_UPDATE', 'order', o.id, d);
   res.json(await loadOrder(o.id));
@@ -224,6 +230,7 @@ r.post('/:id(\\d+)/mode', requireRole(...OPERATORS), ah(async (req, res) => {
       if (o.fee_shipping != null) await c.query('UPDATE orders SET fee_shipping=$2 WHERE id=$1', [id, Number(m.price || 0)]);
     }
     await c.query('UPDATE orders SET shipping_mode_id=$2, updated_at=now() WHERE id=$1', [id, m.id]);
+    await ricalcolaSpese(c, await chiaveSpese(c, id));
     await logEvent(c, { orderId: id, kitId: o.kit_id, event: 'MODE_CHANGED', data: { from: prima.code, to: m.code, from_price: prima.price, to_price: m.price, motivo: d.motivo || null }, userId: req.user.id });
     return { prima, spedita };
   });
@@ -330,6 +337,8 @@ r.post('/:id(\\d+)/ship', requireRole(...OPERATORS), ah(async (req, res) => {
       await c.query(`UPDATE kits SET status='DELIVERED', updated_at=now() WHERE id=$1`, [o.kit_id]);
       await logEvent(c, { orderId: o.id, kitId: o.kit_id, event: 'HANDOVER', data: { return: d.return_tracking || null, note: d.handover_note || null }, userId: req.user.id });
     }
+    // stesso destinatario, stesso indirizzo, stesso giorno: le spese di spedizione si addebitano una volta sola
+    for (const x of await ricalcolaSpese(c, await chiaveSpese(c, o.id))) await logEvent(c, { orderId: x.id, event: 'FEE_SHARED', data: { fee: x.fee, con: x.con }, userId: req.user.id });
   });
   await audit(req, 'ORDER_SHIP', 'order', id, d);
   const o = await loadOrder(id);
@@ -433,7 +442,9 @@ r.post('/:id(\\d+)/cancel', requireRole(...OPERATORS), ah(async (req, res) => {
       if (o.status === 'ASSIGNED') await c.query(`UPDATE kits SET status='IN_STOCK', order_id=NULL, updated_at=now() WHERE id=$1`, [o.kit_id]);
       else await c.query(`UPDATE kits SET status='DISCARDED', discard_reason=$2, updated_at=now() WHERE id=$1`, [o.kit_id, `Richiesta annullata: ${reason}`]);
     }
-    await c.query(`UPDATE orders SET status='CANCELLED', cancelled_at=now(), cancel_reason=$2, fee_shipping=NULL, fee_shipping_date=NULL, ship_billing_period_id=NULL, updated_at=now() WHERE id=$1`, [id, reason]);
+    const gruppo = await chiaveSpese(c, id);
+    await c.query(`UPDATE orders SET status='CANCELLED', cancelled_at=now(), cancel_reason=$2, fee_shipping=NULL, fee_shipping_date=NULL, fee_shipping_con=NULL, ship_billing_period_id=NULL, updated_at=now() WHERE id=$1`, [id, reason]);
+    await ricalcolaSpese(c, gruppo);   // se portava la spesa del gruppo, passa a un'altra richiesta
     await logEvent(c, { orderId: id, kitId: o.kit_id, event: 'CANCELLED', data: { reason }, userId: req.user.id });
   });
   await audit(req, 'ORDER_CANCEL', 'order', id, { reason });
@@ -450,7 +461,9 @@ r.post('/:id(\\d+)/undo', requireRole(...OPERATORS), ah(async (req, res) => {
     if (o.status === 'SHIPPED' || (o.status === 'DELIVERED' && o.handover)) {
       if (await billed(o.ship_billing_period_id)) throw badL(req, 'Spedizione già rendicontata in un periodo chiuso', 'Shipment already reported in a closed period');
       await c.query('DELETE FROM shipments WHERE order_id=$1', [id]);
-      await c.query(`UPDATE orders SET status='ASSIGNED', handover=FALSE, shipped_at=NULL, delivered_at=NULL, fee_shipping=NULL, fee_shipping_date=NULL, ship_billing_period_id=NULL, updated_at=now() WHERE id=$1`, [id]);
+      const gruppo = await chiaveSpese(c, id);
+      await c.query(`UPDATE orders SET status='ASSIGNED', handover=FALSE, shipped_at=NULL, delivered_at=NULL, fee_shipping=NULL, fee_shipping_date=NULL, fee_shipping_con=NULL, ship_billing_period_id=NULL, updated_at=now() WHERE id=$1`, [id]);
+      await ricalcolaSpese(c, gruppo);
       await c.query(`UPDATE kits SET status='ASSIGNED', updated_at=now() WHERE id=$1`, [o.kit_id]);
     } else if (o.status === 'DELIVERED') {
       await c.query(`UPDATE orders SET status='SHIPPED', delivered_at=NULL, updated_at=now() WHERE id=$1`, [id]);

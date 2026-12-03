@@ -10,7 +10,7 @@ import { sendMail } from '../lib/mailer.js';
 import { computePlan, m2t as m2tE } from '../lib/engine.js';
 import { impegniSettimana, impegniDelGiorno, personeDiSede } from '../lib/impegni.js';
 import { joinStruttura, mutateStruttura, loadSedi } from '../lib/strutture.js';
-import { personKey, stessaPersona, indicePersone, isAttivita, calcolaRendiconto, applicaFiscaleContratto, oreTra, validMese, dow, meseTxt, sediMap, profLite, isoDate, PROFILI, DOC_TIPI, tariffaPerSede, discipline, PROF_COLS, KIND_LABEL, RUOLO_SANITARIO_RE, agganciatore, assicuraSchedeRoom, LINK_D52 } from '../lib/personale.js';
+import { FATTURAZIONE_PREDEFINITA, personKey, stessaPersona, indicePersone, isAttivita, calcolaRendiconto, applicaFiscaleContratto, oreTra, validMese, dow, meseTxt, sediMap, profLite, isoDate, PROFILI, DOC_TIPI, tariffaPerSede, discipline, PROF_COLS, KIND_LABEL, RUOLO_SANITARIO_RE, agganciatore, assicuraSchedeRoom, LINK_D52 } from '../lib/personale.js';
 import { pdfTurniPersona, testoComunicazioneTurni } from '../lib/turniPdf.js';
 import { festiviRoom, turniScopertiMese } from '../lib/festivi.js';
 import { config as suiteConfig } from '../../../config.js';
@@ -605,8 +605,10 @@ r.post('/rendiconti/:id/approva', gest, ah(async (req, res) => {
     if (!x.email) throw bad('Rendiconto approvato, ma la persona non ha un indirizzo email nell\'anagrafica: inserirlo in Amministrazione > Persone e poi usare "Invia"');
     const cc = String(await getSetting('rendiconto_cc', '')).split(/[;,]/).map((s) => s.trim()).filter(Boolean);
     const det = x.dettaglio || {};
+    // v0.99.59: gli stessi dati per la fatturazione e le stesse scadenze stampati sul PDF
+    const fatt = { dati: String(await getSetting('rendiconto_fatturazione', FATTURAZIONE_PREDEFINITA) ?? '').trim(), scadenze: String(await getSetting('rendiconto_scadenze', '') || '').trim() };
     mail = await sendMail({ kind: 'RENDICONTO', refKey: `REND:${x.id}:${Date.now()}`, to: x.email, cc, subject: `Rendiconto compensi ${meseTxt(x.mese)} · Toscana Diagnostica`, title: `Rendiconto di ${meseTxt(x.mese)}`,
-      body: `Gentile ${x.nome},\n\nin allegato il rendiconto delle prestazioni di ${meseTxt(x.mese)}, controllato e approvato dal Responsabile del personale sanitario (${await getSetting('resp_san_nome', '')}).\n\nOre: ${Number(x.ore).toLocaleString('it-IT')} · Imponibile: ${eur(x.importo)}${det.oneri ? ` · Totale fattura indicativo: ${eur(det.oneri.totaleFattura)}` : ''}\n\nTi chiediamo di emettere fattura per l'importo indicato, allegando il rendiconto, all'indirizzo di amministrazione in copia.`, attachment: d.attachment ? { filename: d.attachment.filename, base64: d.attachment.base64 } : undefined, sentBy: req.user.id });
+      body: `Gentile ${x.nome},\n\nin allegato il rendiconto delle prestazioni di ${meseTxt(x.mese)}, controllato e approvato dal Responsabile del personale sanitario (${await getSetting('resp_san_nome', '')}).\n\nOre: ${Number(x.ore).toLocaleString('it-IT')} · Imponibile: ${eur(x.importo)}${det.oneri ? ` · Totale fattura indicativo: ${eur(det.oneri.totaleFattura)}` : ''}\n\nTi chiediamo di emettere fattura per l'importo indicato, allegando il rendiconto, all'indirizzo di amministrazione in copia.${fatt.scadenze ? `\n\nScadenze per l'invio della fattura:\n${fatt.scadenze}` : ''}${fatt.dati ? `\n\nDati per la fatturazione:\n${fatt.dati}` : ''}`, attachment: d.attachment ? { filename: d.attachment.filename, base64: d.attachment.base64 } : undefined, sentBy: req.user.id });
     if (mail.status === 'INVIATA') await q("UPDATE rendiconti SET stato='INVIATO', inviato_at=now(), email_log_id=$2 WHERE id=$1", [x.id, mail.id]);
   }
   res.json({ ok: true, mail: mail?.status || null, error: mail?.error || null });

@@ -8,6 +8,7 @@ import { config } from '../config.js';
 import { criticita, runDailyAlert } from '../lib/alerts.js';
 import { mailStatus } from '../lib/mailer.js';
 
+import { FATTURAZIONE_PREDEFINITA } from '../lib/personale.js';
 const r = Router();
 
 // Gli utenti (creazione, ruoli, reset password e TOTP) sono gestiti dalla Suite: la sezione Utenti dell'app non viene portata.
@@ -18,11 +19,13 @@ r.get('/settings', ah(async (_req, res) => {
   const s = Object.fromEntries(rows.map((x) => [x.key, x.value]));
   let brand = null; try { brand = s.brand ? JSON.parse(s.brand) : null; } catch { brand = null; }
   res.json({ brand, entraEnabled: config.entra.enabled, autoProvisionRole: config.entra.autoProvisionRole, allowedDomains: config.entra.allowedDomains, mail: mailStatus(),
-    crit_soglia: s.crit_soglia || '5', crit_alert_enabled: s.crit_alert_enabled || 'false', crit_alert_hour: s.crit_alert_hour || '8', crit_alert_last_run: s.crit_alert_last_run || '', rendiconto_cc: s.rendiconto_cc || '', resp_san_nome: s.resp_san_nome || '' });
+    crit_soglia: s.crit_soglia || '5', crit_alert_enabled: s.crit_alert_enabled || 'false', crit_alert_hour: s.crit_alert_hour || '8', crit_alert_last_run: s.crit_alert_last_run || '', rendiconto_cc: s.rendiconto_cc || '', resp_san_nome: s.resp_san_nome || '',
+    rendiconto_fatturazione: s.rendiconto_fatturazione ?? FATTURAZIONE_PREDEFINITA, rendiconto_scadenze: s.rendiconto_scadenze || '' });
 }));
 
 r.put('/settings', requireRole('ADMIN'), ah(async (req, res) => {
-  const d = parse(z.object({ crit_soglia: z.string().regex(/^\d{1,3}$/).optional(), crit_alert_enabled: z.enum(['true', 'false']).optional(), crit_alert_hour: z.string().regex(/^([01]?\d|2[0-3])$/).optional(), rendiconto_cc: z.string().max(500).optional(), resp_san_nome: z.string().max(120).optional() }), req.body);
+  const d = parse(z.object({ crit_soglia: z.string().regex(/^\d{1,3}$/).optional(), crit_alert_enabled: z.enum(['true', 'false']).optional(), crit_alert_hour: z.string().regex(/^([01]?\d|2[0-3])$/).optional(), rendiconto_cc: z.string().max(500).optional(), resp_san_nome: z.string().max(120).optional(),
+    rendiconto_fatturazione: z.string().max(1200).optional(), rendiconto_scadenze: z.string().max(1200).optional() }), req.body);
   for (const [k, v] of Object.entries(d)) await q('INSERT INTO app_settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value', [k, v]);
   await audit(req, 'SETTINGS_UPDATE', 'settings', null, d);
   res.json({ ok: true });

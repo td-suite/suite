@@ -56,6 +56,8 @@ export default function Inbox({ project }) {
   const modes = useModes();
   const status = tab === 'pending' ? 'NEW,PARSED,ERROR' : tab === 'done' ? 'CONFIRMED' : 'IGNORED';
   const inbox = useApi(`/orders/inbox?status=${status}&project=${project}`, [tab]);
+  // il contatore del menu segue subito ciò che cambia in questa pagina (v0.99.57)
+  React.useEffect(() => { window.dispatchEvent(new Event('suite:badges')); }, [inbox.data]);
   const newOrders = useApi(`/orders?project=${project}&status=NEW`, [tab]);
   const settings = useApi(op ? '/settings' : null);
   const p = projectPath(project);

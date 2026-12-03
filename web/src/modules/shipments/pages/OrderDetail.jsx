@@ -94,7 +94,7 @@ export default function OrderDetail({ project }) {
           </> : <div className="muted">{t('st.NEW')}</div>}
           {project === 'ENDEAVOR' && <div style={{ marginTop: 14, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
             <div className="small strong muted">{t('ord.fees')}</div>
-            <div className="small">{t('ord.feeShip')}: <b>{o.fee_shipping != null ? eur(o.fee_shipping, lang) : '–'}</b> {o.fee_shipping_date && <span className="muted">· {fdate(o.fee_shipping_date)}</span>}</div>
+            <div className="small">{t('ord.feeShip')}: <b>{o.fee_shipping != null ? eur(o.fee_shipping, lang) : '–'}</b>{o.fee_shipping_con ? <span className="muted"> ({lang === 'en' ? 'same shipment as request' : 'stessa spedizione della richiesta'} #{o.fee_shipping_con})</span> : null} {o.fee_shipping_date && <span className="muted">· {fdate(o.fee_shipping_date)}</span>}</div>
             <div className="small">{t('ord.feeSample')}: <b>{o.fee_sample != null ? eur(o.fee_sample, lang) : '–'}</b> {o.fee_sample_date && <span className="muted">· {fdate(o.fee_sample_date)}</span>}</div>
           </div>}
         </Card>

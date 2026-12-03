@@ -8,6 +8,13 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// v0.99.58: pdfkit rilegge e riesamina il file del carattere a ogni doc.font() quando lo stesso file è già nel documento con un altro
+// nome (CartaR/CartaB della carta e R/B del documento sono lo stesso file): circa 150 ms a chiamata, bloccanti. Con la carta su ogni pagina una
+// stampa di molte pagine teneva fermo il server per decine di secondi (502 in produzione, 03/12/2026). Dopo la prima lettura il
+// carattere si tiene nella memoria del documento sotto il nome con cui è stato chiesto (vedi font(), più sotto).
+const registrati = new WeakSet();
+const usa = (doc, nome) => doc.font(nome);
+
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(QUI, '..', 'assets', 'carta');
 const FONT = path.join(QUI, '..', 'modules', 'cash', 'assets');
@@ -25,6 +32,16 @@ export const eToscanaDiagnostica = (company) => !company || String(company.vat_n
 
 function font(doc) {
   if (doc._cartaFont) return; doc._cartaFont = true;
+  if (registrati.has(doc)) return;   // una volta per documento, non a ogni pagina
+  registrati.add(doc);
+  // Il rimedio vale per TUTTI i caratteri registrati nel documento, non solo per quelli della carta: il carattere che pdfkit non tiene
+  // in memoria è quello registrato per secondo sullo stesso file, cioè quasi sempre quello del documento (R/B), usato in ogni cella.
+  const fontDiPdfkit = doc.font;
+  doc.font = function fontConMemoria(src, family, size) {
+    const r = fontDiPdfkit.call(this, src, family, size);
+    if (typeof src === 'string' && this._registeredFonts?.[src] && this._fontFamilies && !this._fontFamilies[src] && this._font) this._fontFamilies[src] = this._font;
+    return r;
+  };
   try { doc.registerFont('CartaR', path.join(FONT, 'LiberationSans-Regular.ttf')); doc.registerFont('CartaB', path.join(FONT, 'LiberationSans-Bold.ttf')); }
   catch { doc.registerFont('CartaR', 'Helvetica'); doc.registerFont('CartaB', 'Helvetica-Bold'); }
 }
@@ -44,11 +61,11 @@ export function cartaIntestata(doc, { company = null, margine = CARTA.margine, c
   // logo
   const logo = td ? CARTA.logo : company.logo;
   if (logo) { try { doc.image(logo, mx, ly, td ? { width: lw } : { fit: [lw, lh] }); } catch { /* logo non leggibile */ } }
-  else doc.font('CartaB').fontSize(16).fillColor(CARTA.colore).text(String(company?.name || ''), mx, ly + 6, { lineBreak: false });
+  else usa(doc, 'CartaB').fontSize(16).fillColor(CARTA.colore).text(String(company?.name || ''), mx, ly + 6, { lineBreak: false });
   // contatti a destra
   const contatti = td ? CARTA.contatti : [company.email && ['icona-mail.png', company.email], company.pec && ['icona-mail.png', company.pec], company.website && ['icona-web.png', company.website]].filter(Boolean);
   let y = ly + (compatta ? 2.2 : 6.6) * MM; const passo = (compatta ? 4.4 : 5.3) * MM;
-  doc.font('CartaR').fontSize(compatta ? 7.5 : 8).fillColor(CARTA.colore);
+  usa(doc, 'CartaR').fontSize(compatta ? 7.5 : 8).fillColor(CARTA.colore);
   for (const [icona, testo] of contatti) {
     const x = W - mx - doc.widthOfString(testo);
     try { doc.image(path.join(ASSETS, icona), x - 12, y - 0.6, { width: 8.6 }); } catch { /* icona assente */ }
@@ -58,8 +75,8 @@ export function cartaIntestata(doc, { company = null, margine = CARTA.margine, c
   const nome = td ? CARTA.societa : String(company.name || '');
   const righe = td ? CARTA.piede : String(company.letterhead_footer || [company.address, [company.zip, company.city, company.province && `(${company.province})`].filter(Boolean).join(' '), company.vat_number && `P.IVA ${company.vat_number}`].filter(Boolean).join(', ')).split(/\r?\n/).filter(Boolean);
   const corpo = compatta ? 7 : 8, passoP = corpo + 2.2; let fy = H - (compatta ? 6 : 8.5) * MM - passoP * (righe.length + 1);
-  doc.font('CartaB').fontSize(corpo + 0.5).fillColor(CARTA.colore).text(nome, mx, fy, { width: W - 2 * mx, align: 'center', lineBreak: false }); fy += passoP;
-  doc.font('CartaR').fontSize(corpo);
+  usa(doc, 'CartaB').fontSize(corpo + 0.5).fillColor(CARTA.colore).text(nome, mx, fy, { width: W - 2 * mx, align: 'center', lineBreak: false }); fy += passoP;
+  usa(doc, 'CartaR').fontSize(corpo);
   for (const t of righe) { doc.text(t, mx, fy, { width: W - 2 * mx, align: 'center', lineGap: 1 }); fy = Math.max(fy + passoP, doc.y + 1); }
   doc.restore();
   doc.page.margins = margini; doc.x = posizione.x; doc.y = posizione.y;
@@ -79,20 +96,20 @@ export function cartaFascia(doc, { company = null, titolo = '', sottotitolo = ''
   doc.save();
   const lh = 30, lw = lh * 1012 / 320; const logo = td ? CARTA.logo : company.logo;
   if (logo) { try { doc.image(logo, margine, 13, td ? { height: lh } : { fit: [lw, lh] }); } catch { /* logo non leggibile */ } }
-  else doc.font('CartaB').fontSize(11).fillColor(CARTA.colore).text(String(company?.name || ''), margine, 22, { width: lw + 30, lineBreak: false, ellipsis: true });
+  else usa(doc, 'CartaB').fontSize(11).fillColor(CARTA.colore).text(String(company?.name || ''), margine, 22, { width: lw + 30, lineBreak: false, ellipsis: true });
   const contatti = td ? CARTA.contatti : [company.email && ['icona-mail.png', company.email], company.pec && ['icona-mail.png', company.pec], company.website && ['icona-web.png', company.website]].filter(Boolean);
-  doc.font('CartaR').fontSize(7).fillColor(CARTA.colore); let y = 17, sinistra = W - margine;
+  usa(doc, 'CartaR').fontSize(7).fillColor(CARTA.colore); let y = 17, sinistra = W - margine;
   for (const [icona, testo] of contatti) { const x = W - margine - doc.widthOfString(testo); sinistra = Math.min(sinistra, x - 13);
     try { doc.image(path.join(ASSETS, icona), x - 10.5, y - 0.4, { width: 7.4 }); } catch { /* icona assente */ }
     doc.text(testo, x, y, { lineBreak: false }); y += 9.6; }
   const tx = margine + lw + 16, tw = Math.max(80, sinistra - tx - 10);
-  if (titolo) { doc.font('CartaB').fontSize(10).fillColor('#01212C'); const alto = doc.heightOfString(String(titolo), { width: tw }); doc.text(String(titolo), tx, alto > 14 ? 15 : 21, { width: tw, height: 26, ellipsis: true }); }
-  if (sottotitolo) doc.font('CartaR').fontSize(7.5).fillColor('#5B6B70').text(String(sottotitolo), tx, 40, { width: tw, lineBreak: false, ellipsis: true });
+  if (titolo) { usa(doc, 'CartaB').fontSize(10).fillColor('#01212C'); const alto = doc.heightOfString(String(titolo), { width: tw }); doc.text(String(titolo), tx, alto > 14 ? 15 : 21, { width: tw, height: 26, ellipsis: true }); }
+  if (sottotitolo) usa(doc, 'CartaR').fontSize(7.5).fillColor('#5B6B70').text(String(sottotitolo), tx, 40, { width: tw, lineBreak: false, ellipsis: true });
   const nome = td ? CARTA.societa : String(company.name || '');
   const righe = td ? CARTA.piede : String(company.letterhead_footer || '').split(/\r?\n/).filter(Boolean).slice(0, 2);
   let fy = H - 8 - 8.6 * (righe.length + 1);
-  doc.font('CartaB').fontSize(6.9).fillColor(CARTA.colore).text(nome, margine, fy, { width: W - 2 * margine, align: 'center', lineBreak: false }); fy += 8.6;
-  doc.font('CartaR').fontSize(6.5);
+  usa(doc, 'CartaB').fontSize(6.9).fillColor(CARTA.colore).text(nome, margine, fy, { width: W - 2 * margine, align: 'center', lineBreak: false }); fy += 8.6;
+  usa(doc, 'CartaR').fontSize(6.5);
   for (const t of righe) { doc.text(t, margine, fy, { width: W - 2 * margine, align: 'center', lineBreak: false, ellipsis: true }); fy += 8.6; }
   doc.restore();
   doc.page.margins = margini; doc.x = posizione.x; doc.y = posizione.y;

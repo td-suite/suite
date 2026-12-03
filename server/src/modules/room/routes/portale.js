@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { one, many, q } from '../db.js';
 import { ah, bad, notFound, forbidden, audit, parse } from '../lib/util.js';
-import { profOfUser, sediMap, validMese, discipline, PROF_COLS } from '../lib/personale.js';
+import { profOfUser, sediMap, validMese, discipline, PROF_COLS, FATTURAZIONE_PREDEFINITA } from '../lib/personale.js';
 import { dispSchema, saveDisp } from './personale.js';
 
 const r = Router();
@@ -20,6 +20,12 @@ r.get('/professionisti', ah(async (req, res) => {
   if (!canPerConto(req.user)) throw forbidden('Riservato ad Amministratore e Planner');
   const rows = await many(`SELECT p.id, p.nome, p.tipo, p.profilo, p.email, p.discipline, p.dati, p.attivo, p.pianificabile, p.site_name FROM professionisti_v p WHERE p.in_room AND p.attivo ORDER BY lower(p.nome)`);
   res.json(rows.map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, profilo: p.profilo, email: p.email, discipline: discipline(p), pianificabile: p.pianificabile, sede: p.site_name || null })));
+}));
+
+// Dati per la fatturazione e scadenze da stampare sul rendiconto: li legge chiunque generi il PDF, professionista compreso (v0.99.59)
+r.get('/fatturazione', ah(async (_req, res) => {
+  const s = Object.fromEntries((await many(`SELECT key, value FROM app_settings WHERE key IN ('rendiconto_fatturazione','rendiconto_scadenze')`)).map((x) => [x.key, x.value]));
+  res.json({ dati: s.rendiconto_fatturazione ?? FATTURAZIONE_PREDEFINITA, scadenze: s.rendiconto_scadenze || '' });
 }));
 
 r.use(ah(async (req, _res, next) => {

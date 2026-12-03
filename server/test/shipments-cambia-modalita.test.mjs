@@ -30,10 +30,10 @@ describe('Shipments: cambia modalità dopo la spedizione', { skip: SALTA }, () =
   const spedita = async (modo, extra = {}) => {
     n++; const bc = `EDTEST00000${n}IT`;
     const lot = await O.post('/api/shipments/kits/lots', { project: 'ENDEAVOR', received_at: '2026-11-01', barcodes: [bc] }); assert.equal(lot.s, 201, lot.text);
-    const c = await O.post('/api/shipments/orders', { project: 'ENDEAVOR', order_type: 'ENDEAVOR', external_ref: bc, shipping_mode_id: M[modo].id, patient_first_name: 'Prova', patient_last_name: 'Destinatario', address1: 'Via di prova 1', city: 'Firenze', barcode: bc });
+    const c = await O.post('/api/shipments/orders', { project: 'ENDEAVOR', order_type: 'ENDEAVOR', external_ref: bc, shipping_mode_id: M[modo].id, patient_first_name: 'Prova', patient_last_name: extra.cognome || `Destinatario${n}`, address1: extra.via || 'Via di prova 1', city: 'Firenze', barcode: bc });
     assert.equal(c.s, 201, c.text);
     if (c.j.status === 'NEW') assert.equal((await O.post(`/api/shipments/orders/${c.j.id}/assign`, { barcode: bc })).s, 200);
-    const s = await O.post(`/api/shipments/orders/${c.j.id}/ship`, { outbound_tracking: `1C000000000${n}`, ...extra }); assert.equal(s.s, 200, s.text);
+    const { cognome, via, ...resto } = extra; const s = await O.post(`/api/shipments/orders/${c.j.id}/ship`, { outbound_tracking: `1C000000000${n}`, ...resto }); assert.equal(s.s, 200, s.text);
     return c.j.id;
   };
   const tratte = (o) => o.shipments.map((s) => `${s.direction}/${s.service}`).sort().join(' ');
@@ -85,5 +85,39 @@ describe('Shipments: cambia modalità dopo la spedizione', { skip: SALTA }, () =
     assert.equal((await O.post(`/api/shipments/orders/${id}/cancel`, { reason: 'prova di annullamento' })).s, 200);
     r = await O.post(`/api/shipments/orders/${id}/mode`, { shipping_mode_id: M.EXP_OUT.id });
     assert.equal(r.s, 400);
+  });
+  // ---- v0.99.57: spese di spedizione una volta sola e contatore di "Richieste in arrivo"
+  const fee = async (id) => { const o = (await O.get(`/api/shipments/orders/${id}`)).j; return [Number(o.fee_shipping), o.fee_shipping_con ?? null]; };
+  test('stesso destinatario, stesso indirizzo, stesso giorno: la spesa si addebita una volta sola, sulla tariffa più alta', async () => {
+    const a = await spedita('STD_OUT', { cognome: 'Rossi', via: 'Via Roma, 10' });
+    assert.deepEqual(await fee(a), [6.8, null]);
+    const b = await spedita('EXP_OUT', { cognome: 'ROSSI', via: 'via roma 10' });   // maiuscole e punteggiatura non contano
+    assert.deepEqual([await fee(a), await fee(b)], [[0, b], [9.9, null]], 'paga la spedizione Express, la Standard viaggia con lei');
+    const c = await spedita('STD_OUT', { cognome: 'Rossi', via: 'Via Roma 12' });   // altro indirizzo: spesa propria
+    assert.deepEqual(await fee(c), [6.8, null]);
+    const d = await spedita('STD_OUT', { cognome: 'Bianchi', via: 'Via Roma 10' }); // altro destinatario: spesa propria
+    assert.deepEqual(await fee(d), [6.8, null]);
+    // rendiconto del mese: quattro righe, tre spedizioni addebitate, una "stessa spedizione di"
+    const mese = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date()).slice(0, 7);
+    const st = await O.get(`/api/shipments/billing/${mese}?project=ENDEAVOR`); assert.equal(st.s, 200, st.text); const righe = st.j.ship || st.j.lines?.ship; assert.ok(Array.isArray(righe), JSON.stringify(Object.keys(st.j)));
+    { const mie = righe.filter((x) => [a, b, c, d].includes(x.id)); assert.equal(mie.length, 4);
+      assert.match(mie.find((x) => x.id === a).mode_it, /stessa spedizione di/); assert.equal(mie.reduce((t, x) => t + Number(x.amount), 0).toFixed(2), '23.50'); assert.ok((st.j.insieme ?? st.j.lines?.insieme) >= 1);
+      const pdf = await fetch(`${S.base}/api/shipments/billing/${mese}/statement.pdf?project=ENDEAVOR`, { headers: { cookie: O.cookie } }); assert.equal(pdf.status, 200); }
+    // annullando la spedizione che porta la spesa, la spesa passa all'altra
+    assert.equal((await O.post(`/api/shipments/orders/${b}/undo`, {})).s, 200);
+    assert.deepEqual(await fee(a), [6.8, null]);
+    assert.equal((await db.query('SELECT fee_shipping FROM shipments.orders WHERE id=$1', [b])).rows[0].fee_shipping, null);
+  });
+
+  test('contatore di Richieste in arrivo: conta le richieste nuove e le email ancora da lavorare', async () => {
+    const prima = (await O.get('/api/shipments/badges')).j.endeavor_new || 0;
+    const p = await O.post('/api/shipments/orders/inbox/paste', { text: 'Testo senza kit riconoscibili', subject: 'Prova contatore' });
+    assert.ok(p.s < 300, p.text);
+    const stato = (await db.query('SELECT status, project FROM shipments.inbox_messages WHERE id=$1', [p.j.id])).rows[0];
+    const dopo = (await O.get('/api/shipments/badges')).j.endeavor_new || 0;
+    assert.equal(dopo, prima + (['NEW', 'PARSED', 'ERROR'].includes(stato.status) && stato.project === 'ENDEAVOR' ? 1 : 0), `email in stato ${stato.status}`);
+    assert.ok(['NEW', 'PARSED', 'ERROR'].includes(stato.status), 'l\'email incollata resta da lavorare');
+    assert.equal((await O.post(`/api/shipments/orders/inbox/${p.j.id}/ignore`, {})).s, 200);
+    assert.equal((await O.get('/api/shipments/badges')).j.endeavor_new || 0, prima, 'ignorata: il contatore torna com\'era');
   });
 });

@@ -6,6 +6,9 @@ import { one, many } from '../db.js';
 import { calcolaOneri, fiscaleDaContratto } from '../../contracts/lib/fiscaleLp.js';
 import { r2 } from './util.js';
 
+// Dati per la fatturazione e scadenze stampati sul rendiconto (v0.99.59, CEO 03/12/2026). Si modificano in Impostazioni di Room.
+export const FATTURAZIONE_PREDEFINITA = 'Toscana Diagnostica S.r.l.\nVia di Pratignone, 13/4, 50019 Sesto Fiorentino (FI)\nP.IVA: 07528130482 – C.F.: 07528130482\nREA FI-709602 – Codice SDI: M5UXCR1\nMail: info@toscanadiagnostica.it\nPEC: toscanadiagnostica@pec.it\nWeb: www.toscanadiagnostica.it';
+
 export const t2m = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
 export const m2t = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 export const oreTra = (da, a) => Math.max(0, t2m(a) - t2m(da)) / 60;

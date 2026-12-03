@@ -1,5 +1,6 @@
 // Helper del modulo Personale sanitario (frontend) + PDF rendiconto e turni
 import { mkDoc, mkDocVerticale, table, section } from './exports.js';
+import { api } from '../api.js';
 import { disegnaRendiconto, nomeFileRendiconto } from './rendicontoPdf.js';
 import { DAYS, DAYS_S } from './network.js';
 
@@ -23,7 +24,9 @@ export { DAYS, DAYS_S };
 // Rendiconto compensi: A4 verticale (v0.99.43), disegnato in lib/rendicontoPdf.js. Asincrona (jsPDF si carica al primo uso): va attesa
 export async function pdfRendiconto(r) {
   const { doc, autoTable, logo } = await mkDocVerticale();
-  disegnaRendiconto(doc, autoTable, r, { logo });
+  // dati per la fatturazione e scadenze dalle Impostazioni di Room; se la lettura non riesce il rendiconto esce comunque, senza riquadro
+  const fatturazione = await api.get('/portale/fatturazione').catch(() => null);
+  disegnaRendiconto(doc, autoTable, r, { logo, fatturazione });
   return { doc, filename: nomeFileRendiconto(r) };
 }
 

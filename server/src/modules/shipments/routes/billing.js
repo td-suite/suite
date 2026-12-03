@@ -14,8 +14,9 @@ const MONTH = z.string().regex(/^\d{4}-\d{2}$/);
 // Nel ramo congelato $2 (mese) va comunque referenziato: PostgreSQL rifiuta i parametri di tipo indeterminato (correzione rispetto all'app di origine).
 async function monthLines(project, month, period) {
   const frozen = period && period.status !== 'OPEN';
-  const ship = await many(`SELECT o.id, o.external_ref, o.patient_last_name, o.patient_first_name, o.city, k.barcode, o.fee_shipping AS amount, o.fee_shipping_date AS date, m.code AS mode_code, m.name_it AS mode_it, m.name_en AS mode_en, 'SHIPPING' AS kind
-    FROM orders o LEFT JOIN kits k ON k.id=o.kit_id LEFT JOIN shipping_modes m ON m.id=o.shipping_mode_id
+  const ship = await many(`SELECT o.id, o.external_ref, o.patient_last_name, o.patient_first_name, o.city, k.barcode, o.fee_shipping AS amount, o.fee_shipping_date AS date, m.code AS mode_code, m.name_it AS mode_it, m.name_en AS mode_en, 'SHIPPING' AS kind,
+      o.fee_shipping_con AS con, coalesce(pc.external_ref, '#' || pc.id) AS con_ref
+    FROM orders o LEFT JOIN kits k ON k.id=o.kit_id LEFT JOIN shipping_modes m ON m.id=o.shipping_mode_id LEFT JOIN orders pc ON pc.id=o.fee_shipping_con
     WHERE o.project=$1 AND o.fee_shipping IS NOT NULL AND ${frozen ? 'o.ship_billing_period_id=$3 AND $2::text IS NOT NULL' : `to_char(o.fee_shipping_date,'YYYY-MM')=$2 AND o.status<>'CANCELLED' AND (o.ship_billing_period_id IS NULL OR o.ship_billing_period_id=$3)`}
     ORDER BY o.fee_shipping_date, o.id`, [project, month, period?.id || null]);
   const samples = await many(`SELECT o.id, o.external_ref, o.patient_last_name, o.patient_first_name, o.city, k.barcode, o.fee_sample AS amount, o.fee_sample_date AS date, ls.awb_number, 'SAMPLE' AS kind
@@ -23,10 +24,15 @@ async function monthLines(project, month, period) {
     WHERE o.project=$1 AND o.fee_sample IS NOT NULL AND ${frozen ? 'o.sample_billing_period_id=$3 AND $2::text IS NOT NULL' : `to_char(o.fee_sample_date,'YYYY-MM')=$2 AND (o.sample_billing_period_id IS NULL OR o.sample_billing_period_id=$3)`}
     ORDER BY o.fee_sample_date, o.id`, [project, month, period?.id || null]);
   const byMode = {};
-  for (const s of ship) { const k = s.mode_code || '-'; byMode[k] = byMode[k] || { code: k, name_it: s.mode_it, name_en: s.mode_en, n: 0, amount: 0, unit: Number(s.amount) }; byMode[k].n++; byMode[k].amount = r2(byMode[k].amount + Number(s.amount)); }
+  // Spese una volta sola (v0.99.57): il kit che viaggia con un altro (con) non conta tra le spedizioni addebitate; nel dettaglio resta, a 0
+  let insieme = 0;
+  for (const s of ship) {
+    if (s.con) { insieme++; s.mode_it = `${s.mode_it || ''} · stessa spedizione di ${s.con_ref}`; s.mode_en = `${s.mode_en || ''} · same shipment as ${s.con_ref}`; continue; }
+    const k = s.mode_code || '-'; byMode[k] = byMode[k] || { code: k, name_it: s.mode_it, name_en: s.mode_en, n: 0, amount: 0, unit: Number(s.amount) }; byMode[k].n++; byMode[k].amount = r2(byMode[k].amount + Number(s.amount)); byMode[k].unit = Math.max(byMode[k].unit, Number(s.amount));
+  }
   const totalShipping = r2(ship.reduce((a, x) => a + Number(x.amount), 0));
   const totalSamples = r2(samples.reduce((a, x) => a + Number(x.amount), 0));
-  return { ship, samples, byMode: Object.values(byMode), totalShipping, totalSamples, total: r2(totalShipping + totalSamples), sampleUnit: Number(await getSetting('sample_fee', '3.50')) };
+  return { ship, samples, byMode: Object.values(byMode), insieme, totalShipping, totalSamples, total: r2(totalShipping + totalSamples), sampleUnit: Number(await getSetting('sample_fee', '3.50')) };
 }
 
 async function getPeriod(project, month) { return one('SELECT p.*, u.full_name AS closed_by_name FROM billing_periods p LEFT JOIN users u ON u.id=p.closed_by WHERE project=$1 AND month=$2', [project, month]); }

@@ -42,7 +42,11 @@ export default function mount(app) {
   r.get('/badges', async (req, res, next) => {
     try {
       const { many } = await import('./db.js');
-      const rows = await many(`SELECT project, count(*)::int AS n FROM orders WHERE status='NEW' GROUP BY project`);
+      // Stessa regola della pagina "Richieste in arrivo" (v0.99.57): le richieste nuove più le email ancora da lavorare
+      // (NEW, PARSED, ERROR). Prima si contavano solo le richieste, quindi un'email arrivata e non confermata non accendeva il contatore.
+      const rows = await many(`SELECT project, sum(n)::int AS n FROM (
+          SELECT project, count(*) AS n FROM orders WHERE status='NEW' GROUP BY project
+          UNION ALL SELECT project, count(*) AS n FROM inbox_messages WHERE status IN ('NEW','PARSED','ERROR') AND project IS NOT NULL GROUP BY project) x GROUP BY project`);
       res.json(Object.fromEntries(rows.map((x) => [`${String(x.project).toLowerCase()}_new`, x.n])));
     } catch (e) { next(e); }
   });

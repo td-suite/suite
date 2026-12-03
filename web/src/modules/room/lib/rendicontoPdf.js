@@ -18,7 +18,7 @@ const itD = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(
 const gg = (iso) => GIORNI[(new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7];
 const maiuscola = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl = new Date() } = {}) {
+export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl = new Date(), fatturazione = null } = {}) {
   const det = r.dettaglio || {}, o = det.oneri || {}, c = det.compenso || {}, prof = det.professionista || {};
   const nuovo = o.compenso != null;
   // cassa professionale: la ritenuta si calcola sul solo compenso (v0.99.45)
@@ -99,7 +99,15 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
   voci.push(['Netto a pagare', eur(o.netto), 'netto']);
   const perSede = det.perSede || [];
   const wt = 84, hRiga = 6.2, hTot = voci.length * hRiga + 15;
-  if (y + Math.max(hTot, perSede.length ? perSede.length * 6 + 18 : 0) > H - 40) { doc.addPage(); y = 48; }
+  // dati a cui intestare la fattura (v0.99.59): a sinistra, sotto il riepilogo per sede, accanto ai totali
+  const wDati = CW - wt - 8;
+  font('normal', 7.9, JET);
+  const rigDati = String(fatturazione?.dati || '').split('\n').map((t) => t.trim()).filter(Boolean).flatMap((t) => doc.splitTextToSize(t, wDati - 9));
+  const hDati = rigDati.length ? 9.5 + rigDati.length * 3.7 + 2 : 0;
+  // scadenze per l'invio della fattura: a destra, sotto i totali; solo se indicate nelle Impostazioni
+  const rigScad = String(fatturazione?.scadenze || '').trim() ? String(fatturazione.scadenze).trim().split('\n').flatMap((t) => (t.trim() ? doc.splitTextToSize(t.trim(), wt - 10) : [''])) : [];
+  const hScad = rigScad.length ? 9.5 + rigScad.length * 3.7 + 2 : 0;
+  if (y + Math.max(hTot + (hScad ? hScad + 3 : 0), (perSede.length ? perSede.length * 6 + 18 : 0) + (hDati ? hDati + 2 : 0)) > H - 34) { doc.addPage(); y = 48; }
   const y0 = y;
   let ySin = y0;
   if (perSede.length) {
@@ -107,6 +115,13 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
     ySin = tabella({ startY: ySin, margin: { left: M, right: W - M - (CW - wt - 8), top: 46, bottom: 30 }, tableWidth: CW - wt - 8,
       head: [['Sede', 'Presenze', 'Ore', fisso ? '' : 'Importo']], body: perSede.map((s) => [s.sede, String(s.presenze), oreTxt(s.ore), fisso ? '' : eur(s.importo)]),
       columnStyles: { 1: { halign: 'right', cellWidth: 16 }, 2: { halign: 'right', cellWidth: 15 }, 3: { halign: 'right', cellWidth: 21 } }, didParseCell: (h) => { if (h.column.index > 0) h.cell.styles.halign = 'right'; } });
+  }
+  if (hDati) {
+    const yd = perSede.length ? ySin + 1 : y0 - 4;
+    doc.setFillColor(...SOFT); doc.roundedRect(M, yd, wDati, hDati, 2.5, 2.5, 'F');
+    etichetta('Dati per la fatturazione', M + 4.5, yd + 5.6);
+    rigDati.forEach((t, i) => { font(i === 0 ? 'bold' : 'normal', 7.9, JET); doc.text(t, M + 4.5, yd + 10.4 + i * 3.7); });
+    ySin = yd + hDati;
   }
   const xt = W - M - wt;
   doc.setFillColor(...SOFT); doc.roundedRect(xt, y0 - 4, wt, hTot, 2.5, 2.5, 'F');
@@ -119,11 +134,19 @@ export function disegnaRendiconto(doc, autoTable, r, { logo = null, generatoIl =
     font(tipo ? 'bold' : 'normal', tipo === 'tot' ? 9.5 : 8.6, JET); doc.text(v, xt + wt - 5, yt, { align: 'right' });
     yt += hRiga;
   }
-  y = Math.max(ySin, y0 - 4 + hTot) + 8;
+  let yDes = y0 - 4 + hTot;
+  if (hScad) {
+    const ys = yDes + 3;
+    doc.setFillColor(...CORN); doc.roundedRect(xt, ys, wt, hScad, 2.5, 2.5, 'F'); doc.setFillColor(...CANARY); doc.rect(xt, ys + 1.5, 1.3, hScad - 3, 'F');
+    etichetta('Invio della fattura: scadenze', xt + 5, ys + 5.6);
+    font('normal', 7.9, JET); rigScad.forEach((t, i) => doc.text(t, xt + 5, ys + 10.4 + i * 3.7));
+    yDes = ys + hScad;
+  }
+  y = Math.max(ySin, yDes) + 6;
 
   // ---- nota e avvertenza
   const altNota = r.nota ? 12 + doc.splitTextToSize(String(r.nota), CW - 12).length * 4 : 0;
-  if (y + altNota + 12 > H - 31) { doc.addPage(); y = 48; }
+  if (y + altNota + 12 > H - 27) { doc.addPage(); y = 48; }
   if (r.nota) { doc.setFillColor(...CORN); const righeNota = doc.splitTextToSize(String(r.nota), CW - 12); doc.roundedRect(M, y, CW, 8 + righeNota.length * 4, 2, 2, 'F'); doc.setFillColor(...CANARY); doc.rect(M, y, 1.4, 8 + righeNota.length * 4, 'F'); etichetta('Nota', M + 5, y + 4.8); font('normal', 8.5); doc.text(righeNota, M + 5, y + 9); y += 12 + righeNota.length * 4; }
   font('normal', 7.4, GREY);
   const avv = doc.splitTextToSize(`Importi calcolati dalle presenze confermate dai gestori di sede e dalle condizioni di compenso in anagrafica. ${c.cassaPct ? (soloCompenso ? 'Il contributo integrativo della cassa si somma al compenso e forma l\'imponibile IVA; la ritenuta d\'acconto si calcola sul solo compenso. ' : 'La cassa previdenziale si somma al compenso e forma l\'imponibile, su cui si calcolano IVA e ritenuta d\'acconto. ') : ''}Gli oneri fiscali sono indicativi e vanno verificati in fattura. La fattura va intestata a Toscana Diagnostica S.r.l. allegando questo rendiconto.`, CW - 6);

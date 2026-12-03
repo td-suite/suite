@@ -63,11 +63,17 @@ export default function Settings() {
         </>; })()}
       </Card>
       <Card title="Personale sanitario: rendiconti" className="mt">
-        {!settings.data ? <Loading /> : (() => { const c = cfg || { crit_soglia: settings.data.crit_soglia, crit_alert_enabled: settings.data.crit_alert_enabled, crit_alert_hour: settings.data.crit_alert_hour, rendiconto_cc: settings.data.rendiconto_cc, resp_san_nome: settings.data.resp_san_nome }; return <>
+        {!settings.data ? <Loading /> : (() => { const c = cfg || { crit_soglia: settings.data.crit_soglia, crit_alert_enabled: settings.data.crit_alert_enabled, crit_alert_hour: settings.data.crit_alert_hour, rendiconto_cc: settings.data.rendiconto_cc, resp_san_nome: settings.data.resp_san_nome, rendiconto_fatturazione: settings.data.rendiconto_fatturazione, rendiconto_scadenze: settings.data.rendiconto_scadenze }; return <>
           <p>Il rendiconto mensile approvato dal Responsabile del personale sanitario viene inviato al professionista con questi indirizzi in copia (amministrazione e backoffice per la fatturazione). Il Responsabile è l'utente con profilo "Responsabile sanitario" sul modulo Room Planning (Amministrazione della Suite &gt; Utenti).</p>
           <div className="row">
             <Field label="Copia conoscenza rendiconti (più indirizzi separati da virgola)"><input value={c.rendiconto_cc || ''} onChange={(e) => setCfg({ ...c, rendiconto_cc: e.target.value })} style={{ width: 420 }} /></Field>
             <Field label="Nome del Responsabile (nelle email)"><input value={c.resp_san_nome || ''} onChange={(e) => setCfg({ ...c, resp_san_nome: e.target.value })} style={{ width: 220 }} /></Field>
+            <button className="btn" disabled={!cfg} onClick={saveCfg}>Salva</button>
+          </div>
+          <p style={{ marginTop: 14 }}>Sul PDF del rendiconto, sotto i totali, compaiono i dati a cui intestare la fattura e le scadenze per inviarla. Una riga per ogni riga di testo; lasciando vuote le scadenze il riquadro non si stampa.</p>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <Field label="Dati per la fatturazione"><textarea rows={8} value={c.rendiconto_fatturazione || ''} onChange={(e) => setCfg({ ...c, rendiconto_fatturazione: e.target.value })} style={{ width: 420 }} /></Field>
+            <Field label="Scadenze per l'invio della fattura"><textarea rows={8} value={c.rendiconto_scadenze || ''} onChange={(e) => setCfg({ ...c, rendiconto_scadenze: e.target.value })} style={{ width: 420 }} placeholder="Esempio: fattura entro il giorno … del mese successivo; pagamento a 30 giorni dalla data della fattura" /></Field>
             <button className="btn" disabled={!cfg} onClick={saveCfg}>Salva</button>
           </div>
         </>; })()}
