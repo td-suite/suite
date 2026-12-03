@@ -8,11 +8,11 @@ import { itData, itDataOra, KIND_DOC, apri } from '../util.js';
 export default function Documenti({ u }) {
   const { data, error, reload } = useApi('/documenti'); const toast = useToast();
   const [nuovo, setNuovo] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  const [mod, setMod] = useState(null);   // prima di ogni return: gli hook non possono stare dopo un'uscita anticipata (errore React 310, v0.99.60)
   if (error) return <ErrorBox error={error} />; if (!data) return <Loading />;
   const carica = async () => { setErr(null); if (!nuovo.file) return setErr(new Error('Scegli il file')); setBusy(true);
     try { const fd = new FormData(); for (const k of ['kind', 'titolo', 'revisione', 'data_doc', 'approvato_da', 'note']) fd.append(k, nuovo[k] || ''); fd.append('file', nuovo.file); await api.upload('/documenti', fd); setNuovo(null); toast('Documento caricato'); reload(); } catch (e) { setErr(e); } finally { setBusy(false); } };
   // correzione dei dati di un documento già caricato, senza ricaricare il file (v0.99.60)
-  const [mod, setMod] = useState(null);
   const apriMod = (d) => { setErr(null); setMod({ id: d.id, titolo: d.titolo || '', revisione: d.revisione || '', data_doc: d.data_doc ? String(d.data_doc).slice(0, 10) : '', approvato_da: d.approvato_da || '', note: d.note || '' }); };
   const salvaMod = async () => { setErr(null); setBusy(true); try { const { id, ...b } = mod; await api.put(`/documenti/${id}`, b); setMod(null); toast('Dati del documento aggiornati'); reload(); } catch (e) { setErr(e); } finally { setBusy(false); } };
   const elimina = async (d) => { if (!window.confirm(`Eliminare "${d.titolo}" dall'archivio?`)) return; try { await api.del(`/documenti/${d.id}`); reload(); } catch (e) { toast(e.message); } };
