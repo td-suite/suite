@@ -44,7 +44,9 @@ export async function sendMail(opts) {
   }
   let status = 'NON_CONFIGURATA', error = null;
   const html = wrapHtml({ title: opts.title || opts.subject, body: opts.body });
-  const attachments = opts.attachment?.content ? [{ filename: opts.attachment.filename, content: opts.attachment.content, contentType: 'application/pdf' }] : [];
+  let attachments = opts.attachment?.content ? [{ filename: opts.attachment.filename, content: opts.attachment.content, contentType: 'application/pdf' }] : [];
+  // v0.99.62: più allegati di tipo diverso (ordine mensile del laboratorio: XLSX e PDF)
+  if (Array.isArray(opts.attachments)) attachments = attachments.concat(opts.attachments.filter((x) => x?.content).map((x) => ({ filename: x.filename, content: x.content, contentType: x.contentType || 'application/octet-stream' })));
   const payload = { to, cc, subject: opts.subject, html, text: opts.body, ref: opts.refKey ? `orders:${opts.refKey}` : 'orders', attachments };
   if (mailConfigured()) {
     const out = await suiteSendMail(payload);
@@ -56,7 +58,7 @@ export async function sendMail(opts) {
   const row = await one(`INSERT INTO email_log (struttura_id, kind, ref_key, to_addr, cc_addr, subject, body, attachment_name, status, error, sent_by)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
   [opts.strutturaId || null, opts.kind, opts.refKey || null, to.join(', '), cc.join(', ') || null, opts.subject, opts.body,
-    opts.attachment?.filename || null, status, error, opts.sentBy || null]);
+    opts.attachment?.filename || (Array.isArray(opts.attachments) ? opts.attachments.map((x) => x.filename).join(', ').slice(0, 250) : null) || null, status, error, opts.sentBy || null]);
   return { status, error, id: row.id };
 }
 

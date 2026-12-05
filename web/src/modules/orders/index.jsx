@@ -18,6 +18,7 @@ import OrderDetail from './pages/OrderDetail.jsx';
 import Supplier from './pages/Supplier.jsx';
 import MagazzinoTd from './pages/MagazzinoTd.jsx';
 import MagazzinoLab from './pages/MagazzinoLab.jsx';
+import OrdineLab from './pages/OrdineLab.jsx';
 import ValoreMagazzino from './pages/ValoreMagazzino.jsx';
 import Deliveries from './pages/Deliveries.jsx';
 import LoadingPage from './pages/Loading.jsx';
@@ -49,6 +50,7 @@ function Gate() {
       <Route path="magazzino" element={ops ? <MagazzinoCentrale /> : <Forbidden />} />
       <Route path="magazzino-td" element={ops ? <MagazzinoTd /> : <Forbidden />} />
       <Route path="magazzino-laboratorio" element={ops ? <MagazzinoLab /> : <Forbidden />} />
+      <Route path="ordine-laboratorio" element={<OrdineLab />} />
       <Route path="valore-magazzino" element={ops ? <ValoreMagazzino /> : <Forbidden />} />
       <Route path="dotazione" element={ops ? <Dotazione /> : <Forbidden />} />
       <Route path="dotazione/sedi/:id" element={ops ? <DotazioneSede /> : <Forbidden />} />

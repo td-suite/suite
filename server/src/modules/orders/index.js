@@ -23,6 +23,7 @@ import statsRoutes from './routes/stats.js';
 import warehouseRoutes from './routes/warehouse.js';
 import tdRoutes from './routes/td.js';
 import labRoutes from './routes/lab.js';
+import labOrdineRoutes from './routes/labOrdine.js';
 import valoreRoutes from './routes/valore.js';
 import integrationRoutes from './routes/integrations.js';
 import dotazioneRoutes, { badgeDotazione } from './routes/dotazione.js';
@@ -95,7 +96,9 @@ export default function mount(app) {
       // Dotazione di avvio: sedi e Legal entity che aprono entro 60 giorni (o già aperte) senza Giacenza 0 registrata (solo Area Operations)
       // v0.83.0 (richiesta del CEO): nessun contatore sul menu Dotazione di avvio; le strutture da attenzionare restano nella pagina
       const dotazione = 0;
-      res.json({ verifica: r.verifica, trasmissione: r.trasmissione, magazzino_td: r.magazzino_td, consegne: r.consegne, difformita: d.n, dotazione });
+      // v0.99.62: ordini mensili del laboratorio in attesa dell'approvazione del COO
+      const ol = await one(`SELECT count(*)::int AS n FROM lab_orders WHERE status='DA_APPROVARE'`).catch(() => ({ n: 0 }));
+      res.json({ verifica: r.verifica, trasmissione: r.trasmissione, magazzino_td: r.magazzino_td, consegne: r.consegne, difformita: d.n, dotazione, ordine_lab: ol.n });
     } catch (e) { next(e); }
   });
   r.get('/state', ah(async (req, res) => {
@@ -114,6 +117,7 @@ export default function mount(app) {
   r.use('/stats', statsRoutes);
   r.use('/warehouse', warehouseRoutes);
   r.use('/td', tdRoutes);   // Magazzino TD: articoli interni, giacenza a movimenti, ordini da evadere (v0.99.14)
+  r.use('/lab-ordine', labOrdineRoutes);   // ordine mensile del laboratorio: conta, approvazione del COO, XLSX e PDF (v0.99.62)
   r.use('/lab', labRoutes);   // Magazzino Laboratorio: Cold Room e Warm Room (v0.99.38)
   r.use('/valore', valoreRoutes);   // Valore di magazzino: i tre magazzini, prezzi e chiusure per il bilancio (v0.99.40)
   r.use('/dotazione', dotazioneRoutes);
