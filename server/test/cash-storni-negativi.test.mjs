@@ -38,9 +38,7 @@ describe('Cash: chiusure con storni (importi negativi)', { skip: SALTA }, () => 
   });
 
   test('chiusura senza versamento con il solo bonifico negativo, distinta e verifica', async () => {
-    const senzaPdf = await o.post(`/api/cash/reports/${id.repA}/envelope`, { conferma_dati: true, conferma_no_pos: true });
-    assert.equal(senzaPdf.s, 400); assert.match(senzaPdf.text, /PDF della chiusura cassa/);
-    await conPdf(id.repA);
+    // v0.99.65: giornata di soli storni, il PDF del gestionale non serve
     const c = must(await o.post(`/api/cash/reports/${id.repA}/envelope`, { conferma_dati: true, conferma_no_pos: true }), 'chiusura');
     assert.equal(c.status, 'CLOSED'); assert.equal(c.envelope_code, null);
     const ev = (await db.query(`SELECT event, detail FROM cash.report_events WHERE report_id=$1 AND event='STORNO'`, [id.repA])).rows;
@@ -59,7 +57,11 @@ describe('Cash: chiusure con storni (importi negativi)', { skip: SALTA }, () => 
     assert.equal(senza.s, 400);
     const r = must(await o.put(`/api/cash/reports/${id.repB}`, { denominations: fondo, transfers: [], receipts: [{ ...riga, note: 'Storno doppio addebito' }] }), 'salva');
     assert.deepEqual([Number(r.pos_total), Number(r.day_total)], [-20, -20]);
-    await conPdf(id.repB);
+    // con un incasso positivo accanto allo storno il PDF del gestionale torna obbligatorio
+    must(await o.put(`/api/cash/reports/${id.repB}`, { denominations: fondo, transfers: [], receipts: [{ ...riga, note: 'Storno doppio addebito' }, { circuit: 'BANCOMAT', amount: 50 }] }), 'salva 2');
+    const senzaPdf = await o.post(`/api/cash/reports/${id.repB}/envelope`, { conferma_dati: true, conferma_no_bonifici: true });
+    assert.equal(senzaPdf.s, 400); assert.match(senzaPdf.text, /PDF della chiusura cassa/);
+    must(await o.put(`/api/cash/reports/${id.repB}`, { denominations: fondo, transfers: [], receipts: [{ ...riga, note: 'Storno doppio addebito' }] }), 'salva 3');
     const c = must(await o.post(`/api/cash/reports/${id.repB}/envelope`, { conferma_dati: true, conferma_no_bonifici: true }), 'chiusura');
     assert.equal(c.status, 'CLOSED');
   });

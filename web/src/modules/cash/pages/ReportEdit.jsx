@@ -414,6 +414,8 @@ function EnvelopeModal({ rep, onClose, onDone }) {
   const totPos = r2((rep.receipts || []).reduce((a, x) => a + Number(x.amount || 0), 0)), totTr = r2((rep.transfers || []).reduce((a, x) => a + Number(x.amount || 0), 0));
   const nStorni = [...(rep.receipts || []), ...(rep.transfers || [])].filter(storno).length;
   const zero = Number(rep.cash_to_deposit) === 0 && nPos === 0 && nTr === 0;
+  // v0.99.65: giornata di soli storni, senza incassi: il PDF del gestionale non serve
+  const soloStorni = Number(rep.cash_to_deposit) === 0 && nStorni > 0 && nStorni === nPos + nTr;
   const [ck, setCk] = useState({ dati: false, pos: false, bon: false, zero: false });
   const okConferme = ck.dati && (nPos > 0 || ck.pos) && (nTr > 0 || ck.bon) && (!zero || ck.zero);
   const go = async () => {
@@ -424,10 +426,10 @@ function EnvelopeModal({ rep, onClose, onDone }) {
   return (
     <Modal title={needs ? 'Registra la busta Mondialpol' : zero ? 'Chiusura della giornata a 0 euro' : 'Chiusura senza versamento'} onClose={onClose} footer={<>
       <button className="btn ghost" onClick={onClose}>Annulla</button>
-      <button className="btn" disabled={busy || !okConferme || (!rep.has_system_pdf && !(zero && ck.zero)) || (needs && (!code || !confirm))} onClick={go}>Registra</button>
+      <button className="btn" disabled={busy || !okConferme || (!rep.has_system_pdf && !(zero && ck.zero) && !soloStorni) || (needs && (!code || !confirm))} onClick={go}>Registra</button>
     </>}>
       <ErrorBox error={err} />
-      {!rep.has_system_pdf && !(zero && ck.zero) && <div className="alert warn" style={{ marginBottom: 12 }}><b>Manca il PDF della chiusura cassa del gestionale (GIPO).</b> Caricalo nella sezione "Chiusura cassa del gestionale" prima di registrare: è obbligatorio{zero ? ', salvo cassa a zero confermata qui sotto' : ''}.</div>}
+      {!rep.has_system_pdf && !(zero && ck.zero) && !soloStorni && <div className="alert warn" style={{ marginBottom: 12 }}><b>Manca il PDF della chiusura cassa del gestionale (GIPO).</b> Caricalo nella sezione "Chiusura cassa del gestionale" prima di registrare: è obbligatorio{zero ? ', salvo cassa a zero confermata qui sotto' : ''}.</div>}
       <div className="card riepilogo-conferma" style={{ padding: 12, marginBottom: 12 }}>
         <div className="small muted" style={{ marginBottom: 6 }}>Riepilogo da confermare</div>
         <div className="line"><span>Contante da versare</span><b>{eur(rep.cash_to_deposit)}</b></div>

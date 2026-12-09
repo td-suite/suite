@@ -208,7 +208,11 @@ r.post('/:id/envelope', countOnly, ah(async (req, res) => {
   const giornataZero = Number(rep.cash_to_deposit) === 0 && nPos.n === 0 && nTr.n === 0;
   if (giornataZero && !conf.conferma_zero) throw bad('Giornata a 0 euro: conferma la chiusura senza incassi');
   // Con la cassa a zero confermata il PDF del gestionale non serve (CEO, 06/11/2026): non c'è chiusura da riscontrare
-  if (!giornataZero && !rep.system_pdf) throw bad('Carica prima il PDF della chiusura cassa del gestionale (GIPO): è obbligatorio per registrare la distinta');
+  // v0.99.65 (CEO, 09/12/2026): una giornata di soli storni (nessun contante da versare, nessun incasso POS o bonifico positivo)
+  // non ha una chiusura cassa da riscontrare: il PDF del gestionale non serve.
+  const positivi = (await one(`SELECT (SELECT count(*) FROM pos_receipts WHERE report_id=$1 AND amount > 0) + (SELECT count(*) FROM bank_transfers WHERE report_id=$1 AND amount > 0) AS n`, [rep.id])).n;
+  const soloStorni = Number(rep.cash_to_deposit) === 0 && Number(positivi) === 0 && (nPos.n + nTr.n) > 0;
+  if (!giornataZero && !soloStorni && !rep.system_pdf) throw bad('Carica prima il PDF della chiusura cassa del gestionale (GIPO): è obbligatorio per registrare la distinta');
   if (!conf.conferma_dati) throw bad('Conferma che i dati inseriti sono corretti');
   if (nPos.n === 0 && !conf.conferma_no_pos) throw bad('Nessuno scontrino POS inserito: conferma che nella giornata non ci sono stati incassi POS');
   if (nTr.n === 0 && !conf.conferma_no_bonifici) throw bad('Nessun bonifico inserito: conferma che nella giornata non ci sono stati bonifici');
