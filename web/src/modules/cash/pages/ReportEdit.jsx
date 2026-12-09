@@ -7,6 +7,20 @@ import { ScanButton } from '../components/scan.jsx';
 import { eur, itDate, itDateTime, weekday, today, CIRCUITS, NC_STATUS, SEVERITY, BANKNOTES, COINS, dkey, STATUS } from '../format.js';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+// v0.99.64: una riga vale se ha un importo diverso da zero; negativo = storno o rimborso (denaro restituito), con il motivo scritto
+const conImporto = (x) => x.amount !== '' && x.amount != null && Number(x.amount) !== 0;
+const storno = (x) => conImporto(x) && Number(x.amount) < 0;
+function Motivo({ x, editable, onChange, colSpan }) {
+  if (!storno(x)) return null;
+  return (
+    <tr className="storno"><td colSpan={colSpan} style={{ paddingTop: 0 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Badge tone="mauve">Storno</Badge>
+        <input disabled={!editable} value={x.note || ''} maxLength={200} onChange={(e) => onChange(e.target.value)} placeholder="Motivo dello storno o del rimborso (obbligatorio)" style={{ flex: 1, borderColor: (x.note || '').trim() ? undefined : 'var(--red, #c0392b)' }} />
+      </div>
+    </td></tr>
+  );
+}
 const STATUS_LABELS = Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [k, v.label]));
 const STEPS = [
   ['DRAFT', 'Conteggio'], ['CLOSED', 'Busta Mondialpol'], ['PROCESSED', 'Distinta'], ['PICKED_UP', 'Operazione logistica'], ['VERIFIED', 'Riconteggio e verifica'],
@@ -14,7 +28,7 @@ const STEPS = [
 const EVENT_LABEL = {
   CREATO: 'Rendiconto creato', BUSTA_REGISTRATA: 'Busta registrata', SBLOCCATO: 'Busta annullata', DISTINTA_ELABORATA: 'Distinta elaborata',
   RITIRATA: 'Ritirata dalla logistica', LOGISTICA: 'Operazione logistica', VERIFICATO: 'Riconteggio e verifica', VERSATO: 'Versato al portavalori', VERSAMENTO_ANNULLATO: 'Versamento annullato',
-  VERSATA: 'Accredito confermato', RIAPERTO: 'Riaperto', ANNULLATO: 'Passaggio annullato', GESTIONALE: 'File gestionale caricato', NC_APERTA: 'Non conformità aperta', NC_AUTOMATICA: 'Non conformità automatica',
+  VERSATA: 'Accredito confermato', RIAPERTO: 'Riaperto', ANNULLATO: 'Passaggio annullato', GESTIONALE: 'File gestionale caricato', NC_APERTA: 'Non conformità aperta', NC_AUTOMATICA: 'Non conformità automatica', STORNO: 'Storno o rimborso', CONFERMA_DATI: 'Dati confermati',
 };
 
 function toForm(r) {
@@ -121,15 +135,19 @@ export default function ReportEdit() {
     expected_pos: form.expected_pos === '' ? null : Number(form.expected_pos),
     expected_transfer: form.expected_transfer === '' ? null : Number(form.expected_transfer),
     notes: form.notes || null,
-    receipts: form.receipts.filter((x) => Number(x.amount) > 0).map((x) => ({ ...x, amount: Number(x.amount), terminal_id: x.terminal_id || null, receipt_number: x.receipt_number || null, inbox_id: x.inbox_id || null, auth_code: x.auth_code || null, note: x.note || null, matched_tx_id: undefined })),
-    transfers: form.transfers.filter((x) => Number(x.amount) > 0 || x.cro).map((x) => ({ ...x, amount: Number(x.amount), payer: x.payer || null, value_date: x.value_date || null, note: x.note || null })),
+    receipts: form.receipts.filter(conImporto).map((x) => ({ ...x, amount: Number(x.amount), terminal_id: x.terminal_id || null, receipt_number: x.receipt_number || null, inbox_id: x.inbox_id || null, auth_code: x.auth_code || null, note: x.note || null, matched_tx_id: undefined })),
+    transfers: form.transfers.filter((x) => conImporto(x) || x.cro).map((x) => ({ ...x, amount: Number(x.amount), payer: x.payer || null, value_date: x.value_date || null, note: x.note || null })),
   });
 
   const run = async (fn, okMsg) => {
     setBusy(true); setErr(null);
     try { await fn(); if (okMsg) toast(okMsg); await reload(); return true; } catch (e) { setErr(e); window.scrollTo({ top: 0, behavior: 'smooth' }); return false; } finally { setBusy(false); }
   };
-  const save = () => run(() => api.put(`/reports/${id}`, payload()), 'Rendiconto salvato');
+  const save = () => run(async () => {
+    const senzaMotivo = [...form.receipts, ...form.transfers].filter((x) => storno(x) && !(x.note || '').trim()).length;
+    if (senzaMotivo) throw new Error(senzaMotivo === 1 ? 'C\'è un importo negativo senza motivo: scrivi il motivo dello storno o del rimborso sotto la riga.' : `Ci sono ${senzaMotivo} importi negativi senza motivo: scrivi il motivo dello storno o del rimborso sotto ogni riga.`);
+    await api.put(`/reports/${id}`, payload());
+  }, 'Rendiconto salvato');
   const saveThen = async (next) => {
     if (dirty) { const ok = await save(); if (!ok) return; }
     next();
@@ -211,7 +229,7 @@ export default function ReportEdit() {
                 <thead><tr><th>Circuito</th><th>Terminale</th><th>N. scontrino</th><th className="num">Importo</th><th /></tr></thead>
                 <tbody>
                   {form.receipts.map((x, i) => (
-                    <tr key={i}>
+                    <React.Fragment key={i}><tr>
                       <td style={{ minWidth: 150 }}><select disabled={!editable} value={x.circuit} onChange={(e) => setRow('receipts', i, { circuit: e.target.value })}>{Object.entries(CIRCUITS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
                       <td><input disabled={!editable} list="tids" value={x.terminal_id} onChange={(e) => setRow('receipts', i, { terminal_id: e.target.value })} placeholder="TML" /></td>
                       <td><input disabled={!editable} value={x.receipt_number} onChange={(e) => setRow('receipts', i, { receipt_number: e.target.value })} /></td>
@@ -222,6 +240,7 @@ export default function ReportEdit() {
                         {editable && <button className="iconbtn" onClick={() => { if (x.inbox_id) scartate.current.add(x.inbox_id); delRow('receipts', i); }} aria-label="Rimuovi"><Icon name="trash" size={16} /></button>}
                       </td>
                     </tr>
+                    <Motivo x={x} editable={editable} colSpan={5} onChange={(v) => setRow('receipts', i, { note: v })} /></React.Fragment>
                   ))}
                 </tbody>
                 <tfoot><tr><td colSpan={4}>Totale POS</td><td className="num">{eur(t.pos)}</td><td /></tr></tfoot>
@@ -236,13 +255,14 @@ export default function ReportEdit() {
                 <thead><tr><th>CRO / TRN</th><th>Ordinante</th><th>Data valuta</th><th className="num">Importo</th><th /></tr></thead>
                 <tbody>
                   {form.transfers.map((x, i) => (
-                    <tr key={i}>
+                    <React.Fragment key={i}><tr>
                       <td style={{ minWidth: 220 }}><input className="mono" disabled={!editable} value={x.cro} onChange={(e) => setRow('transfers', i, { cro: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="es. 0306909606400001234567" /></td>
                       <td><input disabled={!editable} value={x.payer} onChange={(e) => setRow('transfers', i, { payer: e.target.value })} /></td>
                       <td style={{ width: 160 }}><input type="date" disabled={!editable} value={x.value_date} onChange={(e) => setRow('transfers', i, { value_date: e.target.value })} /></td>
                       <td style={{ width: 130 }}><MoneyInput disabled={!editable} value={x.amount} onChange={(v) => setRow('transfers', i, { amount: v })} /></td>
                       <td style={{ width: 44 }}>{editable && <button className="iconbtn" onClick={() => delRow('transfers', i)} aria-label="Rimuovi"><Icon name="trash" size={16} /></button>}</td>
                     </tr>
+                    <Motivo x={x} editable={editable} colSpan={5} onChange={(v) => setRow('transfers', i, { note: v })} /></React.Fragment>
                   ))}
                 </tbody>
                 <tfoot><tr><td colSpan={3}>Totale bonifici</td><td className="num">{eur(t.transfer)}</td><td /></tr></tfoot>
@@ -366,7 +386,7 @@ export default function ReportEdit() {
         </div>
       </div>
 
-      {modal === 'envelope' && <EnvelopeModal rep={{ ...rep, cash_to_deposit: t.deposit, receipts: form.receipts.filter((x) => Number(x.amount) > 0), transfers: form.transfers.filter((x) => Number(x.amount) > 0 || x.cro) }} onClose={() => setModal(null)} onDone={async () => { setModal(null); toast('Busta registrata'); await reload(); }} />}
+      {modal === 'envelope' && <EnvelopeModal rep={{ ...rep, cash_to_deposit: t.deposit, receipts: form.receipts.filter(conImporto), transfers: form.transfers.filter((x) => conImporto(x) || x.cro) }} onClose={() => setModal(null)} onDone={async () => { setModal(null); toast('Busta registrata'); await reload(); }} />}
       {modal === 'pickup' && <PickupModal id={id} onClose={() => setModal(null)} onDone={async () => { setModal(null); toast('Operazione logistica registrata'); await reload(); }} />}
       {modal === 'verify' && <VerifyModal rep={rep} onClose={() => setModal(null)} onDone={async (diff) => { setModal(null); toast(diff ? 'Verificato: aperta non conformità per la differenza' : 'Verificato, in cassaforte'); await reload(); }} />}
       {modal === 'undo' && <PromptModal title={`Annulla: ${STATUS_LABELS[rep.status]}`} label={`Il rendiconto torna al passaggio precedente. Motivazione (resta nel tracciamento)`} confirmText="Annulla passaggio" danger minLength={5}
@@ -391,6 +411,8 @@ function EnvelopeModal({ rep, onClose, onDone }) {
   // Conferme prima di registrare (richiesta del CEO, 05/11/2026): dati corretti; nessun POS / nessun bonifico se non inseriti;
   // giornata a 0 euro se non c'è alcun incasso. Il PDF della chiusura cassa del gestionale è obbligatorio.
   const nPos = (rep.receipts || []).length, nTr = (rep.transfers || []).length;
+  const totPos = r2((rep.receipts || []).reduce((a, x) => a + Number(x.amount || 0), 0)), totTr = r2((rep.transfers || []).reduce((a, x) => a + Number(x.amount || 0), 0));
+  const nStorni = [...(rep.receipts || []), ...(rep.transfers || [])].filter(storno).length;
   const zero = Number(rep.cash_to_deposit) === 0 && nPos === 0 && nTr === 0;
   const [ck, setCk] = useState({ dati: false, pos: false, bon: false, zero: false });
   const okConferme = ck.dati && (nPos > 0 || ck.pos) && (nTr > 0 || ck.bon) && (!zero || ck.zero);
@@ -409,8 +431,9 @@ function EnvelopeModal({ rep, onClose, onDone }) {
       <div className="card riepilogo-conferma" style={{ padding: 12, marginBottom: 12 }}>
         <div className="small muted" style={{ marginBottom: 6 }}>Riepilogo da confermare</div>
         <div className="line"><span>Contante da versare</span><b>{eur(rep.cash_to_deposit)}</b></div>
-        <div className="line"><span>Scontrini POS</span><b>{nPos} {nPos === 1 ? 'scontrino' : 'scontrini'}</b></div>
-        <div className="line"><span>Bonifici</span><b>{nTr} {nTr === 1 ? 'bonifico' : 'bonifici'}</b></div>
+        <div className="line"><span>Scontrini POS</span><b>{nPos} {nPos === 1 ? 'scontrino' : 'scontrini'}{nPos ? `, ${eur(totPos)}` : ''}</b></div>
+        <div className="line"><span>Bonifici</span><b>{nTr} {nTr === 1 ? 'bonifico' : 'bonifici'}{nTr ? `, ${eur(totTr)}` : ''}</b></div>
+        {nStorni > 0 && <div className="alert warn" style={{ margin: '8px 0 0' }}>{nStorni === 1 ? 'Il rendiconto contiene uno storno' : `Il rendiconto contiene ${nStorni} storni`} (importi negativi): totale della giornata {eur(r2(Number(rep.cash_to_deposit) + totPos + totTr))}.</div>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
           <label className="check-riga"><input type="checkbox" checked={ck.dati} onChange={(e) => setCk({ ...ck, dati: e.target.checked })} /><span>Confermo che i dati inseriti (contanti, scontrini, bonifici) sono corretti e corrispondono alla chiusura del gestionale.</span></label>
           {nPos === 0 && <label className="check-riga"><input type="checkbox" checked={ck.pos} onChange={(e) => setCk({ ...ck, pos: e.target.checked })} /><span>Non ho inserito scontrini POS: confermo che nella giornata non ci sono stati incassi POS.</span></label>}

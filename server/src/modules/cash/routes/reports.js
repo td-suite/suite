@@ -115,29 +115,36 @@ r.post('/', countOnly, ah(async (req, res) => {
 }));
 
 const money = z.number().min(0).max(10_000_000);
+// v0.99.64: storni e rimborsi. Una riga POS o un bonifico può essere negativo (denaro restituito), mai zero; i valori del
+// gestionale possono essere negativi allo stesso modo. Chi inserisce una riga negativa ne scrive il motivo.
+const moneySigned = z.number().min(-10_000_000).max(10_000_000);
+const importoRiga = (max) => z.number().min(-max).max(max).refine((n) => n !== 0, 'L\'importo non può essere zero');
+const motivoStorno = (x, ctx) => {
+  if (x.amount < 0 && !(x.note || '').trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['note'], message: 'Importo negativo: scrivi il motivo dello storno o del rimborso' });
+};
 const updateSchema = z.object({
   denominations: z.record(z.string(), z.number().int().min(0).max(100000)).default({}),
-  expected_total: money.nullable().optional(),
+  expected_total: moneySigned.nullable().optional(),
   expected_cash: money.nullable().optional(),
-  expected_pos: money.nullable().optional(),
-  expected_transfer: money.nullable().optional(),
+  expected_pos: moneySigned.nullable().optional(),
+  expected_transfer: moneySigned.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
   receipts: z.array(z.object({
     terminal_id: z.string().max(40).nullable().optional(),
     receipt_number: z.string().max(40).nullable().optional(),
     circuit: z.enum(CIRCUITS),
-    amount: z.number().positive().max(1_000_000),
+    amount: importoRiga(1_000_000),
     auth_code: z.string().max(40).nullable().optional(),
     note: z.string().max(200).nullable().optional(),
     inbox_id: z.number().int().positive().nullable().optional(),   // v0.99.47: riga nata da una chiusura arrivata a pos@
-  })).max(2000).default([]),
+  }).superRefine(motivoStorno)).max(2000).default([]),
   transfers: z.array(z.object({
     cro: z.string().min(5, 'CRO/TRN troppo corto').max(40),
-    amount: z.number().positive().max(10_000_000),
+    amount: importoRiga(10_000_000),
     payer: z.string().max(120).nullable().optional(),
     value_date: isoDate.nullable().optional(),
     note: z.string().max(200).nullable().optional(),
-  })).max(500).default([]),
+  }).superRefine(motivoStorno)).max(500).default([]),
 });
 
 r.put('/:id', countOnly, ah(async (req, res) => {
@@ -217,6 +224,9 @@ r.post('/:id/envelope', countOnly, ah(async (req, res) => {
   await tx(async (c) => {
     await c.query(`UPDATE cash_reports SET status='CLOSED', envelope_code=$2, envelope_at=now(), envelope_by=$3, updated_at=now() WHERE id=$1`, [rep.id, code, req.user.id]);
     await event(c, rep.id, 'BUSTA_REGISTRATA', code ? `Busta Mondialpol ${code}, importo ${eur(rep.cash_to_deposit)}` : (giornataZero ? 'Giornata chiusa a 0 euro (nessun incasso)' : 'Nessun contante da versare'), req.user.id);
+    const storni = await c.query(`SELECT 'POS' AS tipo, amount, note FROM pos_receipts WHERE report_id=$1 AND amount < 0
+      UNION ALL SELECT 'Bonifico', amount, note FROM bank_transfers WHERE report_id=$1 AND amount < 0`, [rep.id]);
+    for (const s of storni.rows) await event(c, rep.id, 'STORNO', `${s.tipo} ${eur(s.amount)}: ${s.note || 'motivo non indicato'}`, req.user.id);
     await event(c, rep.id, 'CONFERMA_DATI', `Dati confermati dall'operatore${nPos.n === 0 ? '; nessun POS confermato' : ''}${nTr.n === 0 ? '; nessun bonifico confermato' : ''}`, req.user.id);
   });
   await audit(req, 'REPORT_ENVELOPE', 'report', rep.id, { code });

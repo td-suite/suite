@@ -161,10 +161,10 @@ export async function buildSlipPdf({ report, company, site, number, revision, pr
     };
     detail('Dettaglio scontrini POS', ['Circuito / terminale', 'N. scontrino', 'Importo'], [0.62, 0.16, 0.22],
       report.receipts.map((x) => [
-        [CIRCUIT_LABEL[x.circuit] || x.circuit, x.terminal_id && `TID ${x.terminal_id}`].filter(Boolean).join(' · '),
+        [CIRCUIT_LABEL[x.circuit] || x.circuit, x.terminal_id && `TID ${x.terminal_id}`, Number(x.amount) < 0 && `STORNO: ${x.note || 'motivo non indicato'}`].filter(Boolean).join(' · '),
         x.receipt_number || '', eur(x.amount)]));
     detail('Dettaglio bonifici', ['CRO / TRN · ordinante', 'Valuta', 'Importo'], [0.62, 0.16, 0.22],
-      report.transfers.map((x) => [[x.cro, x.payer].filter(Boolean).join(' · '), x.value_date ? itDate(x.value_date) : '', eur(x.amount)]));
+      report.transfers.map((x) => [[x.cro, x.payer, Number(x.amount) < 0 && `STORNO: ${x.note || 'motivo non indicato'}`].filter(Boolean).join(' · '), x.value_date ? itDate(x.value_date) : '', eur(x.amount)]));
 
     if (report.notes) {
       section('Note');
