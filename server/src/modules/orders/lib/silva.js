@@ -237,6 +237,9 @@ export function classificaUnita(unita, destinazioni, usati = new Map()) {
   const out = unita.map((u) => {
     const codice = valida(u.silva_code) ? String(u.silva_code).trim() : null;
     if (codice && (perCodice.has(codice) || !destinazioni.length)) return { ...u, stato: 'ABBINATA', destinazione: perCodice.get(codice) || null, candidate: [], auto: null, proposta: null };
+    // v0.99.68: punto senza destinazione propria, Legal entity abbinata: consegna alla destinazione della Legal entity
+    const daLe = !codice && valida(u.le_silva_code) ? String(u.le_silva_code).trim() : null;
+    if (daLe && (perCodice.has(daLe) || !destinazioni.length)) return { ...u, stato: 'ABBINATA', ereditata: true, silva_code_effettivo: daLe, destinazione: perCodice.get(daLe) || null, candidate: [], auto: null, proposta: null };
     const esatte = coincidenze.get(u.id) || destinazioni.map((d) => ({ d, motivo: coincide(u, d) })).filter((x) => x.motivo);
     const plausibili = destinazioni.map((d) => {
       const es = esatte.find((x) => x.d.codice === d.codice);
@@ -261,7 +264,8 @@ export function classificaUnita(unita, destinazioni, usati = new Map()) {
 
 /** Unità da abbinare (vista silva_unita_v) e codici già usati da tutte le strutture (anche disattivate) */
 export async function elencoUnitaSilva() {
-  const unita = await many(`SELECT * FROM silva_unita_v ORDER BY CASE tipo WHEN 'SEDE' THEN 0 WHEN 'PUNTO' THEN 1 ELSE 2 END, label`);
+  const unita = await many(`SELECT u.*, CASE WHEN u.tipo = 'PUNTO' THEN (SELECT l.silva_code FROM strutture_v p JOIN strutture_v l ON l.origin = 'ORG' AND l.org_id = p.organization_id WHERE p.id = u.id LIMIT 1) END AS le_silva_code
+    FROM silva_unita_v u ORDER BY CASE u.tipo WHEN 'SEDE' THEN 0 WHEN 'PUNTO' THEN 1 ELSE 2 END, u.label`);
   const usati = new Map((await many(`SELECT id, silva_code, CASE WHEN delivery_point THEN coalesce(organization_name || ' · ', '') || name ELSE name END AS label FROM strutture_v WHERE silva_code ~ '^[1-9][0-9]*$'`)).map((x) => [String(x.silva_code).trim(), { id: x.id, label: x.label }]));
   return { unita, usati };
 }
@@ -328,6 +332,7 @@ export function componiOrdineSilva(order, struttura, lines) {
   const dest = struttura?.silva_code ? String(struttura.silva_code).trim() : '';
   // punto di consegna (v0.68.3): la destinazione è quella del punto dell'ordine (destinazioneOrdine); senza punto, quella della struttura
   const chi = struttura?.punto_name ? `punto di consegna ${struttura.punto_name} (${struttura.organization_name || ''})`.replace(' ()', '') : `struttura ${struttura?.name || ''}`.trim();
+  if (struttura?.ereditata && dest) avvisi.push(`${struttura.punto_name} non ha una destinazione Silva propria: si usa quella di ${struttura.organization_name} (${dest})`);
   if (struttura?.problema_punto) problemi.push(struttura.problema_punto);
   else if (!dest) problemi.push(struttura?.punto_name ? `${chi} senza destinazione Silva: sceglila in Ordini > Strutture > Destinazioni Silva` : `${chi} senza destinazione Silva: sceglila in Ordini > Strutture`);
   else if (!DESTINAZIONE_RE.test(dest)) problemi.push(`${chi}: il codice Silva "${dest}" non è un codice destinazione (numerico): sceglila dall'elenco in Ordini > Strutture`);
@@ -382,10 +387,20 @@ export function ordinaPayload(p) {
  * Ritorna l'oggetto da passare a componiOrdineSilva come "struttura" (name, silva_code, delivery_notes, punto_name, problema_punto).
  */
 export function destinazioneOrdine(struttura, punto, punti = []) {
-  const usa = (p, implicito) => ({
-    name: `${struttura.name} · ${p.name}`, punto_id: p.id, punto_name: p.name, organization_name: struttura.name, implicito,
-    silva_code: p.silva_code || null, delivery_notes: p.delivery_notes || struttura.delivery_notes || null,
-  });
+  // v0.99.68 (CEO, 10/12/2026, ordine del Centro Medico Osmannoro bloccato): se il punto di consegna non ha una destinazione Silva
+  // e la Legal entity sì, vale quella della Legal entity. È il caso di chi era abbinato a Silva prima che gli venisse creata la sede
+  // service, e dei reparti di una stessa struttura che Silva serve a un indirizzo solo: il nome del punto va nelle note di consegna.
+  const usa = (p, implicito) => {
+    const proprio = p.silva_code || null;
+    const ereditata = !proprio && DESTINAZIONE_RE.test(String(struttura.silva_code || '').trim());
+    const note = p.delivery_notes || struttura.delivery_notes || null;
+    const altroNome = normTesto(p.name) !== normTesto(struttura.name);
+    return {
+      name: `${struttura.name} · ${p.name}`, punto_id: p.id, punto_name: p.name, organization_name: struttura.name, implicito,
+      silva_code: proprio || (ereditata ? String(struttura.silva_code).trim() : null), ereditata,
+      delivery_notes: ereditata && altroNome ? [`Per: ${p.name}`, note].filter(Boolean).join('. ') : note,
+    };
+  };
   if (punto) {
     if (struttura.origin === 'ORG' && punto.organization_id != null && Number(punto.organization_id) !== Number(struttura.org_id)) {
       return { ...usa(punto, false), problema_punto: `il punto di consegna ${punto.name} non appartiene a ${struttura.name}: correggilo nel dettaglio dell'ordine` };

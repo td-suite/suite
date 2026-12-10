@@ -46,6 +46,29 @@ describe('Punto di consegna e abbinamento · regole pure', () => {
     assert.match(S.destinazioneOrdine(le, { ...p1, organization_id: 99 }, []).problema_punto, /non appartiene/);
   });
 
+  // v0.99.68 (CEO, 10/12/2026): ordine del Centro Medico Osmannoro bloccato. La Legal entity era abbinata a Silva, la sua sede
+  // service (creata dopo) no: l'ordine usava il punto, senza codice. Ora il punto senza codice eredita quello della Legal entity.
+  test('punto senza destinazione propria: vale quella della Legal entity; il nome del reparto va nelle note di consegna', () => {
+    const leA = { id: -60, origin: 'ORG', org_id: 60, name: 'Centro Prova S.r.l.', silva_code: '11', delivery_notes: null };
+    const riga = [{ article_id: 1, article_name: 'X', qty_approved: 1, pack_size: 1, silva_code: 'A', source: 'SILVA', unit: 'PZ' }];
+    // un solo punto, implicito, con lo stesso nome della Legal entity: codice 11, nessuna nota aggiunta
+    const unico = S.destinazioneOrdine(leA, null, [{ id: 601, name: 'CENTRO PROVA S.R.L.', organization_id: 60, silva_code: null, delivery_notes: null }]);
+    assert.deepEqual([unico.silva_code, unico.ereditata, unico.delivery_notes, unico.implicito], ['11', true, null, true]);
+    const c = S.componiOrdineSilva({ number: 'ORD-2026-0014' }, unico, riga);
+    assert.deepEqual(c.problemi, []); assert.deepEqual(c.payload.destinazione, { codice: '11' });
+    assert.ok(c.avvisi.some((x) => /non ha una destinazione Silva propria: si usa quella di Centro Prova S\.r\.l\. \(11\)/.test(x)), c.avvisi.join(' | '));
+    // reparto scelto sull'ordine: codice della Legal entity e nome del reparto nelle note
+    const rep = S.destinazioneOrdine(leA, { id: 602, name: 'Day Surgery', organization_id: 60, silva_code: null, delivery_notes: 'Secondo piano' }, []);
+    assert.deepEqual([rep.silva_code, rep.ereditata, rep.delivery_notes], ['11', true, 'Per: Day Surgery. Secondo piano']);
+    // il punto con una destinazione propria la tiene
+    const suo = S.destinazioneOrdine(leA, { id: 603, name: 'Altra sede', organization_id: 60, silva_code: '31', delivery_notes: null }, []);
+    assert.deepEqual([suo.silva_code, suo.ereditata, suo.delivery_notes], ['31', false, null]);
+    // nella pagina Destinazioni Silva il punto risulta abbinato "dalla Legal entity", non "non presente in Silva"
+    const dest = [{ codice: '11', nome: 'Ctr Prova', indirizzo: 'Via Lucchese, 84b', cap: '50019', citta: 'Sesto Fiorentino', provincia: 'FI' }];
+    const cl = S.classificaUnita([{ id: 601, tipo: 'PUNTO', label: 'Centro Prova S.r.l. · CENTRO PROVA S.R.L.', name: 'CENTRO PROVA S.R.L.', address: 'VIA PROVINCIALE LUCCHESE 84/C', zip: '50019', city: 'Sesto Fiorentino', silva_code: null, silva_match: null, le_silva_code: '11' }], dest, new Map([['11', { id: -60, label: 'Centro Prova S.r.l.' }]]));
+    assert.deepEqual([cl.unita[0].stato, cl.unita[0].ereditata, cl.unita[0].silva_code_effettivo, cl.unita[0].destinazione.codice, cl.non_in_anagrafica.length], ['ABBINATA', true, '11', '11', 0]);
+  });
+
   test('via e civico normalizzati', () => {
     assert.deepEqual(S.chiaveIndirizzo('V.le della Repubblica, 88/C'), { via: 'viale della repubblica', civico: '88c' });
     assert.deepEqual(S.chiaveIndirizzo('Viale della Repubblica 88 C'), { via: 'viale della repubblica', civico: '88c' });

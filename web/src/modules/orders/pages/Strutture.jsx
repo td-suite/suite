@@ -231,7 +231,7 @@ function DestinazioniSilva({ tabs }) {
           {!abbinate.length ? <Empty>Nessuna unità abbinata</Empty> : (
             <div className="table-wrap"><table className="t">
               <thead><tr><th>Unità</th><th>Indirizzo in anagrafica</th><th>Destinazione Silva</th><th>Abbinamento</th><th /></tr></thead>
-              <tbody>{abbinate.map((u) => <tr key={u.id}>{unitaCell(u)}{indCell(u)}<td>{selettore(u, data.destinazioni)}</td><td>{u.silva_match === 'AUTO' ? <Badge tone="blue">automatico</Badge> : <Badge tone="green">manuale</Badge>}{u.silva_match_at && <div className="small muted">{new Date(u.silva_match_at).toLocaleString('it-IT')}</div>}</td><td className="num">{salvaBtn(u)}</td></tr>)}</tbody>
+              <tbody>{abbinate.map((u) => <tr key={u.id}>{unitaCell(u)}{indCell(u)}<td>{selettore(u, data.destinazioni)}{u.ereditata && <div className="small muted">Consegna a {u.destinazione ? destLabel(u.destinazione) : `destinazione ${u.silva_code_effettivo}`}, la destinazione della Legal entity. Scegline una qui solo se Silva consegna a un indirizzo diverso.</div>}</td><td>{u.ereditata ? <Badge tone="grey">dalla Legal entity</Badge> : u.silva_match === 'AUTO' ? <Badge tone="blue">automatico</Badge> : <Badge tone="green">manuale</Badge>}{u.silva_match_at && <div className="small muted">{new Date(u.silva_match_at).toLocaleString('it-IT')}</div>}</td><td className="num">{salvaBtn(u)}</td></tr>)}</tbody>
             </table></div>
           )}
         </Card>
