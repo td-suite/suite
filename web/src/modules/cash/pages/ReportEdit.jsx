@@ -282,10 +282,13 @@ export default function ReportEdit() {
             )}
             {extracted && (
               <div className={`alert ${extracted.date_mismatch ? 'warn' : extracted.applied ? 'ok' : 'info'}`} style={{ marginBottom: 12, display: 'block' }}>
-                <b>{extracted.applied ? 'Sezioni del gestionale compilate dal PDF' : 'Importi letti dal PDF'}</b>{extracted.date && <> (Stampa cassa del {itDate(extracted.date)}{extracted.date_to && extracted.date_to !== extracted.date && <> al {itDate(extracted.date_to)}</>})</>}: contanti {eur(extracted.cash)}, POS {eur(extracted.pos)}, bonifici {eur(extracted.transfer)}, totale incassato {eur(extracted.total)}.
+                <b>{extracted.applied ? 'Sezioni del gestionale compilate dal PDF' : 'Importi letti dal PDF'}</b>{extracted.date && <> ({extracted.format === 'analitico_fatturazione' ? `Riepilogo di analitico fatturazione, ${extracted.documents} documenti, del` : 'Stampa cassa del'} {itDate(extracted.date)}{extracted.date_to && extracted.date_to !== extracted.date && <> al {itDate(extracted.date_to)}</>})</>}: contanti {eur(extracted.cash)}, POS {eur(extracted.pos)}, bonifici {eur(extracted.transfer)}, totale incassato {eur(extracted.total)}.
                 {extracted.other > 0 && <span> Altre modalità non classificate: {eur(extracted.other)} ({extracted.modes.filter((m) => m.kind === 'other').map((m) => m.label).join(', ')}).</span>}
-                {extracted.date_mismatch && <span className="red"> La data della stampa non coincide con il giorno del rendiconto: valori non applicati.</span>}
-                {extracted.confidence < 1 && <span className="red"> Tracciato non riconosciuto per intero: controlla i campi.</span>}
+                {extracted.stamps > 0 && <span> Di cui bolli: {eur(extracted.stamps)}.</span>}
+                {extracted.format === 'analitico_fatturazione' && <span className="muted"> Lettura dalla colonna Pag.: 1 contante, 2 POS/carte, 4 bonifico.</span>}
+                {(extracted.warnings || []).map((w) => <span key={w} className="red"> {w}.</span>)}
+                {extracted.date_mismatch && <span className="red"> {extracted.date_to && extracted.date_to !== extracted.date && extracted.format === 'analitico_fatturazione' ? 'Il tabulato copre più giorni: stampalo per il solo giorno del rendiconto. Valori non applicati.' : 'La data della stampa non coincide con il giorno del rendiconto: valori non applicati.'}</span>}
+                {extracted.confidence < 1 && extracted.format !== 'analitico_fatturazione' && <span className="red"> Tracciato non riconosciuto per intero: controlla i campi.</span>}
                 {!extracted.applied && <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn sm" onClick={() => { set({ expected_total: extracted.total ?? '', expected_cash: extracted.cash ?? '', expected_pos: extracted.pos ?? '', expected_transfer: extracted.transfer ?? '' }); setExtracted(null); }}>Usa comunque questi valori</button>
                   <button className="btn sm ghost" onClick={() => setExtracted(null)}>Inserisco a mano</button>

@@ -99,3 +99,28 @@ describe('Royalty di sede al netto dei bolli', { skip: SALTA }, () => {
     assert.deepEqual([r.stamps, r.base, r.senza_bolli], [0, 100, 1]);
   });
 });
+
+// v0.99.67 · "Riepilogo di analitico fatturazione per data" (CEO, 10/12/2026): alcune strutture allegano questo tabulato al posto
+// della stampa cassa; la colonna "Pag." dice come è stato pagato ogni documento: 1 contante, 2 POS/carte, 4 bonifico. Nomi fittizi.
+describe('Tabulato "analitico fatturazione"', () => {
+  const testa = "AZIENDA: 3 STRUTTURA DI PROVA\nTabulato: Riepilogo di analitico fatturazione per data Data Stampa: 10/12/2026\n1\nDalla data 09/12/2026 alla data 09/12/2026 Pagina:\nData P. Num. T. Cod. Rag.Sociale Pag. Caus. Trasp. Imb. S.Banc. S.Gener. Bol/Eff. Bol.Es+Ef Impon. Imposta Tot.Doc. P.No. Var P.No. Var Coge\n";
+  const righe = ['09/12/2026 4111 I * ROSSI MARIO 2 1 0 0 0 0 2,00 2,00 112,00 0 112,00 0 0 N', '09/12/2026 4112 I * BIANCHI ANNA 2 1 0 0 0 0 2,00 2,00 1.102,00 0 1.102,00 0 0 N',
+    '09/12/2026 4113 I * VERDI 2 LUCA 1 1 0 0 0 0 2,00 2,00 82,00 0 82,00 0 0 N', '09/12/2026 4114 I * NERI SARA 4 1 0 0 0 0 0 0 40,00 0 40,00 0 0 N'];
+  test('contanti, POS e bonifici dalla colonna Pag.; bolli dalla colonna Bol/Eff.; data dal periodo, non dalla data di stampa', async () => {
+    const { extractCashFigures } = await import('../src/modules/cash/lib/gestionale.js');
+    const x = extractCashFigures(`${testa}${righe.join('\n')}\nN. Documenti: 4 0 0 0 0 6,00 6,00 1336,00 0 1336,00\n`);
+    assert.deepEqual([x.format, x.documents, x.cash, x.pos, x.transfer, x.other, x.total, x.stamps, x.date, x.date_to, x.warnings.length, x.confidence],
+      ['analitico_fatturazione', 4, 82, 1214, 40, 0, 1336, 6, '2026-12-09', '2026-12-09', 0, 1]);
+  });
+  test('totale del tabulato diverso dalla somma, codice di pagamento non previsto: avvisi, niente compilazione automatica', async () => {
+    const { extractCashFigures } = await import('../src/modules/cash/lib/gestionale.js');
+    const x = extractCashFigures(`${testa}${righe.join('\n')}\n09/12/2026 4115 I * GIALLI IDA 3 1 0 0 0 0 0 0 10,00 0 10,00 0 0 N\nN. Documenti: 6 0 0 0 0 6,00 6,00 1400,00 0 1400,00\n`);
+    assert.deepEqual([x.other, x.total, x.warnings.length], [10, 1346, 3]);
+    assert.match(x.warnings.join(' | '), /dichiara 6 documenti, ne ho letti 5.*totale di 1400,00.*non previsto/);
+  });
+  test('la stampa cassa di GIPO continua a essere letta come prima', async () => {
+    const { extractCashFigures } = await import('../src/modules/cash/lib/gestionale.js');
+    const x = extractCashFigures('Dal 06/10/2026 Al 06/10/2026\nTotale incassato 1.240,00 €\nTotali per modalità di pagamento\nContanti 240,00\nPOS 1.000,00\n');
+    assert.deepEqual([x.format, x.cash, x.pos, x.total, x.date], ['stampa_cassa', 240, 1000, 1240, '2026-10-06']);
+  });
+});

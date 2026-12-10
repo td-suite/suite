@@ -51,7 +51,48 @@ const RULES = [
   ['transfer', /\bbonific|\bcro\b|\btrn\b/i],
 ];
 
+// v0.99.67 · "Riepilogo di analitico fatturazione per data" (CEO, 10/12/2026): tabulato che alcune strutture allegano al posto
+// della stampa cassa. Una riga per documento; la colonna "Pag." dice come è stato pagato: 1 contante, 2 POS/carte, 4 bonifico.
+// Colonne dopo la ragione sociale: Pag. Caus. Trasp. Imb. S.Banc. S.Gener. Bol/Eff. Bol.Es+Ef Impon. Imposta Tot.Doc. P.No. Var Coge
+export const PAG_ANALITICO = { 1: ['cash', 'Contante'], 2: ['pos', 'POS/Carte'], 4: ['transfer', 'Bonifico'] };
+const N = '(-?\\d{1,3}(?:\\.\\d{3})*(?:,\\d{1,2})?|-?\\d+(?:,\\d{1,2})?)';
+const RIGA_ANALITICO = new RegExp(`^(\\d{2})\\/(\\d{2})\\/(\\d{4})\\s+(\\d+)\\s+(\\S+)\\s+(?:\\*\\s*)?(.*?)\\s+(\\d+)\\s+(\\d+)\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}(?:\\s+${N}\\s+${N})?(?:\\s+\\S)?$`);
+const numIt = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
+
+function parseAnalitico(lines, text) {
+  if (!/analitico\s+fatturazione/i.test(text) && !lines.some((l) => /\bPag\.?\s*Caus\b.*\bTot\.?\s*Doc/i.test(l))) return null;
+  const out = { format: 'analitico_fatturazione', total: 0, cash: 0, pos: 0, transfer: 0, other: 0, stamps: 0, documents: 0, lines: {}, modes: [], warnings: [] };
+  const per = new Map();
+  for (const l of lines) {
+    const m = l.match(RIGA_ANALITICO);
+    if (!m) continue;
+    const pag = Number(m[7]), tot = numIt(m[17]), bollo = numIt(m[13]);
+    const [kind, label] = PAG_ANALITICO[pag] || ['other', `Pag. ${pag} (non previsto)`];
+    out[kind] = r2(out[kind] + tot); out.total = r2(out.total + tot); out.stamps = r2(out.stamps + bollo); out.documents++;
+    const k = per.get(pag) || { label: `${label} · Pag. ${pag}`, kind, amount: 0, n: 0 };
+    k.amount = r2(k.amount + tot); k.n++; per.set(pag, k);
+  }
+  if (!out.documents) return null;
+  out.modes = [...per.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  for (const k of ['cash', 'pos', 'transfer', 'total']) out.lines[k] = 'Riepilogo di analitico fatturazione, colonna Pag.';
+  // riscontro con la riga dei totali del tabulato: numero dei documenti e totale
+  const fine = lines.find((l) => /^N\.?\s*Documenti/i.test(l));
+  if (fine) {
+    const n = Number((fine.match(/Documenti:?\s*(\d+)/i) || [])[1]);
+    const a = fine.split(/\s+/).filter((t) => /^-?[\d.]+(,\d{1,2})?$/.test(t)).map(numIt); const totStampa = a.length > 1 ? a[a.length - 1] : null;
+    if (Number.isFinite(n) && n !== out.documents) out.warnings.push(`Il tabulato dichiara ${n} documenti, ne ho letti ${out.documents}`);
+    if (totStampa != null && Math.abs(totStampa - out.total) > 0.005) out.warnings.push(`Il tabulato dichiara un totale di ${totStampa.toFixed(2).replace('.', ',')} euro, la somma delle righe lette è ${out.total.toFixed(2).replace('.', ',')}`);
+  } else out.warnings.push('Riga dei totali ("N. Documenti") non trovata: controlla che il tabulato sia completo');
+  if (out.other) out.warnings.push(`Ci sono documenti con un codice di pagamento non previsto (né 1, né 2, né 4) per ${out.other.toFixed(2).replace('.', ',')} euro`);
+  const dal = text.match(/\bdalla\s+data\s+(\d{2})\/(\d{2})\/(\d{4})\s+alla\s+data\s+(\d{2})\/(\d{2})\/(\d{4})/i);
+  if (dal) { out.date = `${dal[3]}-${dal[2]}-${dal[1]}`; out.date_to = `${dal[6]}-${dal[5]}-${dal[4]}`; }
+  out.confidence = out.warnings.length ? 0.5 : 1;
+  return out;
+}
+
 export function extractCashFigures(text) {
+  const analitico = parseAnalitico(String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean), String(text || ''));
+  if (analitico) return analitico;
   const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const out = { total: null, cash: null, pos: null, transfer: null, other: null, lines: {}, modes: [], format: 'euristico' };
   const modes = parseModes(lines);

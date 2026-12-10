@@ -403,7 +403,10 @@ r.post('/:id/system-pdf', countOnly, upload.single('file'), ah(async (req, res) 
   // tracciato riconosciuto: compila subito le sezioni del gestionale (contanti, POS, bonifici, totale); restano modificabili
   extracted.applied = false;
   extracted.date_mismatch = !!(extracted.date && extracted.date !== rep.report_date);
-  if (extracted.format === 'stampa_cassa' && !extracted.date_mismatch) {
+  // v0.99.67: il tabulato "analitico fatturazione" si applica solo se è di un giorno solo e quadra con la propria riga dei totali
+  const leggibile = extracted.format === 'stampa_cassa' || (extracted.format === 'analitico_fatturazione' && !extracted.warnings?.length);
+  if (extracted.format === 'analitico_fatturazione' && extracted.date_to && extracted.date_to !== extracted.date) extracted.date_mismatch = true;
+  if (leggibile && !extracted.date_mismatch) {
     await q('UPDATE cash_reports SET expected_cash=$2, expected_pos=$3, expected_transfer=$4, expected_total=$5 WHERE id=$1', [rep.id, extracted.cash, extracted.pos, extracted.transfer, extracted.total]);
     extracted.applied = true;
   }
