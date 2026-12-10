@@ -6,6 +6,8 @@ import { many, one, q } from '../db.js';
 import { ah, bad, forbidden, eur, itDate, audit, parse, todayRome } from '../lib/util.js';
 import { Params, siteScope, assertSite } from '../lib/access.js';
 import { computeSiteRoyalty, BASE_LABEL } from '../lib/siteRoyalty.js';
+import { extractCashFigures } from '../lib/gestionale.js';
+import { pdfText } from '../lib/pdftext.js';
 import { letterhead, ASSETS, C, M, W, CONTENT_TOP } from '../pdf/distinta.js';
 import { notifyRoyaltyConfirmed } from '../lib/alerts.js';
 import { notify } from '../../../lib/community.js';
@@ -20,14 +22,27 @@ const monthRange = (p) => {
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const periodLabel = (p) => `${MONTHS[Number(p.slice(5)) - 1]} ${p.slice(0, 4)}`;
 
+// v0.99.66: i rendiconti caricati prima che i bolli venissero letti hanno il PDF del gestionale ma non il dato: si rilegge una volta
+// sola il PDF già archiviato (riga "Totale bolli") e si scrive l'esito, così il mese in corso e i precedenti non restano scoperti.
+async function leggiBolliMancanti(siteId, start, end) {
+  const righe = await many(`SELECT id, system_pdf FROM cash_reports WHERE site_id=$1 AND report_date BETWEEN $2 AND $3 AND stamps_source IS NULL AND system_pdf IS NOT NULL`, [siteId, start, end]);
+  for (const x of righe) {
+    let bolli = null;
+    try { bolli = extractCashFigures((await pdfText(x.system_pdf)).replace(/^-- \d+ of \d+ --$/gm, '')).stamps; } catch { /* PDF non leggibile: resta NON_LETTO */ }
+    await q('UPDATE cash_reports SET stamps_total=$2, stamps_source=$3 WHERE id=$1 AND stamps_source IS NULL', [x.id, bolli, bolli != null ? 'PDF' : 'NON_LETTO']);
+  }
+}
+
 async function siteRevenue(siteId, start, end) {
+  await leggiBolliMancanti(siteId, start, end);
   const rev = await one(`SELECT coalesce(sum(cash_to_deposit),0) AS cash, coalesce(sum(pos_total),0) AS pos, coalesce(sum(transfer_total),0) AS transfer,
+      coalesce(sum(stamps_total),0) AS stamps, count(*) FILTER (WHERE stamps_total IS NULL)::int AS senza_bolli,
       count(*) FILTER (WHERE status <> 'DRAFT')::int AS reports, count(*) FILTER (WHERE status = 'DRAFT')::int AS drafts
     FROM cash_reports WHERE site_id=$1 AND report_date BETWEEN $2 AND $3 AND status <> 'DRAFT'`, [siteId, start, end]);
-  const days = await many(`SELECT report_date, cash_to_deposit AS cash, pos_total AS pos, transfer_total AS transfer
+  const days = await many(`SELECT report_date, cash_to_deposit AS cash, pos_total AS pos, transfer_total AS transfer, stamps_total AS stamps
     FROM cash_reports WHERE site_id=$1 AND report_date BETWEEN $2 AND $3 AND status <> 'DRAFT' ORDER BY report_date`, [siteId, start, end]);
   const drafts = await one(`SELECT count(*)::int AS n FROM cash_reports WHERE site_id=$1 AND report_date BETWEEN $2 AND $3 AND status='DRAFT'`, [siteId, start, end]);
-  return { cash: Number(rev.cash), pos: Number(rev.pos), transfer: Number(rev.transfer), reports: rev.reports, drafts: drafts.n, days };
+  return { cash: Number(rev.cash), pos: Number(rev.pos), transfer: Number(rev.transfer), stamps: Number(rev.stamps), senza_bolli: rev.senza_bolli, reports: rev.reports, drafts: drafts.n, days };
 }
 
 // Riepilogo mensile di tutte le sedi visibili
@@ -49,7 +64,7 @@ r.get('/summary', ah(async (req, res) => {
       rows.push({ site_id: s.id, site_name: s.name, site_code: s.code, company_name: s.company_name, host_name: st.terms.host_name ?? s.host_name,
         royalty_fixed_monthly: st.terms.fixed_monthly, royalty_pct: st.terms.pct, royalty_base: st.terms.base, royalty_vat_rate: st.terms.vat_rate,
         revenue: { cash: Number(st.revenue_cash), pos: Number(st.revenue_pos), transfer: Number(st.revenue_transfer), total: Number(st.revenue_cash) + Number(st.revenue_pos) + Number(st.revenue_transfer) },
-        reports: st.reports, drafts: 0, base: Number(st.base), fixed: Number(st.fixed), variable: Number(st.variable), taxable: Number(st.taxable), vat: Number(st.vat), total: Number(st.total),
+        reports: st.reports, drafts: 0, stamps: Number(st.stamps || 0), gross_base: Number(st.base) + Number(st.stamps || 0), senza_bolli: 0, base: Number(st.base), fixed: Number(st.fixed), variable: Number(st.variable), taxable: Number(st.taxable), vat: Number(st.vat), total: Number(st.total),
         confirmed: true, confirmed_at: st.confirmed_at, statement_id: st.id });
       continue;
     }
@@ -61,7 +76,7 @@ r.get('/summary', ah(async (req, res) => {
     const k = computeSiteRoyalty(s, rev);
     rows.push({ site_id: s.id, site_name: s.name, site_code: s.code, company_name: s.company_name, host_name: s.host_name,
       royalty_fixed_monthly: s.royalty_fixed_monthly, royalty_pct: s.royalty_pct, royalty_base: s.royalty_base, royalty_vat_rate: s.royalty_vat_rate,
-      revenue: { cash: rev.cash, pos: rev.pos, transfer: rev.transfer, total: rev.cash + rev.pos + rev.transfer }, reports: rev.reports, drafts: rev.drafts, ...k, confirmed: false });
+      revenue: { cash: rev.cash, pos: rev.pos, transfer: rev.transfer, total: rev.cash + rev.pos + rev.transfer }, reports: rev.reports, drafts: rev.drafts, senza_bolli: rev.senza_bolli, ...k, confirmed: false });
   }
   const tot = (f) => rows.filter((x) => !x.pending).reduce((a, x) => a + Number(f(x) || 0), 0);
   res.json({ period, start, end, closed: end < todayRome(), rows, totals: { revenue: tot((x) => x.revenue.total), fixed: tot((x) => x.fixed), variable: tot((x) => x.variable), taxable: tot((x) => x.taxable), vat: tot((x) => x.vat), total: tot((x) => x.total) } });
@@ -84,7 +99,7 @@ r.get('/partner', ah(async (req, res) => {
   const st = sites.length ? await many(`SELECT * FROM site_royalty_statements WHERE cancelled_at IS NULL AND site_id = ANY($1::int[]) AND period = ANY($2::text[]) ORDER BY period DESC`, [sites.map((x) => x.id), periods]) : [];
   const cells = {};
   for (const x of st) {
-    cells[`${x.site_id}:${x.period}`] = { statement_id: x.id, base: Number(x.base), fixed: Number(x.fixed), variable: Number(x.variable), taxable: Number(x.taxable), vat: Number(x.vat), total: Number(x.total),
+    cells[`${x.site_id}:${x.period}`] = { statement_id: x.id, stamps: Number(x.stamps || 0), gross_base: Number(x.base) + Number(x.stamps || 0), base: Number(x.base), fixed: Number(x.fixed), variable: Number(x.variable), taxable: Number(x.taxable), vat: Number(x.vat), total: Number(x.total),
       pct: x.terms?.pct ?? null, fixed_monthly: x.terms?.fixed_monthly ?? null, vat_rate: x.terms?.vat_rate ?? null, base_kind: x.terms?.base ?? null, reports: x.reports, confirmed_at: x.confirmed_at, status: 'CONFERMATO' };
   }
   const totals = {};
@@ -120,10 +135,10 @@ r.post('/sites/:id/confirm', ah(async (req, res) => {
   const rev = await siteRevenue(site.id, start, end);
   if (rev.drafts > 0) throw bad(`${rev.drafts} rendiconti del mese sono ancora in bozza: chiudili o eliminali prima di confermare`);
   const k = computeSiteRoyalty(site, rev);
-  const row = await one(`INSERT INTO site_royalty_statements (site_id, period, revenue_cash, revenue_pos, revenue_transfer, base, fixed, variable, taxable, vat, total, terms, reports, confirmed_by)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+  const row = await one(`INSERT INTO site_royalty_statements (site_id, period, revenue_cash, revenue_pos, revenue_transfer, base, fixed, variable, taxable, vat, total, terms, reports, confirmed_by, stamps)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
   [site.id, period, rev.cash, rev.pos, rev.transfer, k.base, k.fixed, k.variable, k.taxable, k.vat, k.total,
-    JSON.stringify({ fixed_monthly: site.royalty_fixed_monthly, pct: site.royalty_pct, base: site.royalty_base, vat_rate: site.royalty_vat_rate, host_name: site.host_name, host_vat: site.host_vat }), rev.reports, req.user.id]);
+    JSON.stringify({ fixed_monthly: site.royalty_fixed_monthly, pct: site.royalty_pct, base: site.royalty_base, vat_rate: site.royalty_vat_rate, host_name: site.host_name, host_vat: site.host_vat }), rev.reports, req.user.id, k.stamps]);
   await audit(req, 'SITE_ROYALTY_CONFIRM', 'site', site.id, { period, total: k.total });
   // notifica in app ai partner ospitanti della sede (utenti Suite con grant cash PARTNER e ambito sulla sede)
   try {
@@ -174,7 +189,8 @@ async function buildSiteRoyaltyPdf(req, _res, override = {}) {
   if (st) {
     site = { ...site0, royalty_fixed_monthly: st.terms.fixed_monthly, royalty_pct: st.terms.pct, royalty_base: st.terms.base, royalty_vat_rate: st.terms.vat_rate, host_name: st.terms.host_name ?? site0.host_name, host_vat: st.terms.host_vat ?? site0.host_vat };
     rev = { ...rev, cash: Number(st.revenue_cash), pos: Number(st.revenue_pos), transfer: Number(st.revenue_transfer), reports: st.reports, drafts: 0 };
-    k = { base: Number(st.base), fixed: Number(st.fixed), variable: Number(st.variable), taxable: Number(st.taxable), vat: Number(st.vat), total: Number(st.total) };
+    rev.stamps = Number(st.stamps || 0); rev.senza_bolli = 0;
+    k = { gross_base: Number(st.base) + Number(st.stamps || 0), stamps: Number(st.stamps || 0), base: Number(st.base), fixed: Number(st.fixed), variable: Number(st.variable), taxable: Number(st.taxable), vat: Number(st.vat), total: Number(st.total) };
   } else {
     k = computeSiteRoyalty(site, rev);
   }
@@ -218,7 +234,9 @@ async function buildSiteRoyaltyPdf(req, _res, override = {}) {
   row(['Totale incassi', eur(rev.cash + rev.pos + rev.transfer)], { bold: true });
   y += 12;
   doc.font('B').fontSize(9.5).fillColor(C.teal).text('Calcolo del canone', M.left, y); y += 14;
-  row([`Base di calcolo: ${BASE_LABEL[site.royalty_base]}`, eur(k.base)]);
+  row([BASE_LABEL[site.royalty_base], eur(k.gross_base)]);
+  row([`Bolli (esclusi dal calcolo)${rev.senza_bolli ? `, ${rev.senza_bolli} ${rev.senza_bolli === 1 ? 'rendiconto' : 'rendiconti'} senza il dato` : ''}`, eur(-k.stamps)]);
+  row(['Base di calcolo, al netto dei bolli', eur(k.base)], { bold: true });
   row([`Quota variabile ${site.royalty_pct}%`, eur(k.variable)]);
   row(['Quota fissa mensile', eur(k.fixed)]);
   row(['Imponibile', eur(k.taxable)], { bold: true });
@@ -227,7 +245,7 @@ async function buildSiteRoyaltyPdf(req, _res, override = {}) {
   y += 14;
   if (rev.days.length) {
     doc.font('B').fontSize(9.5).fillColor(C.teal).text('Dettaglio giornaliero', M.left, y); y += 14;
-    const cw = [W * 0.28, W * 0.18, W * 0.18, W * 0.18, W * 0.18];
+    const cw = [W * 0.2, W * 0.16, W * 0.16, W * 0.16, W * 0.16, W * 0.16];
     const drow = (cells, bold, fill) => {
       if (y > 760) { doc.addPage(); letterhead(doc, company); y = CONTENT_TOP; }
       if (fill) doc.rect(M.left, y, W, 13).fill(fill);
@@ -235,13 +253,13 @@ async function buildSiteRoyaltyPdf(req, _res, override = {}) {
       cells.forEach((c, i) => { doc.font(bold ? 'B' : 'R').fontSize(8).fillColor(bold && fill ? '#FFFFFF' : C.jet).text(c, x + 5, y + 2.5, { width: cw[i] - 10, align: i ? 'right' : 'left', lineBreak: false }); x += cw[i]; });
       y += 13; doc.moveTo(M.left, y).lineTo(M.left + W, y).lineWidth(0.3).strokeColor(C.line).stroke();
     };
-    drow(['Data', 'Contanti', 'POS', 'Bonifici', 'Totale'], true, C.blue);
-    for (const d of rev.days) drow([itDate(d.report_date), eur(d.cash), eur(d.pos), eur(d.transfer), eur(Number(d.cash) + Number(d.pos) + Number(d.transfer))]);
+    drow(['Data', 'Contanti', 'POS', 'Bonifici', 'Totale', 'di cui bolli'], true, C.blue);
+    for (const d of rev.days) drow([itDate(d.report_date), eur(d.cash), eur(d.pos), eur(d.transfer), eur(Number(d.cash) + Number(d.pos) + Number(d.transfer)), d.stamps == null ? 'non letti' : eur(d.stamps)]);
   }
   y += 14;
   if (y > 740) { doc.addPage(); letterhead(doc, company); y = CONTENT_TOP; }
   doc.font('R').fontSize(7.5).fillColor(C.grey).text(
-    `Report generato il ${itDate(new Date().toISOString())} dal sistema Cash Management sui rendiconti giornalieri della sede. La quota fissa è applicata per intero anche in caso di mese parziale. ` +
+    `Report generato il ${itDate(new Date().toISOString())} dal sistema Cash Management sui rendiconti giornalieri della sede. La quota fissa è applicata per intero anche in caso di mese parziale. I bolli (imposta di bollo incassata con le accettazioni) sono esclusi dalla base della percentuale. ` +
     'Documento di riepilogo del calcolo: la fattura della struttura ospitante segue il flusso contabile ordinario.', M.left, y, { width: W });
   doc.end();
   return { pdf: await done, site, period };

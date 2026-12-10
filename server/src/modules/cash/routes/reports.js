@@ -31,7 +31,7 @@ async function loadReport(user, id) {
 
 async function fullReport(id) {
   const rep = await one(`SELECT r.id, r.site_id, r.report_date, r.status, r.created_by, r.operator_id, ou.full_name AS operator_name, r.cash_float, r.coins_total, r.cash_counted, r.cash_to_deposit,
-      r.pos_total, r.transfer_total, r.expected_total, r.expected_cash, r.expected_pos, r.expected_transfer, r.envelope_code, r.envelope_at,
+      r.pos_total, r.transfer_total, r.expected_total, r.expected_cash, r.expected_pos, r.expected_transfer, r.stamps_total, r.stamps_source, r.envelope_code, r.envelope_at,
       r.slip_number, r.slip_revision, r.slip_sha256, r.processed_at, r.pickup_operator, r.pickup_at,
       r.verified_amount, r.verified_at, r.verified_note, r.deposit_id, r.notes, r.created_at, r.updated_at,
       r.system_pdf_name, r.system_pdf_at, r.system_extracted, (r.system_pdf IS NOT NULL) AS has_system_pdf,
@@ -128,6 +128,7 @@ const updateSchema = z.object({
   expected_cash: money.nullable().optional(),
   expected_pos: moneySigned.nullable().optional(),
   expected_transfer: moneySigned.nullable().optional(),
+  stamps_total: money.nullable().optional(),                    // v0.99.66: bolli della giornata, fuori dalla base delle royalty
   notes: z.string().max(2000).nullable().optional(),
   receipts: z.array(z.object({
     terminal_id: z.string().max(40).nullable().optional(),
@@ -189,6 +190,10 @@ r.put('/:id', countOnly, ah(async (req, res) => {
       expected_total=$7, expected_cash=$10, expected_pos=$11, expected_transfer=$12, notes=$8, updated_by=$9, updated_at=now() WHERE id=$1`,
     [rep.id, t.coins_total, t.cash_counted, t.cash_to_deposit, t.pos_total, t.transfer_total, d.expected_total ?? null, d.notes ?? null, req.user.id,
       d.expected_cash ?? null, d.expected_pos ?? null, d.expected_transfer ?? null]);
+    // i bolli cambiano solo se il campo è stato inviato e il valore è diverso: così resta scritto se vengono dal PDF o da una mano
+    if (d.stamps_total !== undefined && (d.stamps_total ?? null) !== (rep.stamps_total == null ? null : Number(rep.stamps_total))) {
+      await c.query('UPDATE cash_reports SET stamps_total=$2, stamps_source=$3 WHERE id=$1', [rep.id, d.stamps_total ?? null, d.stamps_total == null ? null : 'MANUALE']);
+    }
   });
   res.json(await fullReport(rep.id));
 }));
@@ -402,6 +407,8 @@ r.post('/:id/system-pdf', countOnly, upload.single('file'), ah(async (req, res) 
     await q('UPDATE cash_reports SET expected_cash=$2, expected_pos=$3, expected_transfer=$4, expected_total=$5 WHERE id=$1', [rep.id, extracted.cash, extracted.pos, extracted.transfer, extracted.total]);
     extracted.applied = true;
   }
+  // v0.99.66: bolli della giornata letti dalla riga "Totale bolli"
+  if (!extracted.date_mismatch) await q('UPDATE cash_reports SET stamps_total=$2, stamps_source=$3 WHERE id=$1', [rep.id, extracted.stamps, extracted.stamps != null ? 'PDF' : 'NON_LETTO']);
   await q(`INSERT INTO report_events (report_id, event, detail, user_id) VALUES ($1,'GESTIONALE',$2,$3)`, [rep.id, `Caricato ${req.file.originalname}${extracted.total != null ? `, totale letto ${eur(extracted.total)}` : ', importi non riconosciuti'}`, req.user.id]);
   await audit(req, 'REPORT_SYSTEM_PDF', 'report', rep.id, { file: req.file.originalname, extracted });
   res.json({ extracted, report: await fullReport(rep.id) });

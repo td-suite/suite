@@ -59,7 +59,7 @@ export default function PartnerRoyalties() {
         {open && (
           <div style={{ marginTop: 16 }}><Card title={`${open.site.name} · ${d.labels[open.period]}`} actions={<a className="btn sm" href={`${API_BASE}/canoni/sites/${open.site.id}/pdf?period=${open.period}`} target="_blank" rel="noopener"><Icon name="print" size={14} />Scarica il report PDF</a>}>
             <div className="grid g4">
-              <Kpi label="Base di calcolo" value={eur(open.c.base)} foot={open.c.base_kind ? `${open.site.base_label || open.c.base_kind}` : ''} />
+              <Kpi label="Base di calcolo" value={eur(open.c.base)} foot={`${open.c.base_kind ? `${open.site.base_label || open.c.base_kind}` : ''}${open.c.stamps > 0 ? `, al netto di ${eur(open.c.stamps)} di bolli` : ''}`} />
               <Kpi label={`Quota variabile${open.c.pct != null ? ` ${open.c.pct}%` : ''}`} value={eur(open.c.variable)} />
               <Kpi label="Quota fissa mensile" value={eur(open.c.fixed)} />
               <Kpi accent label={`Totale con IVA ${open.c.vat_rate ?? ''}%`} value={eur(open.c.total)} foot={`imponibile ${eur(open.c.taxable)} + IVA ${eur(open.c.vat)}`} />
@@ -68,7 +68,7 @@ export default function PartnerRoyalties() {
           </Card></div>
         )}
         <div style={{ marginTop: 16 }}><Card title="Come leggere la tabella">
-          <p className="small" style={{ margin: 0 }}>Ogni cella è il canone del mese per il punto prelievi ospitato: quota fissa più la percentuale sulla base di calcolo (incassi della sede), più IVA. Il valore compare solo quando l'amministratore di Toscana Diagnostica conferma il report del mese, a inizio del mese successivo: da quel momento riceverai una notifica e potrai scaricare il PDF per emettere la fattura. "In attesa" significa che il mese non è ancora stato confermato.</p>
+          <p className="small" style={{ margin: 0 }}>Ogni cella è il canone del mese per il punto prelievi ospitato: quota fissa più la percentuale sulla base di calcolo (incassi della sede, esclusi i bolli incassati con le accettazioni), più IVA. Il valore compare solo quando l'amministratore di Toscana Diagnostica conferma il report del mese, a inizio del mese successivo: da quel momento riceverai una notifica e potrai scaricare il PDF per emettere la fattura. "In attesa" significa che il mese non è ancora stato confermato.</p>
         </Card></div>
       </>}
     </div>

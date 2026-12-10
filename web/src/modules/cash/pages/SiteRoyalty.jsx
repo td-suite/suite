@@ -40,15 +40,15 @@ export default function SiteRoyalty() {
         <div className="card" style={{ marginTop: 16 }}>
           {!rows.length ? <Empty>Nessuna sede con canone configurato. Le condizioni si impostano in Sedi e fondo cassa.</Empty> : (
             <div className="table-wrap"><table className="t">
-              <thead><tr><th>Sede</th><th>Struttura ospitante</th><th>Condizioni</th><th className="num">Incassi</th><th className="num">Base</th><th className="num">Variabile</th><th className="num">Fissa</th><th className="num">Imponibile</th><th className="num">IVA</th><th className="num">Totale</th><th>Stato</th><th /></tr></thead>
+              <thead><tr><th>Sede</th><th>Struttura ospitante</th><th>Condizioni</th><th className="num">Incassi</th><th className="num">Bolli esclusi</th><th className="num">Base</th><th className="num">Variabile</th><th className="num">Fissa</th><th className="num">Imponibile</th><th className="num">IVA</th><th className="num">Totale</th><th>Stato</th><th /></tr></thead>
               <tbody>{rows.map((r) => r.pending ? (
-                <tr key={r.site_id}><td><b>{r.site_name}</b><div className="small muted">{r.site_code}</div></td><td>{r.host_name || '–'}</td><td colSpan={8} className="muted">Report in attesa di conferma dell'amministratore di sede</td><td><Badge>In attesa</Badge></td><td /></tr>
+                <tr key={r.site_id}><td><b>{r.site_name}</b><div className="small muted">{r.site_code}</div></td><td>{r.host_name || '–'}</td><td colSpan={9} className="muted">Report in attesa di conferma dell'amministratore di sede</td><td><Badge>In attesa</Badge></td><td /></tr>
               ) : (
                 <tr key={r.site_id}>
                   <td><b>{r.site_name}</b><div className="small muted">{r.site_code}{user.role === 'SUPERADMIN' ? ` · ${r.company_name}` : ''}</div>{r.drafts > 0 && <Badge tone="red">{r.drafts} bozze escluse</Badge>}</td>
                   <td>{r.host_name || '–'}</td>
                   <td className="small">{Number(r.royalty_fixed_monthly) > 0 && <div>{eur(r.royalty_fixed_monthly)}/mese</div>}{Number(r.royalty_pct) > 0 && <div>{r.royalty_pct}% su {BASE_SHORT[r.royalty_base]}</div>}<div className="muted">IVA {r.royalty_vat_rate}%</div></td>
-                  <td className="num">{eur(r.revenue.total)}</td><td className="num">{eur(r.base)}</td><td className="num">{eur(r.variable)}</td><td className="num">{eur(r.fixed)}</td>
+                  <td className="num">{eur(r.revenue.total)}</td><td className="num">{eur(r.stamps || 0)}{r.senza_bolli > 0 && <div><span title="Rendiconti senza i bolli della giornata: il PDF del gestionale manca o non riporta la riga Totale bolli. Scrivili nel rendiconto, campo di cui bolli"><Badge tone="red">{r.senza_bolli} senza bolli</Badge></span></div>}</td><td className="num">{eur(r.base)}</td><td className="num">{eur(r.variable)}</td><td className="num">{eur(r.fixed)}</td>
                   <td className="num">{eur(r.taxable)}</td><td className="num">{eur(r.vat)}</td><td className="num strong">{eur(r.total)}</td>
                   <td>{r.confirmed ? <Badge tone="green">Confermato</Badge> : <Badge>Provvisorio</Badge>}{r.confirmed && <div className="small muted">{itDateTime(r.confirmed_at)}</div>}</td>
                   <td className="num" style={{ whiteSpace: 'nowrap' }}>
@@ -57,7 +57,7 @@ export default function SiteRoyalty() {
                     {admin && r.confirmed && <>{' '}<button className="btn sm danger" onClick={() => setUnconf(r)}>Annulla conferma</button></>}
                   </td>
                 </tr>))}</tbody>
-              <tfoot><tr><td colSpan={3}>Totale</td><td className="num">{eur(d.totals.revenue)}</td><td /><td className="num">{eur(d.totals.variable)}</td><td className="num">{eur(d.totals.fixed)}</td><td className="num">{eur(d.totals.taxable)}</td><td className="num">{eur(d.totals.vat)}</td><td className="num">{eur(d.totals.total)}</td><td colSpan={2} /></tr></tfoot>
+              <tfoot><tr><td colSpan={3}>Totale</td><td className="num">{eur(d.totals.revenue)}</td><td className="num">{eur(rows.filter((x) => !x.pending).reduce((a, x) => a + Number(x.stamps || 0), 0))}</td><td /><td className="num">{eur(d.totals.variable)}</td><td className="num">{eur(d.totals.fixed)}</td><td className="num">{eur(d.totals.taxable)}</td><td className="num">{eur(d.totals.vat)}</td><td className="num">{eur(d.totals.total)}</td><td colSpan={2} /></tr></tfoot>
             </table></div>
           )}
         </div>
@@ -65,7 +65,7 @@ export default function SiteRoyalty() {
         <div style={{ marginTop: 16 }}><Card title="Come funziona">
           <p className="small" style={{ margin: 0 }}>{partner
             ? 'Il report mensile diventa visibile e stampabile quando l\'amministratore di sede lo conferma, a inizio del mese successivo. Su quei valori la struttura ospitante emette la fattura.'
-            : 'Il canone si calcola sui rendiconti giornalieri della sede non in bozza: percentuale sulla base scelta più la quota fissa mensile, più IVA. A inizio del mese successivo l\'amministratore di sede conferma il report: i valori si congelano, il partner lo vede e lo stampa per fatturare. Una conferma si può annullare con motivazione.'}</p>
+            : 'Il canone si calcola sui rendiconti giornalieri della sede non in bozza: percentuale sulla base scelta, al netto dei bolli incassati con le accettazioni (letti dalla chiusura cassa del gestionale o scritti nel rendiconto), più la quota fissa mensile, più IVA. A inizio del mese successivo l\'amministratore di sede conferma il report: i valori si congelano, il partner lo vede e lo stampa per fatturare. Una conferma si può annullare con motivazione.'}</p>
         </Card></div>
         {unconf && <PromptModal title={`Annulla conferma ${unconf.site_name}`} label="Motivazione (resta nel registro attività)" confirmText="Annulla conferma" danger onClose={() => setUnconf(null)}
           onConfirm={async (reason) => { await api.post(`/canoni/sites/${unconf.site_id}/unconfirm`, { period: f.period, reason }); toast('Conferma annullata'); reload(); }} />}

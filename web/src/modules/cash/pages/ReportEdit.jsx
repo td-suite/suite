@@ -38,6 +38,7 @@ function toForm(r) {
     expected_cash: r.expected_cash ?? '',
     expected_pos: r.expected_pos ?? '',
     expected_transfer: r.expected_transfer ?? '',
+    stamps_total: r.stamps_total ?? '',
     notes: r.notes || '',
     receipts: r.receipts.map(({ terminal_id, receipt_number, circuit, amount, auth_code, note, matched_tx_id, inbox_id }) => ({ inbox_id: inbox_id || null, terminal_id: terminal_id || '', receipt_number: receipt_number || '', circuit, amount, auth_code: auth_code || '', note: note || '', matched_tx_id })),
     transfers: r.transfers.map(({ cro, amount, payer, value_date, note }) => ({ cro, amount, payer: payer || '', value_date: value_date || '', note: note || '' })),
@@ -134,6 +135,7 @@ export default function ReportEdit() {
     expected_cash: form.expected_cash === '' ? null : Number(form.expected_cash),
     expected_pos: form.expected_pos === '' ? null : Number(form.expected_pos),
     expected_transfer: form.expected_transfer === '' ? null : Number(form.expected_transfer),
+    stamps_total: form.stamps_total === '' ? null : Number(form.stamps_total),
     notes: form.notes || null,
     receipts: form.receipts.filter(conImporto).map((x) => ({ ...x, amount: Number(x.amount), terminal_id: x.terminal_id || null, receipt_number: x.receipt_number || null, inbox_id: x.inbox_id || null, auth_code: x.auth_code || null, note: x.note || null, matched_tx_id: undefined })),
     transfers: form.transfers.filter((x) => conImporto(x) || x.cro).map((x) => ({ ...x, amount: Number(x.amount), payer: x.payer || null, value_date: x.value_date || null, note: x.note || null })),
@@ -157,7 +159,7 @@ export default function ReportEdit() {
     if (!file) return;
     if (dirty) { const ok = await save(); if (!ok) return; }
     const fd = new FormData(); fd.append('file', file);
-    await run(async () => { const r = await api.upload(`/reports/${id}/system-pdf`, fd); setExtracted(r.extracted); if (r.extracted.applied) set({ expected_total: r.extracted.total ?? '', expected_cash: r.extracted.cash ?? '', expected_pos: r.extracted.pos ?? '', expected_transfer: r.extracted.transfer ?? '' }); }, 'PDF caricato');
+    await run(async () => { const r = await api.upload(`/reports/${id}/system-pdf`, fd); setExtracted(r.extracted); if (r.extracted.applied) set({ expected_total: r.extracted.total ?? '', expected_cash: r.extracted.cash ?? '', expected_pos: r.extracted.pos ?? '', expected_transfer: r.extracted.transfer ?? '' }); if (!r.extracted.date_mismatch) setForm((f) => ({ ...f, stamps_total: r.extracted.stamps ?? '' })); }, 'PDF caricato');
   };
   const openCustody = () => window.open(`${API_BASE}/reports/${id}/custody.pdf`, '_blank', 'noopener');
 
@@ -295,6 +297,7 @@ export default function ReportEdit() {
               <Field label="POS da gestionale"><MoneyInput disabled={!editable} value={form.expected_pos} onChange={(v) => set({ expected_pos: v })} /></Field>
               <Field label="Bonifici da gestionale"><MoneyInput disabled={!editable} value={form.expected_transfer} onChange={(v) => set({ expected_transfer: v })} /></Field>
               <Field label="Totale giornata da gestionale" help="Il sistema calcola la differenza di cassa"><MoneyInput disabled={!editable} value={form.expected_total} onChange={(v) => set({ expected_total: v })} /></Field>
+              <Field label="di cui bolli" help={rep.stamps_source === 'PDF' ? 'Letti dal PDF del gestionale (riga "Totale bolli"). Esclusi dalla base delle royalty di sede' : 'I 2 euro per accettazione: esclusi dalla base delle royalty di sede'}><MoneyInput disabled={!editable} value={form.stamps_total} onChange={(v) => set({ stamps_total: v === '' ? '' : Math.abs(v) })} /></Field>
             </div>
             {(form.expected_cash !== '' || form.expected_pos !== '' || form.expected_transfer !== '') && (
               <table className="t" style={{ marginTop: 12 }}><thead><tr><th /><th className="num">Rendiconto</th><th className="num">Gestionale</th><th className="num">Differenza</th></tr></thead><tbody>

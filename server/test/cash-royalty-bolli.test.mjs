@@ -1,0 +1,101 @@
+// v0.99.66 · Cash Management, royalty di sede (CEO, 10/12/2026): "eliminare dal valore totale a cui si applica la percentuale i
+// bolli (i 2 euro per accettazione!)". I bolli si leggono dalla riga "Totale bolli" della chiusura cassa del gestionale o si scrivono
+// a mano nel rendiconto; la base della percentuale è l'incassato meno i bolli. Dati solo fittizi.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import PDFDocument from 'pdfkit';
+
+process.env.DATABASE_URL = 'postgres://nessuno@127.0.0.1:1/nessun_database';
+const { SALTA, avviaSuite, client, entra, OWNER } = await import('./helpers/suiteTest.mjs');
+const must = (r, cosa) => { if (r.s >= 300) throw new Error(`${cosa}: ${r.s} ${r.text}`); return r.j; };
+// La stampa di prova usa un carattere TrueType: il lettore della Suite (pdf-parse 1.x) non legge i caratteri standard di pdfkit
+const stampaCassa = (bolli) => new Promise((ok) => {
+  const d = new PDFDocument(); d.registerFont('R', new URL('../src/modules/cash/assets/LiberationSans-Regular.ttf', import.meta.url).pathname); d.font('R');
+  const b = []; d.on('data', (c) => b.push(c)); d.on('end', () => ok(Buffer.concat(b)));
+  for (const l of ['Stampa cassa', 'Dal 06/10/2026 Al 06/10/2026', 'Totale incassato 300,00', ...(bolli == null ? [] : [`Totale bolli ${bolli}`]), 'Totali per modalità di pagamento', 'Bonifico 300,00']) d.text(l);
+  d.end();
+});
+
+describe('Regole pure', () => {
+  test('la riga "Totale bolli" della chiusura cassa si legge; senza riga il dato manca', async () => {
+    const { extractCashFigures } = await import('../src/modules/cash/lib/gestionale.js');
+    const t = 'Dal 06/10/2026 Al 06/10/2026\nTotale incassato 1.240,00 €\nTotale bolli 12,00 €\nTotali per modalità di pagamento\nContanti 240,00\nPOS 1.000,00\n';
+    assert.equal(extractCashFigures(t).stamps, 12);
+    assert.equal(extractCashFigures(t.replace('Totale bolli 12,00 €\n', '')).stamps, null);
+  });
+  test('la percentuale si applica all\'incassato meno i bolli; la quota fissa non cambia', async () => {
+    const { computeSiteRoyalty } = await import('../src/modules/cash/lib/siteRoyalty.js');
+    const k = computeSiteRoyalty({ royalty_base: 'TOTALE', royalty_fixed_monthly: 100, royalty_pct: 10, royalty_vat_rate: 22 }, { cash: 200, pos: 500, transfer: 300, stamps: 40 });
+    assert.deepEqual([k.gross_base, k.stamps, k.base, k.variable, k.fixed, k.taxable, k.vat, k.total], [1000, 40, 960, 96, 100, 196, 43.12, 239.12]);
+    assert.equal(computeSiteRoyalty({ royalty_base: 'TOTALE', royalty_fixed_monthly: 0, royalty_pct: 10, royalty_vat_rate: 0 }, { cash: 0, pos: 0, transfer: 100 }).base, 100);
+  });
+});
+
+describe('Royalty di sede al netto dei bolli', { skip: SALTA }, () => {
+  let S, o, db; const id = {};
+  before(async () => {
+    S = await avviaSuite();
+    o = await entra(client(S.base), OWNER.email, OWNER.password, OWNER.finale);
+    must(await o.post('/api/travaso/cash/run', {}), 'avvio Cash');
+    db = new pg.Client({ connectionString: S.url }); await db.connect();
+    id.td = must(await o.post('/api/organizations', { name: 'Toscana Diagnostica S.r.l.', kind: 'SOCIETA', code: 'TD', vat_number: '07528130482' }), 'td').id;
+    id.host = must(await o.post('/api/organizations', { name: 'Studio Ospitante di prova', kind: 'PARTNER' }), 'ospitante').id;
+    id.sede = must(await o.post('/api/sites', { code: 'BL-A', name: 'Punto prelievi Bolli', kind: 'POLIAMBULATORIO', organization_id: id.td }), 'sede').id;
+    await db.query(`UPDATE public.sites SET opened_at='2026-01-01', tenure='OSPITATA', host_organization_id=$2 WHERE id=$1`, [id.sede, id.host]);
+    must(await o.put(`/api/cash/sites/${id.sede}`, { cash_float: 100, royalty_pct: 10, royalty_base: 'TOTALE', royalty_vat_rate: 22, royalty_fixed_monthly: 0 }), 'condizioni');
+    const giorno = async (data, importo, cro) => {
+      const rid = must(await o.post('/api/cash/reports', { site_id: id.sede, report_date: data }), 'rendiconto').id;
+      must(await o.put(`/api/cash/reports/${rid}`, { denominations: { '50': 2 }, receipts: [], transfers: [{ cro, amount: importo }] }), 'salva');
+      return rid;
+    };
+    id.r1 = await giorno('2026-10-05', 500, 'BOLLI100501'); id.r2 = await giorno('2026-10-06', 300, 'BOLLI100601'); id.r3 = await giorno('2026-10-07', 200, 'BOLLI100701');
+  });
+  after(async () => { await db?.end(); await S?.stop(); });
+
+  test('i bolli entrano nel rendiconto: a mano, dal PDF caricato, dal PDF già archiviato', async () => {
+    // 1: a mano
+    const a = must(await o.put(`/api/cash/reports/${id.r1}`, { denominations: { '50': 2 }, receipts: [], transfers: [{ cro: 'BOLLI100501', amount: 500 }], stamps_total: 20 }), 'bolli a mano');
+    assert.deepEqual([Number(a.stamps_total), a.stamps_source], [20, 'MANUALE']);
+    const neg = await o.put(`/api/cash/reports/${id.r1}`, { denominations: { '50': 2 }, receipts: [], transfers: [{ cro: 'BOLLI100501', amount: 500 }], stamps_total: -2 });
+    assert.equal(neg.s, 400);
+    // 2: dal PDF caricato ora
+    const fd = new FormData(); fd.append('file', new Blob([await stampaCassa('6,00')], { type: 'application/pdf' }), 'chiusura.pdf');
+    const up = await fetch(`${S.base}/api/cash/reports/${id.r2}/system-pdf`, { method: 'POST', body: fd, headers: { cookie: o.cookie, 'x-requested-with': 'td-suite' } });
+    const uj = await up.json(); assert.equal(up.status, 200, JSON.stringify(uj));
+    assert.deepEqual([uj.extracted.stamps, Number(uj.report.stamps_total), uj.report.stamps_source], [6, 6, 'PDF']);
+    // un salvataggio successivo che non invia i bolli non li cancella
+    const dopo = must(await o.put(`/api/cash/reports/${id.r2}`, { denominations: { '50': 2 }, receipts: [], transfers: [{ cro: 'BOLLI100601', amount: 300 }] }), 'salva');
+    assert.deepEqual([Number(dopo.stamps_total), dopo.stamps_source], [6, 'PDF']);
+    // 3: PDF archiviato prima della v0.99.66, senza il dato: si rilegge al calcolo delle royalty
+    await db.query(`UPDATE cash.cash_reports SET system_pdf=$2, system_pdf_name='vecchia.pdf', system_pdf_at=now() WHERE id=$1`, [id.r3, await stampaCassa('4,00')]);
+    await db.query(`UPDATE cash.cash_reports SET system_pdf=$2, system_pdf_name='c.pdf', system_pdf_at=now() WHERE id=$1 AND system_pdf IS NULL`, [id.r1, Buffer.from('%PDF-1.4 finto')]);
+    for (const rid of [id.r1, id.r2, id.r3]) must(await o.post(`/api/cash/reports/${rid}/envelope`, { conferma_dati: true, conferma_no_pos: true }), 'chiusura');
+  });
+
+  test('riepilogo del mese: base = incassi meno bolli; conferma, PDF e vista del mese confermato', async () => {
+    const s = must(await o.get('/api/cash/canoni/summary?period=2026-10'), 'riepilogo');
+    const r = s.rows.find((x) => x.site_id === id.sede);
+    assert.deepEqual([r.revenue.total, r.stamps, r.gross_base, r.base, r.variable, r.total, r.senza_bolli], [1000, 30, 1000, 970, 97, 118.34, 0]);
+    const lette = (await db.query(`SELECT stamps_total::float AS b, stamps_source AS f FROM cash.cash_reports WHERE id=$1`, [id.r3])).rows[0];
+    assert.deepEqual([lette.b, lette.f], [4, 'PDF']);
+    must(await o.post(`/api/cash/canoni/sites/${id.sede}/confirm`, { period: '2026-10' }), 'conferma');
+    const st = (await db.query(`SELECT base::float AS base, stamps::float AS stamps, variable::float AS v FROM cash.site_royalty_statements WHERE site_id=$1`, [id.sede])).rows[0];
+    assert.deepEqual([st.base, st.stamps, st.v], [970, 30, 97]);
+    const c = must(await o.get('/api/cash/canoni/summary?period=2026-10'), 'riepilogo 2').rows.find((x) => x.site_id === id.sede);
+    assert.deepEqual([c.confirmed, c.stamps, c.gross_base, c.base], [true, 30, 1000, 970]);
+    const pdf = await fetch(`${S.base}/api/cash/canoni/sites/${id.sede}/pdf?period=2026-10`, { headers: { cookie: o.cookie } });
+    assert.equal(pdf.status, 200); assert.ok((await pdf.arrayBuffer()).byteLength > 2000);
+    const p = must(await o.get('/api/cash/canoni/partner?months=6'), 'partner');
+    assert.deepEqual([p.cells[`${id.sede}:2026-10`].stamps, p.cells[`${id.sede}:2026-10`].base], [30, 970]);
+  });
+
+  test('un rendiconto senza bolli letti viene contato e segnalato, e vale zero', async () => {
+    const rid = must(await o.post('/api/cash/reports', { site_id: id.sede, report_date: '2026-11-03' }), 'rendiconto').id;
+    must(await o.put(`/api/cash/reports/${rid}`, { denominations: { '50': 2 }, receipts: [], transfers: [{ cro: 'BOLLI110301', amount: 100 }] }), 'salva');
+    await db.query(`UPDATE cash.cash_reports SET system_pdf=$2, system_pdf_name='senza.pdf', system_pdf_at=now() WHERE id=$1`, [rid, await stampaCassa(null)]);
+    must(await o.post(`/api/cash/reports/${rid}/envelope`, { conferma_dati: true, conferma_no_pos: true }), 'chiusura');
+    const r = must(await o.get('/api/cash/canoni/summary?period=2026-11'), 'riepilogo').rows.find((x) => x.site_id === id.sede);
+    assert.deepEqual([r.stamps, r.base, r.senza_bolli], [0, 100, 1]);
+  });
+});

@@ -78,6 +78,9 @@ export function extractCashFigures(text) {
       out.lines.total = 'somma delle voci riconosciute';
     }
   }
+  // v0.99.66: bolli della giornata (riga "Totale bolli"), esclusi dalla base delle royalty di sede
+  const bolli = lines.find((l) => /^totale\s+bolli/i.test(l));
+  out.stamps = bolli ? lastAmount(bolli) : null;
   const dal = String(text || '').match(/\bdal\s+(\d{2})[/.-](\d{2})[/.-](\d{4})/i) || String(text || '').match(/\b(\d{2})[/.-](\d{2})[/.-](\d{4})\b/);
   if (dal) out.date = `${dal[3]}-${dal[2]}-${dal[1]}`;
   const al = String(text || '').match(/\bal\s+(\d{2})[/.-](\d{2})[/.-](\d{4})/i);
