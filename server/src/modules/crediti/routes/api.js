@@ -302,7 +302,7 @@ r.post('/movimenti/:id/conferma', soloOperativi, ah(async (req, res) => {
   const mid = id(req.params.id);
   let righe = req.body?.righe;
   if (!Array.isArray(righe) || !righe.length) righe = (await many(`SELECT fattura_id, importo FROM incassi WHERE bank_transaction_id = $1 AND stato = 'PROPOSTO'`, [mid]));
-  const out = await applica(mid, righe, { userId: req.user.id, motivo: Array.isArray(req.body?.righe) && req.body.righe.length ? 'Abbinato a mano' : 'Proposta confermata' });
+  const out = await applica(mid, righe, { userId: req.user.id, piuClienti: req.body?.piu_clienti === true, motivo: Array.isArray(req.body?.righe) && req.body.righe.length ? 'Abbinato a mano' : 'Proposta confermata' });
   await traccia(req, 'INCASSO_BANCA', `Bonifico abbinato: € ${out.attribuito}`, { entity: 'bank_transactions', entityId: mid });
   res.json(out);
 }));

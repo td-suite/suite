@@ -12,18 +12,22 @@ function Abbina({ mov, onClose, onFatto }) {
   const [q, setQ] = useState(mov.cliente || ''); const f = useApi(`/riconciliazione/fatture?cerca=${encodeURIComponent(q)}`, [q]);
   const [righe, setRighe] = useState(mov.righe.map((r) => ({ fattura_id: r.fattura_id, numero: r.numero, importo: r.importo, residuo: r.residuo_fattura })));
   const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  // v0.99.69: un bonifico può pagare fatture di Legal entity diverse (stesso gruppo), ma solo con una conferma esplicita
+  const [piu, setPiu] = useState(false); const [chiesto, setChiesto] = useState(false);
+  const clienti = [...new Map(righe.filter((r) => r.organization_id).map((r) => [r.organization_id, r.cliente])).values()]; const diversi = clienti.length > 1 || chiesto;
   const somma = righe.reduce((s, r) => s + Number(r.importo || 0), 0); const resto = Math.round((mov.importo - somma) * 100) / 100;
-  const aggiungi = (x) => { if (righe.some((r) => r.fattura_id === x.id)) return; setRighe([...righe, { fattura_id: x.id, numero: x.numero, residuo: x.residuo, importo: Math.max(0, Math.min(x.residuo, resto)) }]); };
-  const go = async () => { setBusy(true); setErr(null); try { await api.post(`/movimenti/${mov.id}/conferma`, { righe: righe.map((r) => ({ fattura_id: r.fattura_id, importo: Number(r.importo) })) }); window.dispatchEvent(new Event('suite:badges')); await onFatto(); onClose(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const aggiungi = (x) => { if (righe.some((r) => r.fattura_id === x.id)) return; setRighe([...righe, { fattura_id: x.id, numero: x.numero, residuo: x.residuo, organization_id: x.organization_id, cliente: x.cliente, importo: Math.max(0, Math.min(x.residuo, resto)) }]); };
+  const go = async () => { setBusy(true); setErr(null); try { await api.post(`/movimenti/${mov.id}/conferma`, { righe: righe.map((r) => ({ fattura_id: r.fattura_id, importo: Number(r.importo) })), piu_clienti: diversi && piu }); window.dispatchEvent(new Event('suite:badges')); await onFatto(); onClose(); } catch (e) { if (/clienti diversi/.test(e?.message || '')) setChiesto(true); setErr(e); } finally { setBusy(false); } };
   return (
-    <Modal wide title={`Abbina il bonifico di ${eur(mov.importo)} del ${itData(mov.data)}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" disabled={busy || !righe.length || resto < -0.005} onClick={go}>Conferma l'abbinamento</button></>}>
+    <Modal wide title={`Abbina il bonifico di ${eur(mov.importo)} del ${itData(mov.data)}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Annulla</button><button className="btn" disabled={busy || !righe.length || resto < -0.005 || (diversi && !piu)} onClick={go}>Conferma l'abbinamento</button></>}>
       <ErrorBox error={err} />
       <p className="small"><strong>{mov.controparte || 'Ordinante non indicato'}</strong> · {mov.causale || 'senza causale'}</p>
-      {righe.map((r, i) => <div key={r.fattura_id} className="cr-riga-f"><span className="strong">n. {r.numero}</span><span className="muted small">residuo {eur(r.residuo)}</span><input type="number" step="0.01" value={r.importo} onChange={(e) => setRighe(righe.map((y, j) => (j === i ? { ...y, importo: e.target.value } : y)))} aria-label="Importo attribuito" /><button className="btn sm ghost" onClick={() => setRighe(righe.filter((_, j) => j !== i))}>Togli</button></div>)}
+      {righe.map((r, i) => <div key={r.fattura_id} className="cr-riga-f"><span className="strong">n. {r.numero}</span><span className="muted small">{r.cliente ? `${r.cliente} · ` : ''}residuo {eur(r.residuo)}</span><input type="number" step="0.01" value={r.importo} onChange={(e) => setRighe(righe.map((y, j) => (j === i ? { ...y, importo: e.target.value } : y)))} aria-label="Importo attribuito" /><button className="btn sm ghost" onClick={() => setRighe(righe.filter((_, j) => j !== i))}>Togli</button></div>)}
       <p className={resto < -0.005 ? 'cr-rosso' : 'small muted'}>Attribuiti {eur(somma)} su {eur(mov.importo)}{resto > 0.005 ? `: restano ${eur(resto)} non attribuiti (acconto o pagamento in eccesso)` : resto < -0.005 ? ': più del bonifico' : ''}</p>
       <SearchInput value={q} onChange={setQ} placeholder="Cerca per cliente o numero di fattura" />
       <div className="table-wrap" style={{ maxHeight: 240, overflow: 'auto', marginTop: 8 }}><table className="t"><tbody>{(f.data?.righe || []).map((x) => <tr key={x.id}><td>{x.cliente}</td><td className="strong">n. {x.numero}</td><td className="small">scad. {itData(x.scadenza)}</td><td className="num">{eur(x.residuo)}</td><td><button className="btn sm ghost" onClick={() => aggiungi(x)}>Aggiungi</button></td></tr>)}</tbody></table></div>
-      <p className="small muted">Un bonifico si abbina alle fatture di un solo cliente.</p>
+      {diversi && <label className="alert warn" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}><input type="checkbox" checked={piu} onChange={(e) => setPiu(e.target.checked)} style={{ marginTop: 3 }} /><span>Le fatture scelte sono intestate a clienti diversi{clienti.length > 1 ? ` (${clienti.join('; ')})` : ''}. Confermo che questo bonifico le paga tutte: l'incasso viene registrato sulla scheda di ciascun cliente.</span></label>}
+      <p className="small muted">Di norma un bonifico paga le fatture di un solo cliente. Se paga fatture intestate a più società dello stesso gruppo, aggiungile e conferma.</p>
     </Modal>
   );
 }

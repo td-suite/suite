@@ -356,4 +356,28 @@ describe('Recupero Crediti: flusso con banca finta', { skip: SALTA }, () => {
     const reg = must(await O.get('/api/crediti/impostazioni'), 'impostazioni').registro.map((x) => x.action);
     for (const a of ['MODALITA', 'ESCLUSIONE', 'IMPOSTAZIONI', 'LEGALE_AUTORIZZATA', 'COMUNICAZIONE_APPROVATA']) assert.ok(reg.includes(a), `registro: ${a}`);
   });
+
+  // v0.99.69 (CEO, 11/12/2026): un bonifico di EDL International paga due fatture intestate a due Legal entity dello stesso gruppo.
+  // "Il cliente è lo stesso. Permetti l'abbinamento." A mano e con conferma esplicita si può; in automatico mai.
+  test('un bonifico che paga fatture di due Legal entity: rifiutato senza conferma, registrato con la conferma su entrambe le schede', async () => {
+    const gA = (await sql(`INSERT INTO public.organizations (kind, code, name) VALUES ('CLIENTE', 'GRPA', 'Gruppo Prova, Inc') RETURNING id`))[0].id;
+    const gB = (await sql(`INSERT INTO public.organizations (kind, code, name) VALUES ('CLIENTE', 'GRPB', 'GP International, LLC (Gruppo Prova)') RETURNING id`))[0].id;
+    const fA = await fattura(gA, '26-00052/D', g(20), 10831.68, g(-5)); const fB = await fattura(gB, '26-00100/D', g(20), 746.4, g(-5));
+    movimenti = [...movimenti, { entry_reference: 'E-GRP', booking_date: g(-1), transaction_amount: { amount: '11578.08', currency: 'EUR' }, credit_debit_indicator: 'CRDT', status: 'BOOK', debtor: { name: 'GP International LLC' }, debtor_account: { iban: 'US00GRUPPOPROVA0001' }, remittance_information: ['Bonifico a vs favore'] }];
+    must(await CFO.c.post('/api/banca/sincronizza', {}), 'sincronizza'); await giro();
+    const mov = (await sql(`SELECT id FROM public.bank_transactions WHERE importo = 11578.08`))[0].id;
+    const righe = [{ fattura_id: fA, importo: 10831.68 }, { fattura_id: fB, importo: 746.4 }];
+    const no = await ATT.c.post(`/api/crediti/movimenti/${mov}/conferma`, { righe });
+    assert.equal(no.s, 400); assert.match(no.text, /2 clienti diversi \(Gruppo Prova, Inc; GP International, LLC \(Gruppo Prova\)\): conferma che il bonifico le paga tutte/);
+    assert.deepEqual((await sql('SELECT stato FROM crediti.fatture WHERE id = ANY($1::int[]) ORDER BY id', [[fA, fB]])).map((x) => x.stato), ['APERTA', 'APERTA']);
+    const ok = must(await ATT.c.post(`/api/crediti/movimenti/${mov}/conferma`, { righe, piu_clienti: true }), 'conferma');
+    assert.deepEqual([ok.organization_id, ok.attribuito, ok.residuo], [gA, 11578.08, 0]);
+    assert.deepEqual((await sql('SELECT stato FROM crediti.fatture WHERE id = ANY($1::int[]) ORDER BY id', [[fA, fB]])).map((x) => x.stato), ['PAGATA', 'PAGATA']);
+    const m = (await sql('SELECT stato, organization_id, nota FROM crediti.movimenti WHERE bank_transaction_id = $1', [mov]))[0];
+    assert.deepEqual([m.stato, m.organization_id], ['ABBINATO', gA]); assert.match(m.nota, /su 2 clienti: Gruppo Prova, Inc € 10\.831,68; GP International, LLC \(Gruppo Prova\) € 746,40/);
+    assert.equal((await sql(`SELECT count(*)::int AS n FROM crediti.clienti_iban WHERE iban = 'US00GRUPPOPROVA0001'`))[0].n, 0, 'IBAN di un bonifico su più clienti: non si impara');
+    // annullamento: tornano aperte tutte e due
+    must(await ATT.c.post(`/api/crediti/movimenti/${mov}/annulla`, {}), 'annulla');
+    assert.deepEqual((await sql('SELECT stato FROM crediti.fatture WHERE id = ANY($1::int[]) ORDER BY id', [[fA, fB]])).map((x) => x.stato), ['APERTA', 'APERTA']);
+  });
 });

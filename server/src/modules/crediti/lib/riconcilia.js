@@ -50,7 +50,10 @@ export async function esaminaMovimenti(imp, { oggi = oggiRoma() } = {}) {
 }
 
 /** Attribuisce un bonifico alle fatture (righe: [{ fattura_id, importo }]) e lo chiude come abbinato. Un bonifico, un solo cliente. */
-export async function applica(movId, righe, { userId = null, automatico = false, punteggio = null, motivo = null, per = null } = {}) {
+// v0.99.69 (CEO, 11/12/2026, bonifico di EDL International per due fatture intestate a due Legal entity dello stesso gruppo): a mano,
+// con conferma esplicita (piuClienti), un bonifico può chiudere fatture di Legal entity diverse. Mai in automatico. Il movimento resta
+// intestato al cliente con l'importo maggiore; l'IBAN dell'ordinante non viene imparato, perché non identifica un cliente solo.
+export async function applica(movId, righe, { userId = null, automatico = false, punteggio = null, motivo = null, per = null, piuClienti = false } = {}) {
   return tx(async (c) => {
     const t = (await c.query(`SELECT id, importo, booking_date::text AS data, controparte, controparte_iban, stato FROM public.bank_transactions WHERE id = $1 FOR UPDATE`, [movId])).rows[0];
     if (!t || !(Number(t.importo) > 0)) throw bad('Movimento non trovato o non in entrata');
@@ -62,17 +65,30 @@ export async function applica(movId, righe, { userId = null, automatico = false,
     if (new Set(pulite.map((r) => r.fattura_id)).size !== pulite.length) throw bad('La stessa fattura è indicata più volte');
     const somma = r2(pulite.reduce((s, r) => s + r.importo, 0));
     if (somma > r2(t.importo) + 0.005) throw bad(`Il totale attribuito (${somma.toFixed(2)}) supera l'importo del bonifico (${Number(t.importo).toFixed(2)})`);
-    const ff = (await c.query('SELECT id, organization_id, numero FROM fatture WHERE id = ANY($1::int[])', [pulite.map((r) => r.fattura_id)])).rows;
-    const org = new Set(ff.map((f) => f.organization_id));
-    if (ff.length !== pulite.length || org.size !== 1 || !ff[0].organization_id) throw bad('Le fatture devono essere dello stesso cliente (abbinato a una Legal entity)');
+    const ff = (await c.query('SELECT f.id, f.organization_id, f.numero, o.name AS cliente FROM fatture f LEFT JOIN public.organizations o ON o.id = f.organization_id WHERE f.id = ANY($1::int[])', [pulite.map((r) => r.fattura_id)])).rows;
+    if (ff.length !== pulite.length) throw bad('Una delle fatture indicate non esiste più: ricarica la pagina');
+    const senza = ff.filter((f) => !f.organization_id);
+    if (senza.length) throw bad(`${senza.length === 1 ? `La fattura n. ${senza[0].numero} non è abbinata` : `Le fatture n. ${senza.map((f) => f.numero).join(', ')} non sono abbinate`} a una Legal entity: abbinala in Fatture prima di registrare l'incasso`);
+    // importo attribuito a ciascun cliente, dal maggiore
+    const perOrg = new Map();
+    for (const r of pulite) { const f = ff.find((x) => x.id === r.fattura_id); const k = perOrg.get(f.organization_id) || { id: f.organization_id, nome: f.cliente, importo: 0, numeri: [] }; k.importo = r2(k.importo + r.importo); k.numeri.push(f.numero); perOrg.set(f.organization_id, k); }
+    const clienti = [...perOrg.values()].sort((a, b) => b.importo - a.importo);
+    if (clienti.length > 1 && (automatico || !piuClienti)) {
+      const e = bad(`Le fatture sono di ${clienti.length} clienti diversi (${clienti.map((x) => x.nome).join('; ')}): conferma che il bonifico le paga tutte`);
+      e.code = 'PIU_CLIENTI'; throw e;
+    }
     await c.query(`DELETE FROM incassi WHERE bank_transaction_id = $1 AND stato = 'PROPOSTO'`, [movId]);
     for (const r of pulite) await registraIncasso(r.fattura_id, { importo: r.importo, data: t.data, origine: 'BANCA', bankTransactionId: movId, automatico, punteggio, motivo, userId }, c);
-    const orgId = ff[0].organization_id, residuo = r2(Number(t.importo) - somma);
+    const orgId = clienti[0].id, residuo = r2(Number(t.importo) - somma);
+    if (clienti.length > 1) motivo = `Abbinato a mano su ${clienti.length} clienti: ${clienti.map((x) => `${x.nome} € ${eur(x.importo)}`).join('; ')}`.slice(0, 500);
     await c.query(`INSERT INTO movimenti (bank_transaction_id, stato, organization_id, riconosciuto_per, residuo, nota, user_id) VALUES ($1,'ABBINATO',$2,$3,$4,$5,$6)
        ON CONFLICT (bank_transaction_id) DO UPDATE SET stato = 'ABBINATO', organization_id = EXCLUDED.organization_id, riconosciuto_per = coalesce(EXCLUDED.riconosciuto_per, movimenti.riconosciuto_per), residuo = EXCLUDED.residuo, nota = EXCLUDED.nota, user_id = EXCLUDED.user_id, updated_at = now()`,
       [movId, orgId, per, residuo, motivo || (automatico ? null : 'Abbinato a mano'), userId]);
-    if (t.controparte_iban) await c.query('INSERT INTO clienti_iban (iban, organization_id) VALUES ($1,$2) ON CONFLICT (iban) DO NOTHING', [t.controparte_iban, orgId]);
-    await evento(orgId, 'INCASSO', `Incasso di € ${eur(somma)} del ${t.data.split('-').reverse().join('/')} ${automatico ? 'riconosciuto in automatico' : 'abbinato'} su ${ff.length === 1 ? `fattura n. ${ff[0].numero}` : `${ff.length} fatture (${ff.map((f) => f.numero).join(', ')})`}${residuo > 0 ? `; restano € ${eur(residuo)} non attribuiti` : ''}`, { userId, dati: { bank_transaction_id: movId } }, c);
+    if (t.controparte_iban && clienti.length === 1) await c.query('INSERT INTO clienti_iban (iban, organization_id) VALUES ($1,$2) ON CONFLICT (iban) DO NOTHING', [t.controparte_iban, orgId]);
+    for (const k of clienti) {
+      const sua = clienti.length === 1 ? somma : k.importo;
+      await evento(k.id, 'INCASSO', `Incasso di € ${eur(sua)} del ${t.data.split('-').reverse().join('/')} ${automatico ? 'riconosciuto in automatico' : 'abbinato'} su ${k.numeri.length === 1 ? `fattura n. ${k.numeri[0]}` : `${k.numeri.length} fatture (${k.numeri.join(', ')})`}${clienti.length > 1 ? `, parte di un bonifico di € ${eur(t.importo)} che paga anche ${clienti.filter((x) => x.id !== k.id).map((x) => x.nome).join(', ')}` : ''}${residuo > 0 ? `; restano € ${eur(residuo)} non attribuiti` : ''}`, { userId, dati: { bank_transaction_id: movId } }, c);
+    }
     return { organization_id: orgId, attribuito: somma, residuo };
   });
 }
