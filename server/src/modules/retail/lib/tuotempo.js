@@ -496,6 +496,9 @@ export async function allineaTuotempo({ userId = null, actorId = null } = {}) {
   }
   await q('UPDATE tuotempo_risorse SET presente=FALSE WHERE NOT (resourceid = ANY($1::text[]))', [idRis]);
 
+  // --- associazione risorsa ↔ attività (v0.99.70): per ogni risorsa attiva, le attività che può erogare (activities?resourceid=)
+  const associazioni = await leggiAssociazioni(cfg, risorse, attivita);
+
   // --- assicurazioni
   const idAss = [];
   for (const x of assicurazioni) {
@@ -513,10 +516,78 @@ export async function allineaTuotempo({ userId = null, actorId = null } = {}) {
     synced_at: new Date().toISOString(), aree: riepilogo.aree, aree_abbinate: riepilogo.abbinate, aree_da_abbinare: riepilogo.da_abbinare, aree_con_proposta: riepilogo.con_proposta, aree_ignorate: riepilogo.ignorate,
     aree_con_differenze: riepilogo.con_differenze, attivita: attivita.length, attivita_nuove: nuove, attivita_aggiornate: aggiornate, storico_prima_disponibilita: storico,
     risorse: ris.riepilogo.risorse, risorse_abbinate: ris.riepilogo.abbinate, risorse_proposte: ris.riepilogo.proposte, macchine: ris.riepilogo.macchine,
-    assicurazioni: assicurazioni.length, abbinamenti_portati_nella_fonte: fonte.portati, avvisi: avvisiAtt.slice(0, 20),
+    assicurazioni: assicurazioni.length, abbinamenti_portati_nella_fonte: fonte.portati, avvisi: [...(associazioni.avviso ? [associazioni.avviso] : []), ...avvisiAtt].slice(0, 20),
+    associazioni_risorse: associazioni.risorse, associazioni_coppie: associazioni.coppie, associazioni_salvate: associazioni.salvate,
   };
-  const message = `TuoTempo: ${summary.aree} aree (${summary.aree_abbinate} ${summary.aree_abbinate === 1 ? 'abbinata' : 'abbinate'}, ${summary.aree_da_abbinare} da abbinare${summary.aree_ignorate ? `, ${summary.aree_ignorate} ${summary.aree_ignorate === 1 ? 'non nostra' : 'non nostre'}` : ''}), ${summary.attivita} attività (${nuove} nuove, ${aggiornate} aggiornate), prima disponibilità di ${storico} prestazioni online, ${summary.risorse} risorse (${summary.risorse_abbinate} abbinate a persone, ${summary.risorse_proposte} proposte), ${summary.assicurazioni} assicurazioni`;
+  const message = `TuoTempo: ${summary.aree} aree (${summary.aree_abbinate} ${summary.aree_abbinate === 1 ? 'abbinata' : 'abbinate'}, ${summary.aree_da_abbinare} da abbinare${summary.aree_ignorate ? `, ${summary.aree_ignorate} ${summary.aree_ignorate === 1 ? 'non nostra' : 'non nostre'}` : ''}), ${summary.attivita} attività (${nuove} nuove, ${aggiornate} aggiornate), prima disponibilità di ${storico} prestazioni online, ${summary.risorse} risorse (${summary.risorse_abbinate} abbinate a persone, ${summary.risorse_proposte} proposte), ${summary.assicurazioni} assicurazioni${associazioni.salvate ? ` · ${associazioni.coppie} associazioni medico-prestazione su ${associazioni.risorse} risorse` : ''}`;
   return { ...summary, message, rows_read: aree.length + attivita.length + risorse.length + assicurazioni.length, rows_ok: nuove + aggiornate };
+}
+
+// ------------------------------------------------------------------ associazione risorsa ↔ attività (v0.99.70)
+/**
+ * Il filtro per risorsa è applicato da TuoTempo? Pura. Se ogni risorsa letta restituisce l'intero catalogo delle attività il parametro
+ * resourceid è stato ignorato: l'associazione non è affidabile e non va salvata. Servono almeno 2 risorse e un catalogo di 5 attività.
+ */
+export function filtroRisorsaApplicato(perRisorsa, totaleAttivita) {
+  const liste = Object.values(perRisorsa);
+  if (liste.length < 2 || totaleAttivita < 5) return true;
+  return !liste.every((l) => l.length >= totaleAttivita);
+}
+async function leggiAssociazioni(cfg, risorse, attivita) {
+  const totale = new Set(attivita.map((x) => s(x.activityid)).filter(Boolean)).size;
+  const attive = risorse.filter((r) => s(r.resourceid || r.machid) && !uno(r.is_machine) && (nn(r.status) == null || s(r.status).toLowerCase() === 'a'));
+  const perRisorsa = {};
+  try {
+    for (const r of attive) {
+      const id = s(r.resourceid || r.machid);
+      perRisorsa[id] = [...new Set((await ttElenco(cfg, 'activities', { resourceid: id }, { campi: 'activities_id' })).map((x) => s(x.activityid)).filter(Boolean))];
+    }
+  } catch (e) {
+    return { risorse: attive.length, coppie: 0, salvate: false, avviso: `Associazione medico-prestazione non letta (${e.message}): restano i dati dell'ultimo allineamento riuscito` };
+  }
+  const coppie = Object.values(perRisorsa).reduce((n, l) => n + l.length, 0);
+  if (!filtroRisorsaApplicato(perRisorsa, totale)) {
+    return { risorse: attive.length, coppie: 0, salvate: false, avviso: 'Associazione medico-prestazione non salvata: TuoTempo ha restituito l\'intero catalogo per ogni risorsa (il filtro resourceid non è applicato su questa istanza). Va chiesto a Docplanner come esporla' };
+  }
+  const ids = Object.keys(perRisorsa);
+  await q('DELETE FROM tuotempo_risorsa_attivita WHERE resourceid = ANY($1::text[]) OR NOT EXISTS (SELECT 1 FROM tuotempo_risorse r WHERE r.resourceid = tuotempo_risorsa_attivita.resourceid AND r.presente)', [ids]);
+  for (const [rid, lista] of Object.entries(perRisorsa)) {
+    if (lista.length) await q('INSERT INTO tuotempo_risorsa_attivita (resourceid, activityid) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [rid, lista]);
+  }
+  await q('UPDATE tuotempo_risorse SET attivita_lette_at = now() WHERE resourceid = ANY($1::text[])', [ids]);
+  return { risorse: attive.length, coppie, salvate: true, avviso: null };
+}
+
+/**
+ * Prestazioni dei professionisti di una sede (per Room Planning, sezione Attività Specialistica). personIds: persone del personale
+ * della sede. Per ogni persona: le risorse TuoTempo abbinate (confermate in Retail > TuoTempo, oppure solo proposte per email o nome)
+ * e le attività che quelle risorse erogano; nellaSede dice se l'attività è prenotabile nell'area TuoTempo della sede.
+ */
+export async function prestazioniProfessionisti(siteId, personIds = []) {
+  const ids = [...new Set(personIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const area = await one(`SELECT a.areaid, coalesce(a.web_title, a.titolo) AS titolo, a.attivita, a.synced_at FROM public.sites s JOIN tuotempo_aree a ON a.areaid = s.legacy_refs->>'tuotempo' WHERE s.id = $1`, [siteId]);
+  const ultimo = await one('SELECT max(attivita_lette_at) AS t, count(*) FILTER (WHERE attivita_lette_at IS NOT NULL)::int AS n FROM tuotempo_risorse WHERE presente');
+  const out = { area: area ? { areaid: area.areaid, titolo: area.titolo } : null, letto_al: ultimo?.t || null, risorse_lette: ultimo?.n || 0, persone: {} };
+  if (!ids.length) return out;
+  const ris = await many(`SELECT resourceid, name, areas, coalesce(person_id, proposta_person_id) AS pid, (person_id IS NOT NULL) AS confermato, proposta_come
+    FROM tuotempo_risorse WHERE presente AND NOT is_machine AND coalesce(person_id, proposta_person_id) = ANY($1::int[]) ORDER BY (person_id IS NOT NULL) DESC, lower(name)`, [ids]);
+  if (!ris.length) return out;
+  const att = await many(`SELECT ra.resourceid, ra.activityid, p.description AS titolo, p.tt_typology AS tipologia, p.duration_min AS durata, coalesce(p.tt_hidden, FALSE) AS nascosta, p.code
+    FROM tuotempo_risorsa_attivita ra LEFT JOIN products p ON p.tt_activity_id = ra.activityid WHERE ra.resourceid = ANY($1::text[])`, [ris.map((r) => r.resourceid)]);
+  const inArea = area && Array.isArray(area.attivita) && area.attivita.length ? new Set(area.attivita.map(String)) : null;
+  for (const r of ris) {
+    const k = String(r.pid);
+    const p = out.persone[k] || (out.persone[k] = { risorse: [], prestazioni: [] });
+    p.risorse.push({ resourceid: r.resourceid, nome: r.name, confermato: r.confermato, come: r.confermato ? null : r.proposta_come, nella_sede: area ? (Array.isArray(r.areas) && r.areas.map(String).includes(String(area.areaid))) : null });
+    for (const a of att.filter((x) => x.resourceid === r.resourceid)) {
+      if (p.prestazioni.some((x) => x.activityid === a.activityid)) continue;
+      p.prestazioni.push({ activityid: a.activityid, titolo: a.titolo || `Attività ${a.activityid}`, tipologia: a.tipologia || null, durata: a.durata != null ? Number(a.durata) : null, codice: a.code || null,
+        online: !a.nascosta, nella_sede: inArea ? inArea.has(String(a.activityid)) : null });
+    }
+  }
+  const coll = new Intl.Collator('it', { sensitivity: 'base' });
+  for (const p of Object.values(out.persone)) p.prestazioni.sort((a, b) => coll.compare(a.tipologia || '', b.tipologia || '') || coll.compare(a.titolo, b.titolo));
+  return out;
 }
 
 // ------------------------------------------------------------------ letture per scheda sede, listino e cockpit

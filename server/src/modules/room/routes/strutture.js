@@ -75,6 +75,18 @@ r.get('/:id/esterni', ah(async (req, res) => {
   res.json(await esterni({ sedeId: id }));
 }));
 
+// v0.99.70 (CEO, 11/12/2026): prestazioni dei professionisti della sede dall'associazione medico-prestazione di TuoTempo (letta da
+// Retail > TuoTempo). Sola lettura: chi vede la sede vede le prestazioni. Se Retail non è attivo o non ha ancora letto TuoTempo, elenco vuoto.
+r.get('/:id/prestazioni', ah(async (req, res) => {
+  const id = siteId(req.params.id);
+  const str = await load(req, id, {});   // controlla i permessi e dà il personale della sede
+  const pronto = await one(`SELECT to_regclass('retail.tuotempo_risorsa_attivita') IS NOT NULL AS ok`);
+  if (!pronto?.ok) return res.json({ disponibile: false, motivo: 'Retail non ha ancora l\'associazione medico-prestazione di TuoTempo: pubblica l\'aggiornamento e premi "Allinea" in Retail > TuoTempo', area: null, letto_al: null, persone: {} });
+  const personale = (str.full?.personale || []).filter((p) => p.person_id != null);
+  const { prestazioniProfessionisti } = await import('../../retail/lib/tuotempo.js');
+  res.json({ disponibile: true, ...(await prestazioniProfessionisti(id, personale.map((p) => p.person_id))) });
+}));
+
 // Le sedi si creano in Amministrazione > Sedi (anagrafica unica)
 r.post('/', ah(async () => { throw new HttpError(405, 'Le sedi si creano in Amministrazione > Sedi: qui si configurano ambulatori, personale e planimetria'); }));
 
