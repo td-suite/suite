@@ -24,7 +24,7 @@ describe('Regola pura: il filtro per risorsa è applicato?', () => {
 function fintoTuotempo() {
   const m = { richieste: [], ignoraFiltro: false };
   const ATT = [['10', 'Visita cardiologica', 'Cardiologia', 30], ['11', 'Ecocardiogramma', 'Cardiologia', 30], ['12', 'ECG', 'Cardiologia', 15], ['20', 'Visita ginecologica', 'Ginecologia', 30], ['21', 'Ecografia transvaginale', 'Ginecologia', 20], ['30', 'Visita dermatologica', 'Dermatologia', 20]];
-  const DI = { R1: ['10', '11', '12'], R2: ['20', '21'], R3: ['30'] };
+  const DI = { R1: ['10', '11', '12'], R2: ['20', '21'], R3: ['30'], M1: ['11'] };
   const AREA = { A1: ['10', '11', '20', '21', '30'], A2: ['12'] };
   m.server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'); const p = u.pathname.replace(/^\/api\/v3\/ist\//, ''); const g = (k) => u.searchParams.get(k);
@@ -74,18 +74,19 @@ describe('Associazione medico-prestazione di TuoTempo nel personale di Room', { 
     assert.equal(r.disponibile, true); assert.deepEqual(r.persone, {}); assert.equal(r.letto_al, null);
   });
 
-  test('allineamento: una chiamata per risorsa attiva (non per le macchine), coppie salvate', async () => {
+  test('allineamento: una chiamata per risorsa attiva, strumenti compresi (v0.99.71), coppie salvate', async () => {
     const out = must(await o.post('/api/retail/tuotempo/allinea', {}), 'allinea');
-    assert.deepEqual([out.associazioni_risorse, out.associazioni_coppie, out.associazioni_salvate], [3, 6, true]);
+    assert.deepEqual([out.associazioni_risorse, out.associazioni_coppie, out.associazioni_salvate], [4, 7, true]);
     const perRisorsa = tt.richieste.filter((x) => /^activities\?.*resourceid=/.test(x));
-    assert.equal(perRisorsa.length, 3); assert.ok(perRisorsa.every((x) => /fields=activityid/.test(x)) && !perRisorsa.some((x) => /resourceid=M1/.test(x)));
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM retail.tuotempo_risorsa_attivita')).rows[0].n, 6);
+    assert.equal(perRisorsa.length, 4); assert.ok(perRisorsa.every((x) => /fields=activityid/.test(x)) && perRisorsa.some((x) => /resourceid=M1/.test(x)));
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM retail.tuotempo_risorsa_attivita')).rows[0].n, 7);
   });
 
   test('Room: prestazioni per professionista, limitate all\'area della sede; proposta e abbinamento confermato distinti', async () => {
     const r = must(await o.get(`/api/room/strutture/${id.sede}/prestazioni`), 'prestazioni');
     assert.equal(r.area.areaid, 'A1'); assert.ok(r.letto_al);
     const rossi = r.persone[id.rossi], bianchi = r.persone[id.bianchi];
+    assert.deepEqual(Object.keys(r.righe).sort(), ['m1', 'm2'], 'v0.99.71: le stesse prestazioni anche per riga del personale');
     assert.deepEqual(rossi.risorse.map((x) => [x.resourceid, x.confermato, x.come, x.nella_sede]), [['R1', false, 'EMAIL', true]]);
     assert.deepEqual(rossi.prestazioni.map((x) => [x.titolo, x.tipologia, x.durata, x.nella_sede, x.online]), [['ECG', 'Cardiologia', 15, false, false], ['Ecocardiogramma', 'Cardiologia', 30, true, true], ['Visita cardiologica', 'Cardiologia', 30, true, true]]);
     assert.deepEqual(bianchi.risorse.map((x) => [x.resourceid, x.confermato]), [['R2', true]]);
@@ -97,8 +98,26 @@ describe('Associazione medico-prestazione di TuoTempo nel personale di Room', { 
     tt.ignoraFiltro = true;
     const out = must(await o.post('/api/retail/tuotempo/allinea', {}), 'allinea');
     assert.equal(out.associazioni_salvate, false); assert.match(out.avvisi.join(' '), /filtro resourceid non è applicato/);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM retail.tuotempo_risorsa_attivita')).rows[0].n, 6, 'restano le coppie dell\'ultimo allineamento riuscito');
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM retail.tuotempo_risorsa_attivita')).rows[0].n, 7, 'restano le coppie dell\'ultimo allineamento riuscito');
     tt.ignoraFiltro = false;
+  });
+
+  // v0.99.71 (CEO, 11/12/2026): "troverai anche Risorse che in realtà sono Strumenti di Diagnostica (tipo RM 0.4T) [...] Nell'abbinamento
+  // deve poter essere possibile non solo la persona ma anche un abbinamento tra Risorsa TuoTempo e Attività Specialistica nel widget Room."
+  test('abbinamento scelto in Room: uno strumento senza persona prende le prestazioni della sua agenda; la scelta a mano prevale sulla persona', async () => {
+    const ag = must(await o.get(`/api/room/strutture/${id.sede}/agende-tuotempo`), 'agende');
+    assert.deepEqual(ag.agende.map((a) => [a.resourceid, a.strumento, a.prestazioni, a.nella_sede]).sort(), [['M1', true, 1, true], ['R1', false, 3, true], ['R2', false, 2, true], ['R3', false, 1, true]]);
+    assert.equal(ag.agende.find((a) => a.resourceid === 'R2').persona, 'Bianchi Anna');
+    const righe = [{ id: 'eco', person_id: null, ttRisorse: ['M1'] }, { id: 'm1', person_id: id.rossi, ttRisorse: ['R3'] }, { id: 'm2', person_id: id.bianchi }, { id: 'vuota', person_id: null, ttRisorse: ['NON-ESISTE'] }];
+    const r = must(await o.post(`/api/room/strutture/${id.sede}/prestazioni`, { righe }), 'prestazioni');
+    assert.deepEqual(r.righe.eco.risorse.map((x) => [x.resourceid, x.strumento, x.manuale, x.prestazioni]), [['M1', true, true, ['11']]]);
+    assert.deepEqual(r.righe.eco.prestazioni.map((x) => [x.titolo, x.agende]), [['Ecocardiogramma', ['Ecografo 1']]]);
+    assert.deepEqual(r.righe.m1.risorse.map((x) => [x.resourceid, x.manuale]), [['R3', true]], 'la scelta a mano prevale sulla proposta della persona');
+    assert.deepEqual(r.righe.m1.prestazioni.map((x) => x.titolo), ['Visita dermatologica']);
+    assert.deepEqual(r.righe.m2.risorse.map((x) => [x.resourceid, x.manuale, x.confermato]), [['R2', false, true]]);
+    assert.equal(r.righe.vuota, undefined);
+    // la lettura con POST non scrive nulla nella sede
+    assert.equal((await db.query(`SELECT data->'personale'->0->'ttRisorse' AS t FROM room.site_ext WHERE site_id=$1`, [id.sede])).rows[0].t, null);
   });
 
   test('chi non vede la sede non vede le prestazioni', async () => {

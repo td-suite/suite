@@ -32,3 +32,12 @@ Sola lettura: Room non scrive su TuoTempo e la pianificazione degli ambulatori n
 - `server/src/modules/room/routes/strutture.js` (`GET /strutture/:id/prestazioni`)
 - `web/src/modules/room/planner/planner.jsx` (`usePrestazioni`, `PrestazioniMedico`, `PrestazioniSpazi`, `ElencoPrestazioni`)
 - Prova: `server/test/room-prestazioni-tuotempo.test.mjs`
+
+## v0.99.71 · Agende scelte in Room, strumenti di diagnostica, estratto XLSX
+
+Richiesta del CEO, 11/12/2026: estratto XLSX su Room > Sedi > Personale con agenda, specialista e prestazioni; "su Room troverai anche Risorse che in realtà sono Strumenti di Diagnostica (tipo RM 0.4T) che si abbinano ad altrettante agende e prestazioni su TuoTempo assegnate alla risorsa (nell'esempio Bioscienze RM Articolare). Nell'abbinamento deve poter essere possibile non solo la persona ma anche un abbinamento tra Risorsa TuoTempo e Attività Specialistica nel widget Room."
+
+- **Abbinamento in Room.** Ogni riga di Attività Specialistica ha il pulsante "abbina agenda" (o "cambia agenda"): si scelgono una o più agende TuoTempo, professionisti o strumenti. La scelta è salvata nella riga (`ttRisorse`) con il salvataggio normale della sede. Senza scelta vale l'abbinamento della persona; con la scelta, vale la scelta.
+- **Strumenti.** L'allineamento legge ora le prestazioni di tutte le risorse attive, anche quelle che TuoTempo segna come macchine. Una riga come "RM 0.4T", che non è una persona, si abbina all'agenda "Bioscienze RM Articolare" e ne prende le prestazioni, anche nel riquadro "Spazi e prestazioni".
+- **Estratto XLSX.** Pulsante "Esporta agende e prestazioni (XLSX)" nell'intestazione di Attività Specialistica. Una riga per agenda e prestazione: sede, agenda TuoTempo, tipo di agenda, specialista o strumento, come è abbinato, tipologia, prestazione, codice, durata, prenotabile online, prenotabile nella sede. Chi non è abbinato compare con la dicitura "Non abbinato a TuoTempo".
+- Punti di accesso: `POST /api/room/strutture/:id/prestazioni` (righe correnti del planner, sola lettura), `GET /api/room/strutture/:id/agende-tuotempo`.

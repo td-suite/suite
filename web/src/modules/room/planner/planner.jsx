@@ -1797,18 +1797,23 @@ function SceltaEsterno({ str, onClose, onPick }) {
     React.createElement("div", { style: { textAlign: 'right', marginTop: 12 } }, React.createElement("button", { className: "btn", onClick: onClose }, "Chiudi"))));
 }
 // v0.99.70 (CEO, 11/12/2026): prestazioni dei professionisti dall'associazione medico-prestazione di TuoTempo. Sola lettura.
+// v0.99.71: l'abbinamento all'agenda TuoTempo si può scegliere a mano per ogni riga di Attività Specialistica (p.ttRisorse), anche per
+// le righe che sono strumenti di diagnostica (RM, ecografi) e non persone. Le righe correnti vanno al server con una POST di sola lettura.
 const _prestCache = {};
-function usePrestazioni(strId) {
-  const [dati, setDati] = useState(_prestCache[strId] || null);
+const righeTt = personale => personale.filter(p => p.tipo === 'medico' && (p.person_id != null || (p.ttRisorse || []).length)).map(p => ({ id: p.id, person_id: p.person_id ?? null, ttRisorse: p.ttRisorse || [] }));
+function usePrestazioni(strId, personale) {
+  const righe = righeTt(personale || []); const chiave = strId + '|' + JSON.stringify(righe);
+  const [dati, setDati] = useState(_prestCache[chiave] || null);
   useEffect(() => {
     let vivo = true;
-    api.get('/strutture/' + strId + '/prestazioni').then(r => { _prestCache[strId] = r; if (vivo) setDati(r); }).catch(e => { if (vivo) setDati({ disponibile: false, motivo: e.message || String(e), persone: {} }); });
+    if (_prestCache[chiave]) { setDati(_prestCache[chiave]); return undefined; }
+    api.post('/strutture/' + strId + '/prestazioni', { righe }).then(r => { _prestCache[chiave] = r; if (vivo) setDati(r); }).catch(e => { if (vivo) setDati({ disponibile: false, motivo: e.message || String(e), righe: {}, persone: {} }); });
     return () => { vivo = false; };
-  }, [strId]);
+  }, [chiave]);
   return dati;
 }
-const prestDi = (dati, p) => (dati && p && p.person_id != null ? dati.persone[String(p.person_id)] : null) || null;
-// le prestazioni della sede se TuoTempo dice quali sono prenotabili nell'area della sede, altrimenti tutte quelle del professionista
+const prestDi = (dati, p) => (dati && p ? (dati.righe || {})[String(p.id)] : null) || null;
+// le prestazioni della sede se TuoTempo dice quali sono prenotabili nell'area della sede, altrimenti tutte quelle dell'agenda
 const prestSede = x => (x ? (x.prestazioni.some(a => a.nella_sede === true) ? x.prestazioni.filter(a => a.nella_sede === true) : x.prestazioni) : []);
 function ElencoPrestazioni({ titolo, sotto, righe, onClose }) {
   const gruppi = {};
@@ -1828,22 +1833,75 @@ function ElencoPrestazioni({ titolo, sotto, righe, onClose }) {
     <div style={{ textAlign: 'right', marginTop: 12 }}><button className="btn" onClick={onClose}>Chiudi</button></div>
   </div></div>;
 }
-function PrestazioniMedico({ dati, p }) {
-  const [open, setOpen] = useState(false);
+// Scelta a mano delle agende TuoTempo di una riga di Attività Specialistica: persone e strumenti di diagnostica
+function SceltaAgende({ str, p, onClose, onSave }) {
+  const [lista, setLista] = useState(null); const [err, setErr] = useState(null); const [q, setQ] = useState(''); const [tutte, setTutte] = useState(false);
+  const [sel, setSel] = useState(p.ttRisorse || []);
+  useEffect(() => { api.get('/strutture/' + str.id + '/agende-tuotempo').then(r => (r.disponibile ? setLista(r.agende) : setErr(r.motivo))).catch(e => setErr(e.message || String(e))); }, [str.id]);
+  const conSede = (lista || []).some(a => a.nella_sede === true);
+  const vis = (lista || []).filter(a => (tutte || !conSede || a.nella_sede === true || sel.includes(a.resourceid)) && (!q || (a.nome + ' ' + (a.persona || '')).toLowerCase().includes(q.toLowerCase())));
+  const tog = id => setSel(x => (x.includes(id) ? x.filter(y => y !== id) : [...x, id]));
+  return <div className="modal-bg" onClick={onClose}><div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 640, maxHeight: '86vh', overflow: 'auto' }}>
+    <h3>Agende TuoTempo di {p.nome || '(senza nome)'}</h3>
+    <div className="note" style={{ marginBottom: 10 }}>Scegli le agende (risorse) di TuoTempo che corrispondono a questa riga: un professionista oppure uno strumento di diagnostica, per esempio una risonanza. Le prestazioni dell'agenda diventano le prestazioni della riga. Senza scelta vale l'abbinamento della persona fatto in Retail &gt; TuoTempo.</div>
+    {err && <div className="note" style={{ color: 'var(--red)' }}>{err}</div>}
+    {!lista && !err && <div className="empty">Caricamento…</div>}
+    {lista && <div className="rowline" style={{ marginBottom: 8, gap: 8 }}>
+      <input placeholder="Cerca per nome dell'agenda" value={q} onChange={e => setQ(e.target.value)} style={{ flex: 1 }} />
+      {conSede && <label className="note" style={{ display: 'flex', gap: 5, alignItems: 'center' }}><input type="checkbox" checked={tutte} onChange={e => setTutte(e.target.checked)} />anche le agende delle altre sedi</label>}
+    </div>}
+    {lista && !vis.length && <div className="empty">Nessuna agenda. {lista.length ? 'Prova con un altro nome o mostra anche le altre sedi.' : 'Premi Allinea in Retail > TuoTempo.'}</div>}
+    {vis.map(a => <label className="list-item" key={a.resourceid} style={{ cursor: 'pointer' }}>
+      <input type="checkbox" checked={sel.includes(a.resourceid)} onChange={() => tog(a.resourceid)} />
+      <div style={{ flex: 1 }}><div className="ti">{a.nome} {a.strumento && <span className="pill amb">strumento</span>}{a.nella_sede === false && <span className="pill" style={{ background: '#EEF2F4', color: 'var(--mut)' }}>altra sede</span>}</div>
+        <div className="su">{a.prestazioni} {a.prestazioni === 1 ? 'prestazione' : 'prestazioni'}{a.persona ? ' · persona in anagrafica: ' + a.persona + (a.confermato ? '' : ' (proposta)') : ''}</div></div>
+    </label>)}
+    <div className="rowline" style={{ marginTop: 12, gap: 8 }}>
+      {(p.ttRisorse || []).length > 0 && <button className="btn sm ghost" onClick={() => onSave([])} title="Toglie la scelta fatta a mano: torna a valere l'abbinamento della persona">Togli la scelta</button>}
+      <span className="sp" /><button className="btn" onClick={onClose}>Annulla</button><button className="btn pri" disabled={!lista} onClick={() => onSave(sel)}>Salva</button>
+    </div>
+  </div></div>;
+}
+function PrestazioniMedico({ dati, p, str, upd }) {
+  const [open, setOpen] = useState(false); const [scelta, setScelta] = useState(false);
   if (!dati || !dati.disponibile || p.tipo !== 'medico') return null;
   const x = prestDi(dati, p);
-  if (!x) return <span className="pill" style={{ background: '#EEF2F4', color: 'var(--mut)' }} title="Nessuna risorsa TuoTempo è abbinata a questa persona. L'abbinamento si fa in Retail > TuoTempo > Risorse">non abbinato a TuoTempo</span>;
-  const righe = prestSede(x); const proposto = x.risorse.every(r => !r.confermato);
+  const righe = prestSede(x); const manuale = x && x.risorse.some(r => r.manuale); const proposto = x && !manuale && x.risorse.every(r => !r.confermato);
+  const salva = ids => { upd(s => { const r = s.personale.find(y => y.id === p.id); if (!r) return; if (ids.length) r.ttRisorse = ids; else delete r.ttRisorse; }); setScelta(false); };
   return <>
-    <button className={'pill ' + (righe.length ? 'grn' : '')} style={{ border: 'none', cursor: 'pointer' }} onClick={() => setOpen(true)} title="Prestazioni che TuoTempo associa a questo professionista">{righe.length} {righe.length === 1 ? 'prestazione' : 'prestazioni'} TuoTempo</button>
-    {proposto && <span className="pill amb" title="L'abbinamento tra la persona e la risorsa TuoTempo è una proposta (stessa email o stesso nome): si conferma in Retail > TuoTempo > Risorse">abbinamento da confermare</span>}
+    {x ? <button className={'pill ' + (righe.length ? 'grn' : '')} style={{ border: 'none', cursor: 'pointer' }} onClick={() => setOpen(true)} title={'Agenda TuoTempo: ' + x.risorse.map(r => r.nome).join(', ')}>{righe.length} {righe.length === 1 ? 'prestazione' : 'prestazioni'} TuoTempo</button>
+      : <span className="pill" style={{ background: '#EEF2F4', color: 'var(--mut)' }} title="Nessuna agenda TuoTempo è abbinata a questa riga">non abbinato a TuoTempo</span>}
+    {manuale && <span className="pill" title="Agenda scelta qui in Room">agenda: {x.risorse.map(r => r.nome).join(', ')}</span>}
+    {proposto && <span className="pill amb" title="L'abbinamento tra la persona e la risorsa TuoTempo è una proposta (stessa email o stesso nome): si conferma in Retail > TuoTempo > Risorse, oppure scegli qui l'agenda">abbinamento da confermare</span>}
+    {upd && <button className="pill" style={{ border: '1px dashed var(--p2)', background: '#fff', cursor: 'pointer' }} onClick={() => setScelta(true)} title="Scegli a mano le agende TuoTempo di questa riga: professionista o strumento di diagnostica">{x ? 'cambia agenda' : 'abbina agenda'}</button>}
+    {scelta && <SceltaAgende str={str} p={p} onClose={() => setScelta(false)} onSave={salva} />}
     {open && <ElencoPrestazioni titolo={'Prestazioni di ' + p.nome} righe={righe} onClose={() => setOpen(false)}
-      sotto={'Risorsa TuoTempo: ' + x.risorse.map(r => r.nome + (r.confermato ? '' : ' (proposta per ' + (r.come === 'EMAIL' ? 'email' : 'nome') + ')')).join(', ') + '.' + (dati.area ? (x.prestazioni.some(a => a.nella_sede === true) ? ' Elenco limitato alle prestazioni prenotabili in ' + dati.area.titolo + '.' : ' Nessuna di queste risulta prenotabile in ' + dati.area.titolo + ': elenco completo del professionista.') : ' La sede non è abbinata a un\'area TuoTempo: elenco completo del professionista.')} />}
+      sotto={'Agenda TuoTempo: ' + x.risorse.map(r => r.nome + (r.manuale ? ' (scelta in Room)' : r.confermato ? '' : ' (proposta per ' + (r.come === 'EMAIL' ? 'email' : 'nome') + ')')).join(', ') + '.' + (dati.area ? (x.prestazioni.some(a => a.nella_sede === true) ? ' Elenco limitato alle prestazioni prenotabili in ' + dati.area.titolo + '.' : ' Nessuna di queste risulta prenotabile in ' + dati.area.titolo + ': elenco completo dell\'agenda.') : ' La sede non è abbinata a un\'area TuoTempo: elenco completo dell\'agenda.')} />}
   </>;
+}
+// v0.99.71 (CEO): estratto XLSX con Agenda, Specialista e prestazioni associate. Una riga per agenda e prestazione.
+async function esportaAgende(str, dati) {
+  await caricaXlsx();
+  const sede = str.nomeSede || str.denominazione || str.nome || 'sede';
+  const aoa = [['Sede', 'Agenda TuoTempo', 'Tipo di agenda', 'Specialista o strumento (Room)', 'Abbinamento', 'Tipologia', 'Prestazione', 'Codice', 'Durata (min)', 'Prenotabile online', 'Prenotabile in questa sede']];
+  const medici = str.personale.filter(p => p.tipo === 'medico' && (p.nome || '').trim()).sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+  for (const p of medici) {
+    const x = prestDi(dati, p);
+    if (!x) { aoa.push([sede, '', '', p.nome, 'Non abbinato a TuoTempo', '', '', '', '', '', '']); continue; }
+    for (const r of x.risorse) {
+      const sue = x.prestazioni.filter(a => r.prestazioni.includes(a.activityid));
+      const come = r.manuale ? 'Scelto in Room' : r.confermato ? 'Persona confermata' : 'Persona proposta, da confermare';
+      if (!sue.length) aoa.push([sede, r.nome, r.strumento ? 'Strumento' : 'Professionista', p.nome, come, '', 'Nessuna prestazione associata su TuoTempo', '', '', '', '']);
+      for (const a of sue) aoa.push([sede, r.nome, r.strumento ? 'Strumento' : 'Professionista', p.nome, come, a.tipologia || '', a.titolo, a.codice || '', a.durata ?? '', a.online ? 'Sì' : 'No', a.nella_sede == null ? '' : a.nella_sede ? 'Sì' : 'No']);
+    }
+  }
+  const wb = XLSX.utils.book_new();
+  aoaSheet(wb, 'Agende e prestazioni', aoa, [26, 30, 14, 30, 26, 22, 46, 12, 11, 12, 14]);
+  dl('Agende e prestazioni - ' + sede.replace(/[\\/:*?"<>|]/g, ' ') + ' - ' + new Date().toISOString().slice(0, 10) + '.xlsx', wb);
 }
 // Spazi e prestazioni: per ogni ambulatorio, i professionisti che la pianificazione ci mette in agenda e le prestazioni che erogano
 function PrestazioniSpazi({ str, plan }) {
-  const dati = usePrestazioni(str.id);
+  const dati = usePrestazioni(str.id, str.personale);
   const [open, setOpen] = useState(null);
   if (!dati) return null;
   if (!dati.disponibile) return <div className="card"><h3>Spazi e prestazioni</h3><div className="note">{dati.motivo}</div></div>;
@@ -1873,7 +1931,7 @@ function PersonaleTab({
 }) {
   const [edit, setEdit] = useState(null);
   const [esterni, setEsterni] = useState(false);
-  const prestazioni = usePrestazioni(str.id);
+  const prestazioni = usePrestazioni(str.id, str.personale);
   const groups = [['accettazione', 'Personale di accettazione'], ['sanitario', 'Personale sanitario'], ['medico', 'Attività Specialistica']];
   // v0.99.34 (CEO): chi fa accettazione e attività sanitaria figura in ENTRAMBI i riquadri, accettazione e personale sanitario
   const delGruppo = (p, t) => p.tipo === t || t === 'sanitario' && p.tipo === 'accettazione' && p.ancheSanitario;
@@ -1952,7 +2010,12 @@ function PersonaleTab({
     className: "btn sm ghost",
     href: t === 'accettazione' ? '/contracts/dipendenti' : '/contracts/risorse',
     title: "Il personale di sede arriva da Gestione del Personale: lì si indicano sede, categoria e professione. Qui restano orari, ambulatorio e attrezzature"
-  }, "Si gestisce in Gestione del Personale"), t === 'accettazione' && React.createElement("button", {
+  }, "Si gestisce in Gestione del Personale"), t === 'medico' && prestazioni && prestazioni.disponibile && React.createElement("button", {
+    className: "btn sm",
+    style: { marginLeft: 6 },
+    title: "Estratto Excel: agenda TuoTempo, specialista o strumento e prestazioni associate",
+    onClick: () => esportaAgende(str, prestazioni)
+  }, "Esporta agende e prestazioni (XLSX)"), t === 'accettazione' && React.createElement("button", {
     className: "btn sm",
     style: { marginLeft: 6 },
     title: "Aggiunge al personale di accettazione un utente esterno (ad esempio il gestore del punto che svolge l'accettazione)",
@@ -1991,7 +2054,7 @@ function PersonaleTab({
   }, p.profilo), medDisc(p).map(d => React.createElement("span", {
     key: d,
     className: "pill"
-  }, d)), t === 'medico' && React.createElement(PrestazioniMedico, { dati: prestazioni, p: p }), p.richiedeSanitario && React.createElement("span", {
+  }, d)), t === 'medico' && React.createElement(PrestazioniMedico, { dati: prestazioni, p: p, str: str, upd: upd }), p.richiedeSanitario && React.createElement("span", {
     className: "pill amb"
   }, "con supporto sanitario"), p.roomId && str.ambulatori.find(r => r.id === p.roomId) && React.createElement("span", {
     className: 'pill ' + (p.roomMode === 'req' ? 'red' : '')

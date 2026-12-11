@@ -535,7 +535,8 @@ export function filtroRisorsaApplicato(perRisorsa, totaleAttivita) {
 }
 async function leggiAssociazioni(cfg, risorse, attivita) {
   const totale = new Set(attivita.map((x) => s(x.activityid)).filter(Boolean)).size;
-  const attive = risorse.filter((r) => s(r.resourceid || r.machid) && !uno(r.is_machine) && (nn(r.status) == null || s(r.status).toLowerCase() === 'a'));
+  // v0.99.71: anche le risorse che sono strumenti (RM, ecografi): in Room si abbinano alle righe di Attività Specialistica che non sono persone
+  const attive = risorse.filter((r) => s(r.resourceid || r.machid) && (nn(r.status) == null || s(r.status).toLowerCase() === 'a'));
   const perRisorsa = {};
   try {
     for (const r of attive) {
@@ -559,35 +560,62 @@ async function leggiAssociazioni(cfg, risorse, attivita) {
 }
 
 /**
- * Prestazioni dei professionisti di una sede (per Room Planning, sezione Attività Specialistica). personIds: persone del personale
- * della sede. Per ogni persona: le risorse TuoTempo abbinate (confermate in Retail > TuoTempo, oppure solo proposte per email o nome)
- * e le attività che quelle risorse erogano; nellaSede dice se l'attività è prenotabile nell'area TuoTempo della sede.
+ * Prestazioni delle righe di Attività Specialistica di una sede (Room Planning). righe: [{ id, person_id, ttRisorse }] del personale.
+ * Per ogni riga le agende TuoTempo (risorse) collegate e le attività che erogano:
+ *  - ttRisorse valorizzato (v0.99.71): abbinamento scelto in Room, vale per persone e per strumenti di diagnostica (RM, ecografi...);
+ *  - altrimenti dalla persona: risorsa confermata in Retail > TuoTempo, oppure solo proposta per email o nome.
+ * nella_sede dice se l'attività è prenotabile nell'area TuoTempo della sede. Ritorna anche `persone` (per person_id), come nella v0.99.70.
  */
-export async function prestazioniProfessionisti(siteId, personIds = []) {
-  const ids = [...new Set(personIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+export async function prestazioniProfessionisti(siteId, righeIn = []) {
+  const righe = righeIn.map((x) => (typeof x === 'object' && x !== null ? x : { id: `p${x}`, person_id: x }))
+    .map((x) => ({ id: String(x.id), person_id: Number.isInteger(Number(x.person_id)) && Number(x.person_id) > 0 ? Number(x.person_id) : null, tt: [...new Set((Array.isArray(x.ttRisorse) ? x.ttRisorse : []).map(String).filter(Boolean))].slice(0, 20) }));
   const area = await one(`SELECT a.areaid, coalesce(a.web_title, a.titolo) AS titolo, a.attivita, a.synced_at FROM public.sites s JOIN tuotempo_aree a ON a.areaid = s.legacy_refs->>'tuotempo' WHERE s.id = $1`, [siteId]);
   const ultimo = await one('SELECT max(attivita_lette_at) AS t, count(*) FILTER (WHERE attivita_lette_at IS NOT NULL)::int AS n FROM tuotempo_risorse WHERE presente');
-  const out = { area: area ? { areaid: area.areaid, titolo: area.titolo } : null, letto_al: ultimo?.t || null, risorse_lette: ultimo?.n || 0, persone: {} };
-  if (!ids.length) return out;
-  const ris = await many(`SELECT resourceid, name, areas, coalesce(person_id, proposta_person_id) AS pid, (person_id IS NOT NULL) AS confermato, proposta_come
-    FROM tuotempo_risorse WHERE presente AND NOT is_machine AND coalesce(person_id, proposta_person_id) = ANY($1::int[]) ORDER BY (person_id IS NOT NULL) DESC, lower(name)`, [ids]);
+  const out = { area: area ? { areaid: area.areaid, titolo: area.titolo } : null, letto_al: ultimo?.t || null, risorse_lette: ultimo?.n || 0, righe: {}, persone: {} };
+  const pids = [...new Set(righe.map((x) => x.person_id).filter(Boolean))]; const scelte = [...new Set(righe.flatMap((x) => x.tt))];
+  if (!pids.length && !scelte.length) return out;
+  const ris = await many(`SELECT resourceid, name, areas, is_machine, person_id, proposta_person_id, proposta_come
+    FROM tuotempo_risorse WHERE presente AND (resourceid = ANY($2::text[]) OR (NOT is_machine AND coalesce(person_id, proposta_person_id) = ANY($1::int[]))) ORDER BY (person_id IS NOT NULL) DESC, lower(name)`, [pids, scelte]);
   if (!ris.length) return out;
   const att = await many(`SELECT ra.resourceid, ra.activityid, p.description AS titolo, p.tt_typology AS tipologia, p.duration_min AS durata, coalesce(p.tt_hidden, FALSE) AS nascosta, p.code
     FROM tuotempo_risorsa_attivita ra LEFT JOIN products p ON p.tt_activity_id = ra.activityid WHERE ra.resourceid = ANY($1::text[])`, [ris.map((r) => r.resourceid)]);
   const inArea = area && Array.isArray(area.attivita) && area.attivita.length ? new Set(area.attivita.map(String)) : null;
-  for (const r of ris) {
-    const k = String(r.pid);
-    const p = out.persone[k] || (out.persone[k] = { risorse: [], prestazioni: [] });
-    p.risorse.push({ resourceid: r.resourceid, nome: r.name, confermato: r.confermato, come: r.confermato ? null : r.proposta_come, nella_sede: area ? (Array.isArray(r.areas) && r.areas.map(String).includes(String(area.areaid))) : null });
-    for (const a of att.filter((x) => x.resourceid === r.resourceid)) {
-      if (p.prestazioni.some((x) => x.activityid === a.activityid)) continue;
-      p.prestazioni.push({ activityid: a.activityid, titolo: a.titolo || `Attività ${a.activityid}`, tipologia: a.tipologia || null, durata: a.durata != null ? Number(a.durata) : null, codice: a.code || null,
-        online: !a.nascosta, nella_sede: inArea ? inArea.has(String(a.activityid)) : null });
-    }
-  }
   const coll = new Intl.Collator('it', { sensitivity: 'base' });
-  for (const p of Object.values(out.persone)) p.prestazioni.sort((a, b) => coll.compare(a.tipologia || '', b.tipologia || '') || coll.compare(a.titolo, b.titolo));
+  const componi = (elenco) => {   // elenco: [{ r, confermato, come, manuale }]
+    const p = { risorse: [], prestazioni: [] };
+    for (const { r, confermato, come, manuale } of elenco) {
+      const sue = att.filter((x) => x.resourceid === r.resourceid);
+      p.risorse.push({ resourceid: r.resourceid, nome: r.name, strumento: Boolean(r.is_machine), confermato, come, manuale: Boolean(manuale), prestazioni: sue.map((x) => x.activityid),
+        nella_sede: area ? (Array.isArray(r.areas) && r.areas.map(String).includes(String(area.areaid))) : null });
+      for (const a of sue) {
+        const gia = p.prestazioni.find((x) => x.activityid === a.activityid);
+        if (gia) { gia.agende.push(r.name); continue; }
+        p.prestazioni.push({ activityid: a.activityid, titolo: a.titolo || `Attività ${a.activityid}`, tipologia: a.tipologia || null, durata: a.durata != null ? Number(a.durata) : null, codice: a.code || null,
+          online: !a.nascosta, nella_sede: inArea ? inArea.has(String(a.activityid)) : null, agende: [r.name] });
+      }
+    }
+    p.prestazioni.sort((a, b) => coll.compare(a.tipologia || '', b.tipologia || '') || coll.compare(a.titolo, b.titolo));
+    return p;
+  };
+  const diPersona = (pid) => ris.filter((r) => !r.is_machine && Number(r.person_id ?? r.proposta_person_id) === pid).map((r) => ({ r, confermato: r.person_id != null, come: r.person_id != null ? null : r.proposta_come }));
+  for (const pid of pids) { const e = diPersona(pid); if (e.length) out.persone[String(pid)] = componi(e); }
+  for (const x of righe) {
+    const e = x.tt.length ? x.tt.map((id) => ris.find((r) => r.resourceid === id)).filter(Boolean).map((r) => ({ r, confermato: true, come: null, manuale: true })) : (x.person_id ? diPersona(x.person_id) : []);
+    if (e.length) out.righe[x.id] = componi(e);
+  }
   return out;
+}
+
+/** Agende TuoTempo (risorse) tra cui scegliere in Room: quelle dell'area della sede per prime, con il numero di prestazioni e la persona abbinata. */
+export async function risorsePerRoom(siteId) {
+  const area = await one(`SELECT legacy_refs->>'tuotempo' AS areaid FROM public.sites WHERE id = $1`, [siteId]);
+  const rows = await many(`SELECT r.resourceid, r.name, r.is_machine, r.areas, (SELECT count(*)::int FROM tuotempo_risorsa_attivita ra WHERE ra.resourceid = r.resourceid) AS prestazioni,
+      nullif(trim(coalesce(pc.last_name, pp.last_name, '') || ' ' || coalesce(pc.first_name, pp.first_name, '')), '') AS persona, (r.person_id IS NOT NULL) AS confermato
+    FROM tuotempo_risorse r LEFT JOIN public.people pc ON pc.id = r.person_id LEFT JOIN public.people pp ON pp.id = r.proposta_person_id
+    WHERE r.presente AND (r.status IS NULL OR lower(r.status) = 'a') ORDER BY lower(r.name)`);
+  return rows.map((r) => ({ resourceid: r.resourceid, nome: r.name, strumento: r.is_machine, prestazioni: r.prestazioni, persona: r.persona, confermato: r.confermato,
+    nella_sede: area?.areaid ? (Array.isArray(r.areas) && r.areas.map(String).includes(String(area.areaid))) : null }))
+    .sort((a, b) => Number(b.nella_sede === true) - Number(a.nella_sede === true));
 }
 
 // ------------------------------------------------------------------ letture per scheda sede, listino e cockpit

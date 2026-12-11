@@ -77,14 +77,28 @@ r.get('/:id/esterni', ah(async (req, res) => {
 
 // v0.99.70 (CEO, 11/12/2026): prestazioni dei professionisti della sede dall'associazione medico-prestazione di TuoTempo (letta da
 // Retail > TuoTempo). Sola lettura: chi vede la sede vede le prestazioni. Se Retail non è attivo o non ha ancora letto TuoTempo, elenco vuoto.
-r.get('/:id/prestazioni', ah(async (req, res) => {
+const TT_NON_PRONTO = 'Retail non ha ancora l\'associazione medico-prestazione di TuoTempo: pubblica l\'aggiornamento e premi "Allinea" in Retail > TuoTempo';
+const ttPronto = async () => Boolean((await one(`SELECT to_regclass('retail.tuotempo_risorsa_attivita') IS NOT NULL AS ok`))?.ok);
+// GET: righe salvate della sede. POST (v0.99.71): righe correnti del planner (anche non ancora salvate), per vedere subito l'effetto
+// di un abbinamento scelto a mano. Nessuna scrittura in entrambi i casi.
+const righeSchema = z.object({ righe: z.array(z.object({ id: z.union([z.string(), z.number()]), person_id: z.union([z.number(), z.string()]).nullable().optional(), ttRisorse: z.array(z.string().max(60)).max(20).optional() }).passthrough()).max(400) });
+async function prestazioniDi(req, res, righe) {
   const id = siteId(req.params.id);
   const str = await load(req, id, {});   // controlla i permessi e dà il personale della sede
-  const pronto = await one(`SELECT to_regclass('retail.tuotempo_risorsa_attivita') IS NOT NULL AS ok`);
-  if (!pronto?.ok) return res.json({ disponibile: false, motivo: 'Retail non ha ancora l\'associazione medico-prestazione di TuoTempo: pubblica l\'aggiornamento e premi "Allinea" in Retail > TuoTempo', area: null, letto_al: null, persone: {} });
-  const personale = (str.full?.personale || []).filter((p) => p.person_id != null);
+  if (!(await ttPronto())) return res.json({ disponibile: false, motivo: TT_NON_PRONTO, area: null, letto_al: null, righe: {}, persone: {} });
+  const personale = (righe || str.full?.personale || []).filter((p) => p && p.id != null && (p.person_id != null || (Array.isArray(p.ttRisorse) && p.ttRisorse.length)));
   const { prestazioniProfessionisti } = await import('../../retail/lib/tuotempo.js');
-  res.json({ disponibile: true, ...(await prestazioniProfessionisti(id, personale.map((p) => p.person_id))) });
+  res.json({ disponibile: true, ...(await prestazioniProfessionisti(id, personale.map((p) => ({ id: p.id, person_id: p.person_id, ttRisorse: p.ttRisorse })))) });
+}
+r.get('/:id/prestazioni', ah(async (req, res) => prestazioniDi(req, res, null)));
+r.post('/:id/prestazioni', ah(async (req, res) => prestazioniDi(req, res, parse(righeSchema, req.body).righe)));
+// Agende TuoTempo (risorse: persone e strumenti di diagnostica) tra cui scegliere l'abbinamento di una riga di Attività Specialistica
+r.get('/:id/agende-tuotempo', ah(async (req, res) => {
+  const id = siteId(req.params.id);
+  await load(req, id, {});
+  if (!(await ttPronto())) return res.json({ disponibile: false, motivo: TT_NON_PRONTO, agende: [] });
+  const { risorsePerRoom } = await import('../../retail/lib/tuotempo.js');
+  res.json({ disponibile: true, agende: await risorsePerRoom(id) });
 }));
 
 // Le sedi si creano in Amministrazione > Sedi (anagrafica unica)
