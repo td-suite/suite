@@ -69,7 +69,9 @@ export const config = {
   },
 
   // Database delle app esistenti, sola lettura: LEGACY_CASH_DATABASE_URL, LEGACY_ORDERS_DATABASE_URL, ...
-  legacy: Object.fromEntries(LEGACY_KEYS.map((k) => [k, env[`LEGACY_${k.toUpperCase()}_DATABASE_URL`] || ''])),
+  // v0.99.72 (CEO, 12/12/2026: "non ci deve più essere niente collegato fuori"): le sorgenti sono spente anche se le variabili
+  // LEGACY_*_DATABASE_URL sono rimaste nel pannello. Si riaccendono solo con LEGACY_SOURCES=on, per un'ultima importazione di storico.
+  legacy: Object.fromEntries(LEGACY_KEYS.map((k) => [k, String(env.LEGACY_SOURCES || '').toLowerCase() === 'on' ? (env[`LEGACY_${k.toUpperCase()}_DATABASE_URL`] || '') : ''])),
   legacySyncMinutes: Number(env.LEGACY_SYNC_MINUTES || 30),
 
   // SSO verso le app esistenti: segreti per modulo (SSO_SECRET_CASH, ...) oppure uno comune (SSO_SECRET)

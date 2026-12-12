@@ -812,6 +812,7 @@ export async function getCockpit(user) {
 
 // ---------------------------------------------------------------- lavori di sfondo
 export function registerLegacyJobs(registerJob) {
-  registerJob('legacy:sync-all', Math.max(5, config.legacySyncMinutes || 30), () => syncAll(), { runAtStart: true });
+  // v0.99.72: senza sorgenti collegate il lavoro periodico non esiste più
+  if (LEGACY_KEYS.some((k) => sourceEnabled(k))) registerJob('legacy:sync-all', Math.max(5, config.legacySyncMinutes || 30), () => syncAll(), { runAtStart: true });
   registerJob('legacy:counters-cache', 5, async () => { invalidateCaches(); const c = await cachedCounters(); const k = await cachedCockpit(); return { counters: Object.keys(c).length, cards: k.cards.length }; }, { runAtStart: true });
 }

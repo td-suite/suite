@@ -10,7 +10,8 @@ const r = Router();
 r.get('/sso/launch/:module', ah(async (req, res) => {
   const m = await one('SELECT * FROM modules WHERE key=$1 AND active', [req.params.module]);
   if (!m) throw notFound('Modulo inesistente');
-  if (!m.legacy_url) throw bad('Il modulo non ha un indirizzo esterno');
+  // v0.99.72: i moduli vivono nella Suite. Senza indirizzo esterno il lancio porta alla pagina interna del modulo
+  if (!m.legacy_url) return res.redirect(`${m.route || `/${m.key}`}${typeof req.query.path === 'string' && req.query.path.startsWith('/') ? req.query.path : ''}`);
   const grant = req.user.grants[m.key];
   if (!grant && !(m.kind === 'PUBLIC') && !(isAdmin(req.user) && !m.restricted)) throw forbidden('Modulo non assegnato');
   const target = typeof req.query.path === 'string' && req.query.path.startsWith('/') ? req.query.path : '/';

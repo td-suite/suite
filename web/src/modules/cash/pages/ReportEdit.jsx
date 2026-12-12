@@ -63,6 +63,8 @@ export default function ReportEdit() {
   const [extracted, setExtracted] = useState(null);
 
   useEffect(() => { if (rep) { setForm(toForm(rep)); setDirty(false); } }, [rep]);
+  const formRef = useRef(null);
+  formRef.current = form;
   useEffect(() => {
     const h = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', h);
@@ -83,12 +85,15 @@ export default function ReportEdit() {
       setPosBox(r);
       if (manuale) scartate.current = new Set();
       const nuove = (r.chiusure || []).filter((c) => !c.in_altro_rendiconto && !scartate.current.has(c.inbox_id) && (c.righe_rendiconto || []).length);
-      let aggiunte = 0;
+      // v0.99.73: il conteggio si fa PRIMA di aggiornare la pagina. Contato dentro setForm arrivava sempre a zero (React esegue
+      // l'aggiornamento più tardi): le righe comparivano ma la pagina non risultava modificata, quindi non venivano salvate e la
+      // chiusura rispondeva "Giornata a 0 euro" con gli scontrini a video.
+      const giaPresenti = new Set((formRef.current?.receipts || []).map((x) => x.inbox_id).filter(Boolean));
+      const aggiunte = nuove.filter((c) => !giaPresenti.has(c.inbox_id)).reduce((a, c) => a + c.righe_rendiconto.length, 0);
       setForm((f) => {
         if (!f) return f;
         const presenti = new Set(f.receipts.map((x) => x.inbox_id).filter(Boolean));
         const righe = nuove.filter((c) => !presenti.has(c.inbox_id)).flatMap((c) => c.righe_rendiconto.map((x) => ({ ...x, inbox_id: c.inbox_id })));
-        aggiunte = righe.length;
         return righe.length ? { ...f, receipts: [...f.receipts, ...righe] } : f;
       });
       if (aggiunte) { setDirty(true); toast(`Chiusura POS del ${itDate(r.data)} recuperata da ${r.casella}: ${aggiunte} ${aggiunte === 1 ? 'riga aggiunta' : 'righe aggiunte'}. Salva il rendiconto per registrarla.`); }
@@ -150,8 +155,10 @@ export default function ReportEdit() {
     if (senzaMotivo) throw new Error(senzaMotivo === 1 ? 'C\'è un importo negativo senza motivo: scrivi il motivo dello storno o del rimborso sotto la riga.' : `Ci sono ${senzaMotivo} importi negativi senza motivo: scrivi il motivo dello storno o del rimborso sotto ogni riga.`);
     await api.put(`/reports/${id}`, payload());
   }, 'Rendiconto salvato');
-  const saveThen = async (next) => {
-    if (dirty) { const ok = await save(); if (!ok) return; }
+  // v0.99.73: prima di chiudere si salva sempre ciò che è a video, anche se la pagina non risulta modificata: il riepilogo della
+  // chiusura e il controllo del server devono leggere le stesse righe.
+  const saveThen = async (next, sempre = false) => {
+    if (dirty || (sempre && editable)) { const ok = await save(); if (!ok) return; }
     next();
   };
   const openPdf = () => window.open(`${API_BASE}/reports/${id}/pdf`, '_blank', 'noopener');
@@ -341,7 +348,7 @@ export default function ReportEdit() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
               {editable && <>
                 <button className="btn ghost" disabled={busy || !dirty} onClick={save}>{dirty ? 'Salva bozza' : 'Bozza salvata'}</button>
-                <button className="btn lg" style={{ background: 'var(--blue)', color: 'var(--jet)' }} disabled={busy || t.deposit < 0} onClick={() => saveThen(() => setModal('envelope'))}>
+                <button className="btn lg" style={{ background: 'var(--blue)', color: 'var(--jet)' }} disabled={busy || t.deposit < 0} onClick={() => saveThen(() => setModal('envelope'), true)}>
                   {t.deposit > 0 ? 'Registra busta Mondialpol →' : 'Chiudi senza versamento →'}
                 </button>
               </>}

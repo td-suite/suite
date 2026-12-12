@@ -39,9 +39,9 @@ async function seed() {
     await q(`INSERT INTO modules (key, area, name, tagline, description, icon, kind, legacy_url, route, restricted, profiles, scope_type, sort_order, open_to_all)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
              ON CONFLICT (key) DO UPDATE SET area=EXCLUDED.area, name=EXCLUDED.name, tagline=EXCLUDED.tagline, icon=EXCLUDED.icon, kind=EXCLUDED.kind,
-               legacy_url=coalesce(modules.legacy_url, EXCLUDED.legacy_url), route=EXCLUDED.route, restricted=EXCLUDED.restricted, profiles=EXCLUDED.profiles,
+               legacy_url=modules.legacy_url, route=EXCLUDED.route, restricted=EXCLUDED.restricted, profiles=EXCLUDED.profiles,
                scope_type=EXCLUDED.scope_type, sort_order=EXCLUDED.sort_order, open_to_all=EXCLUDED.open_to_all, updated_at=now()`,
-      [m.key, m.area, m.name, m.tagline || null, m.description || null, m.icon, m.kind, m.legacy_url || null, m.route || null, Boolean(m.restricted),
+      [m.key, m.area, m.name, m.tagline || null, m.description || null, m.icon, m.kind, null /* v0.99.72: nessun indirizzo esterno */, m.route || null, Boolean(m.restricted),
         JSON.stringify(m.profiles || []), m.scope_type || null, m.sort_order || 100, Boolean(m.open_to_all)]);
   }
 

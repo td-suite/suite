@@ -56,10 +56,6 @@ services:
         value: suite
       - key: ANTHROPIC_MODEL
         value: claude-sonnet-5-5
-      - key: SSO_SECRET
-        generateValue: true   # segreto comune per il Single Sign-On verso le app esistenti; copiarlo in SUITE_SSO_SECRET di ogni app (oppure SSO_SECRET_<MODULO> per segreti distinti)
-      - key: LEGACY_SYNC_MINUTES
-        value: "30"
       - key: BUSINESS_CREDENTIALS_KEY
         sync: false   # copiare qui il valore di CREDENTIALS_KEY del servizio td-business: decifra le password dei portali travasate dal modulo Business
       - key: GOOGLE_CLIENT_ID
