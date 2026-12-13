@@ -220,11 +220,11 @@ export async function movimentiConto(p, imp, sedi) {
   // RICAVI · Retail (produzione: vendite nette, senza i dati dimostrativi; le vendite B2B dei clienti Service vanno nella riga Service)
   const service = await caricaService(p, { imp });
   const srvIds = service.clienti.map((c) => c.org_id);
-  const ret = await leggi('retail', `SELECT s.site_id, to_char(s.sale_date, '${fmt}') AS d, count(*)::int AS n, sum(s.net_amount) AS tot,
+  const ret = await leggi('retail', `SELECT s.site_id, to_char(s.sale_date, '${fmt}') AS d, to_char(s.sale_date, 'YYYY-MM') AS mk, count(*)::int AS n, sum(s.net_amount) AS tot,
         sum(s.net_amount) FILTER (WHERE s.b2b_customer_id IS NOT NULL) AS b2b, sum(s.net_amount) FILTER (WHERE s.source = 'GIPO') AS gipo, max(s.sale_date)::text AS ultima
       FROM sales s WHERE s.sale_date BETWEEN $1::date AND $2::date AND s.source <> 'DEMO' AND s.site_id IS NOT NULL
        AND NOT (s.b2b_customer_id IS NOT NULL AND EXISTS (SELECT 1 FROM customers c WHERE c.id = s.b2b_customer_id AND c.organization_id = ANY($3::int[])))
-     GROUP BY 1, 2 ORDER BY 2`, [p.da, p.a, srvIds]);
+     GROUP BY 1, 2, 3 ORDER BY 2`, [p.da, p.a, srvIds]);
   fonti.ricavi_retail = { disponibile: ret.ok, nota: ret.nota || 'Vendite nette di Retail per sede e data (produzione, non fatturato); escluse le vendite dimostrative e quelle B2B dei clienti Service (riga Service)' };
   for (const r of ret.rows) mov.push({ riga: 'ricavi_retail', site_id: r.site_id, importo: CE.r2(r.tot), gipo: CE.r2(r.gipo || 0), ultima: r.ultima, modulo: 'Retail', data: r.d, descrizione: `${r.n} righe di vendita${Number(r.gipo) && CE.r2(r.gipo) !== CE.r2(r.tot) ? `, di cui GIPO ${eurTxt(r.gipo)}` : ''}${Number(r.b2b) ? `, di cui B2B ${eurTxt(r.b2b)}` : ''}`, link: '/retail' });
 
@@ -239,10 +239,26 @@ export async function movimentiConto(p, imp, sedi) {
   fonti.proiezione_fy = { disponibile: true, nota: `Fatturato FY atteso pieno dei ${service.proiezione?.clienti ?? 0} clienti Service attivi (schede account del Business Hub): proiezione dell'anno ${service.proiezione?.anno ?? p.anno + 1}, mai sommata` };
 
   // CONTROLLO · Cash: incassi dei rendiconti da CLOSED in poi (contanti netti, POS, bonifici), non sommati ai ricavi
-  const cash = await leggi('cash', `SELECT site_id, to_char(report_date, '${fmt}') AS d, count(*)::int AS n, sum(pos_total + cash_to_deposit + transfer_total) AS tot
-      FROM cash_reports WHERE report_date BETWEEN $1::date AND $2::date AND status IN ('CLOSED','PROCESSED','PICKED_UP','VERIFIED','DEPOSITED') GROUP BY 1, 2 ORDER BY 2`, [p.da, p.a]);
+  const cash = await leggi('cash', `SELECT site_id, to_char(report_date, '${fmt}') AS d, to_char(report_date, 'YYYY-MM') AS mk, count(*)::int AS n, sum(pos_total + cash_to_deposit + transfer_total) AS tot,
+        coalesce(sum(stamps_total), 0) AS bolli, count(*) FILTER (WHERE stamps_total IS NULL)::int AS senza_bolli
+      FROM cash_reports WHERE report_date BETWEEN $1::date AND $2::date AND status IN ('CLOSED','PROCESSED','PICKED_UP','VERIFIED','DEPOSITED') GROUP BY 1, 2, 3 ORDER BY 2`, [p.da, p.a]);
   fonti.incassi_cash = { disponibile: cash.ok, nota: cash.nota || 'Rendiconti di cassa chiusi (contanti da versare + POS + bonifici): riga di controllo, la differenza con Retail misura gli incassi non registrati come produzione o viceversa' };
   for (const r of cash.rows) mov.push({ riga: 'incassi_cash', site_id: r.site_id, importo: CE.r2(r.tot), modulo: 'Cash Management', data: r.d, descrizione: `${r.n} rendiconti`, link: '/cash' });
+
+  // RICAVI · dagli incassi di Cash (v0.99.74, CEO 13/12/2026): la sede che nel mese non ha un flusso di ricavi diretto (nessuna vendita
+  // di Retail; per il Laboratorio nessuna produzione Service) prende come ricavo gli incassi dei rendiconti chiusi, al netto dei bolli
+  // quando sono noti (i 2 euro per accettazione non sono ricavo). La riga di controllo "Incassi Cash" resta com'è.
+  const diretti = new Set(ret.rows.map((r) => `${r.site_id}|${r.mk}`));
+  const labConService = lab && mov.some((m) => m.riga === 'ricavi_service' && Number(m.site_id) === Number(lab.id));
+  let sediDaCash = 0; const visteDaCash = new Set();
+  for (const r of cash.rows) {
+    if (diretti.has(`${r.site_id}|${r.mk}`) || (labConService && Number(r.site_id) === Number(lab.id))) continue;
+    const bolli = CE.r2(r.bolli || 0);
+    if (!visteDaCash.has(r.site_id)) { visteDaCash.add(r.site_id); sediDaCash++; }
+    mov.push({ riga: 'ricavi_cash', site_id: r.site_id, importo: CE.r2(Number(r.tot) - bolli), modulo: 'Cash Management', data: r.d, da_cash: true,
+      descrizione: `${r.n} ${r.n === 1 ? 'rendiconto' : 'rendiconti'}: incassi ${eurTxt(r.tot)}${bolli ? `, meno bolli ${eurTxt(bolli)}` : ''}${Number(r.senza_bolli) ? ` (bolli non noti su ${r.senza_bolli})` : ''}`, link: '/cash' });
+  }
+  fonti.ricavi_cash = { disponibile: cash.ok, nota: cash.nota || `Sedi senza un flusso di ricavi diretto nel mese (nessuna vendita di Retail, nessuna produzione Service): ricavi dagli incassi dei rendiconti di cassa chiusi (contanti da versare + POS + bonifici), al netto dei bolli quando sono indicati nel rendiconto. Sono incassi, non produzione: comprendono ciò che il paziente ha pagato nel mese${sediDaCash ? `. Sedi nel periodo: ${sediDaCash}` : ''}` };
 
   // COSTI · canone di locazione: contratto dello Scadenziario (scatti) se c'è, altrimenti il canone dell'anagrafica Sedi
   const leases = await many(`SELECT l.id, l.site_id, l.unit, l.landlord_name, coalesce(l.landlord_name, o.name) AS landlord, l.kind, l.start_date::text AS start_date, l.first_term_years, l.renewal_years,
@@ -318,10 +334,25 @@ export async function movimentiConto(p, imp, sedi) {
   const lp = await leggi('contracts', `SELECT l.resource_id AS person_id, p.last_name, p.first_name, p.status, p.site_id, l.discipline, l.fees, l.est_monthly_cost, l.auto_renew,
         coalesce(l.start_date, p.hired_at)::text AS inizio, (CASE WHEN l.auto_renew THEN p.terminated_at ELSE least(l.end_date, p.terminated_at) END)::text AS fine
       FROM lp_contracts l JOIN public.people p ON p.id = l.resource_id WHERE p.status <> 'CANDIDATO'`);
-  fonti.lp = { disponibile: lp.ok, nota: lp.nota || 'Incarichi dei liberi professionisti (Gestione del personale) sulla sede della persona: compensi fissi mensili del tariffario; compensi orari, a prestazione o variabili "da indicare"' };
+  fonti.lp = { disponibile: lp.ok, nota: lp.nota || 'Rendiconti di Room approvati o inviati (compenso più cassa previdenziale, sulle sedi in cui è maturato): sono il costo effettivo del mese. Nei mesi senza rendiconto approvato: incarichi di Gestione del personale sulla sede della persona, compensi fissi mensili del tariffario; compensi orari, a prestazione o variabili "da indicare"' };
+  // v0.99.74 (CEO 13/12/2026): il rendiconto di Room APPROVATO o INVIATO è il costo effettivo del mese e sostituisce, per quella persona
+  // e quel mese, la stima dal tariffario (compresa la riga "da indicare"). Va sulle sedi in cui il compenso è maturato.
+  const rend = await leggi('room', `SELECT r.id, r.prof_id, r.mese, r.stato, r.ore, r.importo, r.dettaglio, p.last_name, p.first_name, p.site_id
+      FROM rendiconti r JOIN public.people p ON p.id = r.prof_id WHERE r.stato IN ('APPROVATO','INVIATO') AND r.mese = ANY($1::text[])`, [p.mesi]);
+  const conRendiconto = new Map();   // person_id → Set dei mesi coperti da un rendiconto approvato
+  for (const r of rend.rows) {
+    (conRendiconto.get(r.prof_id) || conRendiconto.set(r.prof_id, new Set()).get(r.prof_id)).add(r.mese);
+    const c = CE.costoRendiconto(r.dettaglio, r.importo, imp.iva_costi);
+    for (const q of c.quote) {
+      mov.push({ riga: 'lp', site_id: q.site_id ?? r.site_id, importo: q.importo, modulo: 'Room Planning · Rendiconti', data: r.mese, rendiconto_id: r.id,
+        descrizione: `${r.last_name} ${r.first_name} · rendiconto ${r.mese.slice(5)}/${r.mese.slice(0, 4)} ${r.stato === 'INVIATO' ? 'approvato e inviato' : 'approvato'}${q.ore != null ? ` · ${String(q.ore).replace('.', ',')} ore` : ''}: compenso ${eurTxt(c.compenso)}${c.cassa ? ` + cassa ${eurTxt(c.cassa)}` : ''}${imp.iva_costi === 'COSTO' && c.iva ? ` + IVA ${eurTxt(c.iva)}` : ''}${c.quote.length > 1 ? ' (quota della sede)' : ''}`, link: '/room/personale/rendiconti' });
+    }
+  }
+  if (!rend.ok) note.push(`Rendiconti di Room non letti: ${rend.nota}`);
   for (const x of lp.rows) {
     if (!x.inizio && x.status !== 'ATTIVO') continue;
-    const cop = p.mesi.reduce((s, mk) => s + CE.copertura(x.inizio, x.fine, mk), 0);
+    const coperti = conRendiconto.get(x.person_id);
+    const cop = p.mesi.filter((mk) => !(coperti && coperti.has(mk))).reduce((s, mk) => s + CE.copertura(x.inizio, x.fine, mk), 0);
     if (!cop) continue;
     const c = CE.compensoLp(x);
     const nome = `${x.last_name} ${x.first_name}${x.discipline ? ` · ${x.discipline}` : ''}`;
@@ -409,12 +440,13 @@ export function daDoveViene({ p, conto, fonti, comp, imp, lab, prevVuoto, oggi =
   const fontiSrv = comp.service_fonti.length ? comp.service_fonti.map((f) => (f === 'SYNCLAB' ? `Synclab: produzione accettata ${per} (accettazioni negli stati della produzione, importi di riga; sconto di testata secondo l'impostazione)` : NOMI_FONTE_SRV[f] || f)).join('; ') : 'nessuna produzione effettiva';
   const ricavi = [
     `Retail${comp.retail_gipo ? ' (GIPO)' : ''}: vendite nette ${per}${comp.retail_ultima ? `, ultimo dato del ${ggmm(comp.retail_ultima)}` : ''}${nd('ricavi_retail')}`,
+    ...(conto.totale.voci.ricavi_cash ? [`Incassi di Cash: ${eurTxt(conto.totale.voci.ricavi_cash)} ${per}, per le sedi senza vendite di Retail né produzione Service nel mese (rendiconti chiusi, al netto dei bolli noti)${nd('ricavi_cash')}`] : []),
     `Service: produzione effettiva di ${comp.service_clienti} ${comp.service_clienti === 1 ? 'cliente' : 'clienti'} attribuita a ${lab?.name || 'Laboratorio'} (${fontiSrv})${nd('ricavi_service')}`,
     comp.stime.importo ? `Stime commerciali escluse: ${eurTxt(comp.stime.importo)}, pro quota ${per} di ${comp.stime.clienti} ${comp.stime.clienti === 1 ? 'cliente attivo' : 'clienti attivi'} senza produzione effettiva (Business Hub, non sommate)` : 'Nessuna stima commerciale nel periodo (solo clienti attivi, in pro quota)',
     comp.proiezione?.clienti ? `Proiezione FY ${comp.proiezione.anno}: ${eurTxt(comp.proiezione.importo)}, fatturato atteso pieno di ${comp.proiezione.clienti} ${comp.proiezione.clienti === 1 ? 'cliente attivo' : 'clienti attivi'} (non sommata)` : 'Nessuna proiezione FY: nessun cliente attivo con fatturato FY atteso',
   ];
-  const costi = [`Canoni (Scadenziario o Sedi), bollette registrate, royalties di sede (Cash), personale (RAL × ${String(imp.coefficiente).replace('.', ',')} / 12, più le note spese liquidate del Rimborso Spese), liberi professionisti, manutenzioni (Facility), pagamenti Finance: ${per}`];
+  const costi = [`Canoni (Scadenziario o Sedi), bollette registrate, royalties di sede (Cash), personale (RAL × ${String(imp.coefficiente).replace('.', ',')} / 12, più le note spese liquidate del Rimborso Spese), liberi professionisti (rendiconti di Room approvati, altrimenti il tariffario dell'incarico), manutenzioni (Facility), pagamenti Finance: ${per}`];
   const centrali = [`Costi senza sede o delle sedi centrali ${per}, ripartiti sui ricavi delle sedi`];
   const confronto = prevVuoto ? 'anno prima: nessun dato nella Suite' : `anno prima: stesso periodo (${CE.periodoPrecedente(p).etichetta})`;
-  return { periodo: per, ricavi, costi_diretti: costi, costi_centrali: centrali, margine: [...ricavi.slice(0, 2), 'meno costi diretti e quota dei costi centrali'], confronto };
+  return { periodo: per, ricavi, costi_diretti: costi, costi_centrali: centrali, margine: [...ricavi.slice(0, conto.totale.voci.ricavi_cash ? 3 : 2), 'meno costi diretti e quota dei costi centrali'], confronto };
 }

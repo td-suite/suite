@@ -97,6 +97,29 @@ export function compensoLp(lp) {
   return { mensile: mensile != null ? r2(mensile) : null, variabile };
 }
 
+/**
+ * Costo del mese di un libero professionista dal rendiconto di Room approvato o inviato (v0.99.74, CEO 13/12/2026): compenso più
+ * cassa previdenziale (l'imponibile della fattura), più l'IVA quando l'impostazione la tratta come costo. La ritenuta d'acconto non
+ * riduce il costo: è una parte del compenso versata all'Erario. Ripartito sulle sedi in proporzione al compenso maturato in ciascuna
+ * (dettaglio.perSede); compenso fisso o senza presenze: tutto sulla sede della persona (site_id null nella quota).
+ * { costo, compenso, cassa, iva, quote: [{ site_id|null, importo, ore }] }
+ */
+export function costoRendiconto(dettaglio, importo, ivaCosti = 'ESCLUSA') {
+  const o = (dettaglio && dettaglio.oneri) || {};
+  const compenso = num(o.compenso) ?? num(importo) ?? 0;
+  const cassa = num(o.cassa) ?? 0;
+  const iva = num(o.iva) ?? 0;
+  const imponibile = num(o.imponibile) ?? r2(compenso + cassa);
+  const costo = r2(imponibile + (ivaCosti === 'COSTO' ? iva : 0));
+  const sedi = (Array.isArray(dettaglio?.perSede) ? dettaglio.perSede : []).filter((x) => Number(x.importo) > 0 && x.sedeId != null);
+  const tot = sedi.reduce((a, x) => a + Number(x.importo), 0);
+  if (!(tot > 0)) return { costo, compenso: r2(compenso), cassa: r2(cassa), iva: r2(iva), quote: [{ site_id: null, importo: costo, ore: null }] };
+  const quote = sedi.map((x) => ({ site_id: Number(x.sedeId), importo: r2(costo * Number(x.importo) / tot), ore: num(x.ore) }));
+  const diff = r2(costo - quote.reduce((a, x) => a + x.importo, 0));
+  if (diff) { const k = quote.reduce((a, x) => (x.importo > a.importo ? x : a), quote[0]); k.importo = r2(k.importo + diff); }
+  return { costo, compenso: r2(compenso), cassa: r2(cassa), iva: r2(iva), quote };
+}
+
 // ---------------------------------------------------------------- canone di locazione
 export const MESI_PERIODO = { MESE: 1, TRIMESTRE: 3, SEMESTRE: 6, ANNO: 12 };
 /** Importo con o senza IVA secondo l'impostazione pl_iva_costi (COSTO = IVA indetraibile sommata, ESCLUSA = imponibile). */
@@ -323,6 +346,9 @@ export function ripartisciCentrali(totaleCentrali, ricaviPerSede = {}) {
 export const RIGHE = [
   { key: 'ricavi_retail', gruppo: 'RICAVI', label: 'Ricavi Retail (produzione)', modulo: 'retail' },
   { key: 'ricavi_service', gruppo: 'RICAVI', label: 'Ricavi Service (produzione dei clienti)', modulo: 'business' },
+  // v0.99.74 (CEO 13/12/2026): la sede senza un flusso di ricavi diretto nel mese (né Retail né Service) prende i ricavi dagli incassi
+  // di Cash, al netto dei bolli quando sono noti
+  { key: 'ricavi_cash', gruppo: 'RICAVI', label: 'Ricavi dagli incassi di Cash (sedi senza produzione registrata)', modulo: 'cash' },
   // v0.68.1 (CEO 09/11/2026 sera): le stime commerciali del Service (fonte STIMA) non entrano nei ricavi: riga separata, non sommata
   { key: 'stime_service', gruppo: 'STIME', label: 'Stime commerciali (non sommate)', modulo: 'business' },
   // v0.68.4 (CEO 10/11/2026): stime solo dei clienti ATTIVI e in pro quota sul periodo; il fatturato FY atteso pieno a parte, mai sommato

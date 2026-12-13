@@ -24,7 +24,9 @@ export const CALCOLO_PL = (imp, lab) => [
   'Ricavi = produzione, non fatturato (decisione 12): vendite nette di Retail per sede e data (senza dati dimostrativi; le vendite B2B dei clienti Service vanno nella riga Service) e produzione dei clienti Service attribuita alla sede del Laboratorio' + (lab ? ` (${lab.name})` : '') + '.',
   'Ricavi Service solo dalla produzione effettiva (Synclab Data API, file StudioLAB, Retail, Ordini, inserita a mano): le stime commerciali del Business Hub (fonte STIMA) stanno nella riga "Stime commerciali (non sommate)" sotto il totale, con il numero di clienti stimati (v0.68.1).',
   'Stime commerciali (v0.68.4): solo i clienti Service ATTIVI (regola del Business Hub: niente prospect né contrattualizzati non avviati), nei mesi senza produzione effettiva, IN PRO QUOTA sul periodo: fatturato FY atteso × giorni lavorativi del periodo successivi alla data di avvio (fino a oggi) / giorni lavorativi dell\'anno. A parte la "Proiezione FY" dell\'anno seguente: fatturato FY atteso pieno dei clienti attivi. Né le stime né la proiezione si sommano ai ricavi o al margine.',
+  'Sede senza un flusso di ricavi diretto nel mese (nessuna vendita di Retail; per il Laboratorio nessuna produzione Service): i ricavi sono gli incassi dei rendiconti di cassa chiusi in Cash (contanti da versare + POS + bonifici), al netto dei bolli quando sono indicati nel rendiconto (v0.99.74). Sono incassi, non produzione.',
   'Incassi Cash: riga di controllo, non sommata ai ricavi (rendiconti da CLOSED in poi: contanti da versare + POS + bonifici); si mostra la differenza con Retail.',
+  'Liberi professionisti: il rendiconto di Room approvato o inviato è il costo del mese (compenso più cassa previdenziale, più l\'IVA se trattata come costo), sulle sedi in cui il compenso è maturato; senza rendiconto approvato vale il compenso fisso mensile dell\'incarico, e i compensi orari o variabili restano "da indicare" (v0.99.74).',
   `Costi diretti di sede: canone (scatti del contratto dello Scadenziario o canone di Amministrazione > Sedi, IVA ${imp.iva_costi === 'COSTO' ? 'sommata come costo indetraibile' : 'esclusa'} quando il canone è più IVA), bollette registrate ripartite per giorni del periodo, royalties di sede confermate in Cash, personale assegnato alla sede (RAL × coefficiente oneri ${String(imp.coefficiente).replace('.', ',')} / 12, oppure il coefficiente del contratto se indicato da HR), compensi fissi dei liberi professionisti (variabili "da indicare"), manutenzioni con costo (Facility), pagamenti Finance con la sede come centro di costo (con il solo cliente: al Laboratorio).`,
   `Costi centrali (decisione 11): personale e pagamenti senza sede, costi delle sedi centrali (${imp.sedi_centrali_predefinite ? 'predefinito: sedi di tipo Sede direzionale' : 'impostazione'}), ripartiti su ogni sede in proporzione ai ricavi della sede sul totale del periodo (chiave ${imp.chiave}).`,
   'Esclusi i pagamenti creati dallo Scadenziario (già contati in canone e utenze) e quelli segnati "fuori dal conto economico" (stipendi, contributi, rate, imposte).',
@@ -48,7 +50,7 @@ export async function contoXlsx(d) {
   };
   const disp = (k) => d.fonti[k]?.disponibile !== false;
   ws.addRow(['RICAVI']).font = { bold: true };
-  for (const k of ['ricavi_retail', 'ricavi_service']) {
+  for (const k of d.righe.filter((x) => x.gruppo === 'RICAVI').map((x) => x.key)) {
     const lb = d.righe.find((x) => x.key === k).label;
     if (!disp(k)) { ws.addRow([`${lb}: non disponibile (${d.fonti[k].nota})`]); continue; }
     riga(lb, (c) => c.voci[k].importo, { tot: d.totale.voci[k] });
@@ -167,7 +169,7 @@ export async function contoPdf(d) {
     const head = ['Voce', ...cols.map((c) => c.sede.name), ...(ultimo ? ['Totale'] : [])];
     const v = (f, tot) => [...cols.map((c) => f(c)), ...(ultimo ? [tot] : [])];
     const rows = [];
-    for (const k of ['ricavi_retail', 'ricavi_service']) rows.push([d.righe.find((x) => x.key === k).label, ...(disp(k) ? v((c) => eur(c.voci[k].importo), eur(d.totale.voci[k])) : v(() => 'non disp.', 'non disp.'))]);
+    for (const k of d.righe.filter((x) => x.gruppo === 'RICAVI').map((x) => x.key)) rows.push([d.righe.find((x) => x.key === k).label, ...(disp(k) ? v((c) => eur(c.voci[k].importo), eur(d.totale.voci[k])) : v(() => 'non disp.', 'non disp.'))]);
     rows.push(['Totale ricavi (produzione effettiva)', ...v((c) => eur(c.ricavi), eur(d.totale.ricavi))]);
     rows.push([`Stime commerciali in pro quota (non sommate)${d.totale.stime?.clienti ? `, ${d.totale.stime.clienti} clienti attivi` : ''}`, ...v((c) => eur(c.voci.stime_service.importo), eur(d.totale.voci.stime_service))]);
     rows.push([`Proiezione FY ${d.totale.proiezione?.anno || d.periodo.anno + 1} (non sommata)${d.totale.proiezione?.clienti ? `, ${d.totale.proiezione.clienti} clienti attivi` : ''}`, ...v((c) => eur(c.voci.proiezione_fy.importo), eur(d.totale.voci.proiezione_fy))]);
