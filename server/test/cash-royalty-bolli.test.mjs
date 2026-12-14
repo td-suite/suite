@@ -118,6 +118,18 @@ describe('Tabulato "analitico fatturazione"', () => {
     assert.deepEqual([x.other, x.total, x.warnings.length], [10, 1346, 3]);
     assert.match(x.warnings.join(' | '), /dichiara 6 documenti, ne ho letti 5.*totale di 1400,00.*non previsto/);
   });
+  // v0.99.81 (CEO, 14/12/2026): stampa con una colonna in più in coda alla riga (tre zeri prima della lettera); prima il codice Pag.
+  // veniva letto dalla colonna accanto e il totale restava a zero. Nomi fittizi.
+  test('stampa con una colonna in più in coda: Pag. e Tot.Doc. letti dalla colonna giusta', async () => {
+    const { extractCashFigures, rigaAnalitico } = await import('../src/modules/cash/lib/gestionale.js');
+    const r2 = ['14/12/2026 4170 I * ROSSI MARIO 2 1 0 0 0 0 2,00 2,00 122,00 0 122,00 0 0 0 N', '14/12/2026 4178 I * NERI SARA 4 1 0 0 0 0 2,00 2,00 152,00 0 152,00 0 0 0 N',
+      '14/12/2026 4180 I * VERDI LUCA 1 1 0 0 0 0 2,00 2,00 82,00 0 82,00 0 0 0 N', '14/12/2026 4184 I * BIANCHI ANNA 2 1 0 0 0 0 0 0 42,00 0 42,00 0 0 0 N'];
+    const x = extractCashFigures(`AZIENDA: 3 – STRUTTURA DI PROVA\nTabulato: Riepilogo di analitico fatturazione per data\nDalla data 14/12/2026 alla data 14/12/2026 – Data stampa: 14/12/2026 – Pagina 1\nData P. Num. T. Cod. Rag. Sociale Pag. Caus. Trasp. Imb. S.Banc. S.Gener. Bol/Eff. Bol.Es+Ef Impon. Imposta Tot.Doc. P.No. Var P.No Var Co\n${r2.join('\n')}\nN. Documenti: 4 0 0 0 0 6,00 6,00 398,00 0 398,00\n`);
+    assert.deepEqual([x.documents, x.cash, x.pos, x.transfer, x.total, x.stamps, x.date, x.warnings.length], [4, 82, 164, 152, 398, 6, '2026-12-14', 0]);
+    assert.deepEqual(rigaAnalitico('09/12/2026 4113 I * VERDI 2 LUCA 1 1 0 0 0 0 2,00 2,00 82,00 0 82,00 0 0 N'), { numero: '4113', pag: 1, tot: 82, bollo: 2 });
+    assert.deepEqual(rigaAnalitico('09/12/2026 4113 I * STUDIO 3 4 1 0 0 0 0 2,00 2,00 82,00 0 82,00 0 0 0 N'), { numero: '4113', pag: 4, tot: 82, bollo: 2 });
+    assert.equal(rigaAnalitico('Dalla data 14/12/2026 alla data 14/12/2026'), null);
+  });
   test('la stampa cassa di GIPO continua a essere letta come prima', async () => {
     const { extractCashFigures } = await import('../src/modules/cash/lib/gestionale.js');
     const x = extractCashFigures('Dal 06/10/2026 Al 06/10/2026\nTotale incassato 1.240,00 €\nTotali per modalità di pagamento\nContanti 240,00\nPOS 1.000,00\n');

@@ -55,8 +55,28 @@ const RULES = [
 // della stampa cassa. Una riga per documento; la colonna "Pag." dice come è stato pagato: 1 contante, 2 POS/carte, 4 bonifico.
 // Colonne dopo la ragione sociale: Pag. Caus. Trasp. Imb. S.Banc. S.Gener. Bol/Eff. Bol.Es+Ef Impon. Imposta Tot.Doc. P.No. Var Coge
 export const PAG_ANALITICO = { 1: ['cash', 'Contante'], 2: ['pos', 'POS/Carte'], 4: ['transfer', 'Bonifico'] };
-const N = '(-?\\d{1,3}(?:\\.\\d{3})*(?:,\\d{1,2})?|-?\\d+(?:,\\d{1,2})?)';
-const RIGA_ANALITICO = new RegExp(`^(\\d{2})\\/(\\d{2})\\/(\\d{4})\\s+(\\d+)\\s+(\\S+)\\s+(?:\\*\\s*)?(.*?)\\s+(\\d+)\\s+(\\d+)\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}\\s+${N}(?:\\s+${N}\\s+${N})?(?:\\s+\\S)?$`);
+// v0.99.81 (CEO, 14/12/2026: "questo il rendiconto che cash non prende"): il numero delle colonne in coda alla riga cambia da una
+// stampa all'altra (P.No. e Var una o due volte, con o senza Coge), quindi la riga non si legge più con un numero fisso di colonne.
+// Si prende la serie di numeri che chiude la riga e la si legge da sinistra, nell'ordine dell'intestazione: Pag. è il primo,
+// Bol/Eff. il settimo, Tot.Doc. l'undicesimo. Controllo: imponibile + imposta = totale del documento.
+const NUM_ANALITICO = /^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/;
+const TESTA_ANALITICO = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d+)\s+(.*)$/;
+export function rigaAnalitico(l) {
+  const m = String(l).trim().match(TESTA_ANALITICO);
+  if (!m) return null;
+  const t = m[5].split(/\s+/);
+  if (t.length && /^[A-Za-z]$/.test(t[t.length - 1])) t.pop();   // lettera finale (Coge)
+  let k = t.length; while (k > 0 && NUM_ANALITICO.test(t[k - 1])) k--;
+  const serie = t.slice(k).map(numIt);
+  // il nome può finire con un numero: si cerca lo scostamento in cui imponibile + imposta fa il totale
+  for (let o = 0; o + 11 <= serie.length; o++) {
+    const pag = serie[o], caus = serie[o + 1], tot = serie[o + 10];
+    if (!Number.isInteger(pag) || !Number.isInteger(caus) || pag < 0 || pag > 99) continue;
+    if (Math.abs(serie[o + 8] + serie[o + 9] - tot) > 0.005) continue;
+    return { numero: m[4], pag, tot, bollo: serie[o + 6] };
+  }
+  return null;
+}
 const numIt = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
 
 function parseAnalitico(lines, text) {
@@ -64,9 +84,9 @@ function parseAnalitico(lines, text) {
   const out = { format: 'analitico_fatturazione', total: 0, cash: 0, pos: 0, transfer: 0, other: 0, stamps: 0, documents: 0, lines: {}, modes: [], warnings: [] };
   const per = new Map();
   for (const l of lines) {
-    const m = l.match(RIGA_ANALITICO);
+    const m = rigaAnalitico(l);
     if (!m) continue;
-    const pag = Number(m[7]), tot = numIt(m[17]), bollo = numIt(m[13]);
+    const { pag, tot, bollo } = m;
     const [kind, label] = PAG_ANALITICO[pag] || ['other', `Pag. ${pag} (non previsto)`];
     out[kind] = r2(out[kind] + tot); out.total = r2(out.total + tot); out.stamps = r2(out.stamps + bollo); out.documents++;
     const k = per.get(pag) || { label: `${label} · Pag. ${pag}`, kind, amount: 0, n: 0 };
