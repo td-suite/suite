@@ -346,12 +346,14 @@ table.pr-consumo td:first-child { overflow-wrap: anywhere; }
 .val-impronta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; margin-top: 4px; }
 
 /* v0.99.76 · schede del gruppo in testa alla pagina (menu a sei voci) */
-.gruppo-schede { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 14px 32px 0; max-width: 1400px; border-bottom: 1px solid var(--line); }
-.gruppo-schede .gruppo-titolo { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: 12px; padding-bottom: 10px; }
-.gruppo-schede a { font-weight: 700; color: var(--muted); padding: 8px 12px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none; white-space: nowrap; }
+.gruppo-schede { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 14px 32px 0; border-bottom: 1px solid var(--line); overflow: hidden; }
+.gruppo-schede .gruppo-titolo { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: 10px; padding-bottom: 10px; white-space: nowrap; }
+.gruppo-schede a { font-weight: 700; color: var(--muted); padding: 8px 11px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none; white-space: nowrap; }
 .gruppo-schede a:hover { color: var(--ink); }
 .gruppo-schede a.on { color: var(--teal); border-bottom-color: var(--teal); }
 .gruppo-schede .conta { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--teal); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+@media (max-width: 1500px) { .gruppo-schede .gruppo-titolo { display: none; } .gruppo-schede { padding-left: 22px; padding-right: 22px; } }
+@media (max-width: 1180px) { .gruppo-schede { flex-wrap: wrap; } }
 .gruppo-schede + .page { padding-top: 20px; }
 .dafare { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dafare .voce { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
@@ -359,3 +361,7 @@ table.pr-consumo td:first-child { overflow-wrap: anywhere; }
 .dafare .numero { font-size: 26px; font-weight: 780; font-variant-numeric: tabular-nums; color: var(--ink); }
 .dafare .numero.zero { color: var(--muted); font-weight: 600; }
 @media (max-width: 1100px) { .dafare { grid-template-columns: 1fr; } }
+
+/* v0.99.79 · spazi: due schede una sotto l'altra non si toccano mai; una nota in fondo a una scheda senza margini ha il suo respiro */
+.page > .card + .card, .page > .card + .table-wrap, .page > .table-wrap + .card, .page > .alert + .card, .page > .card + .alert { margin-top: 16px; }
+.card > .bd.flush > .small.muted, .card > .bd.flush > p.muted { padding: 12px 18px; margin: 0; }

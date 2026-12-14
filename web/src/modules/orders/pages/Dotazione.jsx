@@ -54,7 +54,7 @@ export default function Dotazione() {
   const tab = sp.get('tab') === 'sedi' ? 'sedi' : 'modelli';
   return (
     <div className="page">
-      <PhaseBanner n="0b" title="Dotazione di avvio sedi" desc="Il materiale di start up di ogni sede: un modello per tipologia (Punto Prelievi, Centro Polidiagnostico, Laboratorio di Analisi, Cliente service / Legal entity), poi per la singola sede o Legal entity il piano, l'eventuale ordine al Magazzino Esterno e la Giacenza 0, che apre la giacenza della struttura." next="Fase 1: le strutture ordinano dal catalogo" />
+      <PhaseBanner testa title="Dotazione di avvio" desc="Il materiale di start up di ogni sede: un modello per tipologia (Punto Prelievi, Centro Polidiagnostico, Laboratorio di Analisi, Cliente service / Legal entity), poi per la singola sede o Legal entity il piano, l'eventuale ordine al Magazzino Esterno e la Giacenza 0, che apre la giacenza della struttura." />
       <div className="tabs">
         <button className={tab === 'modelli' ? 'on' : ''} onClick={() => setSp({})}>Modelli per tipologia</button>
         <button className={tab === 'sedi' ? 'on' : ''} onClick={() => setSp({ tab: 'sedi' })}>Sedi e Legal entity</button>

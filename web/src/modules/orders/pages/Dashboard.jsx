@@ -32,7 +32,7 @@ export default function Dashboard() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Cruscotto</h1><div className="sub">{ops ? 'Filiera degli ordini: verifiche, consegne, giacenze della rete' : `${user.struttura_name}: ordini, materiale e scadenze`}</div></div>
+        <div><h1>{ops ? 'Andamento' : 'Cruscotto'}</h1><div className="sub">{ops ? 'Filiera degli ordini: verifiche, consegne, giacenze della rete' : `${user.struttura_name}: ordini, materiale e scadenze`}</div></div>
         <div className="row">
           {(ops || user.struttura_kind === 'CLIENTE') && <button className="btn" onClick={() => nav(`${BASE}/catalogo`)}><Icon name="cart" size={16} />Nuovo ordine</button>}
           {!ops && user.struttura_kind !== 'CLIENTE' && <button className="btn" onClick={() => nav(`${BASE}/giacenze`)}><Icon name="check" size={16} />Giacenza mensile</button>}
@@ -40,9 +40,9 @@ export default function Dashboard() {
       </div>
       <div className="grid g4" style={{ marginBottom: 16 }}>
         {ops ? <>
-          <Kpi label="Fase 2 · da verificare" value={n('INVIATO')} foot={urgent ? `${urgent} urgenti` : 'richieste inviate dalle strutture'} accent />
-          <Kpi label="Fase 3 · al magazzino" value={n('APPROVATO') + n('PRESO_IN_CARICO')} foot={d.supplier?.last_poll_at ? `ultima lettura del fornitore ${itDateTime(d.supplier.last_poll_at)}` : 'il fornitore non ha ancora letto le API'} />
-          <Kpi label="Fase 4-5 · in consegna e carico" value={n('SPEDITO') + n('CONSEGNATO') + n('IMMAGAZZINATO')} foot={`${n('CONSEGNATO')} in attesa di carico interno`} />
+          <Kpi label="Da approvare" value={n('INVIATO')} foot={urgent ? `${urgent} urgenti` : 'richieste inviate dalle strutture'} accent />
+          <Kpi label="Da evadere" value={n('APPROVATO') + n('PRESO_IN_CARICO')} foot={d.supplier?.last_poll_at ? `ultima lettura del fornitore ${itDateTime(d.supplier.last_poll_at)}` : 'il fornitore non ha ancora letto le API'} />
+          <Kpi label="In consegna e da caricare" value={n('SPEDITO') + n('CONSEGNATO') + n('IMMAGAZZINATO')} foot={`${n('CONSEGNATO')} in attesa di carico interno`} />
           <Kpi label="Difformità aperte" value={d.openIssues} foot={`${d.pendingCounts?.length || 0} giacenze mensili mancanti`} />
         </> : <>
           <Kpi label="Confezioni in giacenza" value={d.stock.packs} foot={d.stock.expiring ? `${d.stock.expiring} in scadenza entro 60 giorni` : 'nessuna in scadenza a 60 giorni'} accent />

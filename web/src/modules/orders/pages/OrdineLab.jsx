@@ -24,8 +24,8 @@ export default function OrdineLab() {
   if (!data) return <Loading />;
   const schede = [['ORDINI', 'Ordini del laboratorio'], ...(data.conta ? [['CONTA', 'Giacenza del mese']] : []), ...(data.impostazioni ? [['IMP', 'Impostazioni']] : [])];
   return (
-    <div>
-      <div className="page-head"><div><h1>Ordine mensile del laboratorio</h1>
+    <div className="page">
+      <div className="page-head"><div><h1>Ordine del laboratorio</h1>
         <p className="muted">Il laboratorio conta il Magazzino Laboratorio. La Suite calcola il consumo, la scorta obiettivo (consumo medio mensile × {String(data.impostazioni?.fattore || '1,5').replace('.', ',')}) e la quantità da ordinare. Il COO approva: solo allora XLSX e PDF partono a Procurement e Finance.</p></div></div>
       <div className="tabs" role="tablist">{schede.map(([k, l]) => <button key={k} role="tab" className={scheda === k ? 'on' : ''} onClick={() => { setScheda(k); setAperto(null); }}>{l}</button>)}</div>
       {scheda === 'ORDINI' && (aperto ? <Dettaglio id={aperto} puoApprovare={data.approva} puoCorreggere={data.approva || Boolean(data.impostazioni)} indietro={() => { setAperto(null); reload(); }} />
@@ -39,7 +39,7 @@ export default function OrdineLab() {
 function Elenco({ ordini, apri, conta, vaiConta }) {
   return (
     <Card title="Ordini" flush>
-      {!ordini.length ? <div className="inner"><p className="muted">Nessun ordine. {conta ? 'Si parte dalla giacenza del mese.' : 'Il primo nasce quando il laboratorio conferma la giacenza del mese.'}</p>{conta && <button className="btn" onClick={vaiConta}>Fai la giacenza del mese</button>}</div> : (
+      {!ordini.length ? <div className="empty"><p className="muted">Nessun ordine. {conta ? 'Si parte dalla giacenza del mese.' : 'Il primo nasce quando il laboratorio conferma la giacenza del mese.'}</p>{conta && <button className="btn" onClick={vaiConta}>Fai la giacenza del mese</button>}</div> : (
         <div className="table-wrap"><table className="t"><thead><tr><th>Mese</th><th>Giacenza del</th><th>Stato</th><th className="num">Articoli</th><th className="num">Confezioni</th><th className="num">Importo</th><th>Approvato da</th><th>Inviato</th><th /></tr></thead><tbody>
           {ordini.map((o) => <tr key={o.id}><td className="strong">{meseTxt(o.month)}</td><td>{itDate(o.count_date)}</td><td><Badge tone={STATO[o.status][1]}>{STATO[o.status][0]}</Badge></td><td className="num">{num(o.articoli)}</td><td className="num">{num(o.confezioni)}</td><td className="num">{eur(o.importo)}</td>
             <td className="small">{o.approved_by_name || ''}{o.approved_at ? <div className="muted">{itDateTime(o.approved_at)}</div> : null}</td><td className="small">{o.sent_at ? itDateTime(o.sent_at) : o.status === 'APPROVATO' ? <span style={{ color: '#B3261E' }}>non inviato</span> : ''}</td>

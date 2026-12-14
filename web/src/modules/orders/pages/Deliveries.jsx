@@ -17,8 +17,8 @@ export default function Deliveries() {
   const close = async (o) => { setErr(null); try { await api.post(`/orders/${o.id}/close`); toast('Processo concluso'); reload(); } catch (e) { setErr(e); } };
   return (
     <div className="page">
-      <PhaseBanner n="4" title="Consegna" desc="Il magazzino consegna il materiale. Cliente Service: alla consegna il processo è concluso. Struttura TD: il processo continua con il carico nel magazzino interno (fase 5), che fa la struttura leggendo i codici a barre." next="Fase 5: carico nel magazzino interno (solo strutture TD)" />
-      <div className="page-head"><div><h1>Consegne</h1><div className="sub">Stato delle spedizioni e dei carichi interni</div></div></div>
+      <PhaseBanner n="4" title="Consegna" desc="Il magazzino consegna il materiale. Cliente Service: alla consegna il processo è concluso. Struttura TD: il processo continua con il carico in sede, che fa la struttura leggendo i codici a barre." next="Fase 5: carico nel magazzino interno (solo strutture TD)" />
+      <div className="page-head"><div><h1>In consegna</h1><div className="sub">Stato delle spedizioni e dei carichi interni</div></div></div>
       <ErrorBox error={err} />
       <Card title={`Spediti, in consegna (${shipped.length})`} flush className="mb">
         {!data ? <Loading /> : !shipped.length ? <Empty>Nessuna spedizione in corso</Empty> : (
@@ -56,7 +56,7 @@ function DeliverModal({ o, onClose, onDone }) {
     try {
       const body = { ddt, lines: lines.map((l) => ({ article_code: l.article_code, packs: Number(lots[l.id]?.packs ?? l.qty_approved), lot: lots[l.id]?.lot || null, expiry: lots[l.id]?.expiry || null })) };
       const r = await api.post(`/orders/${o.id}/delivered`, body);
-      toast(r.status === 'CHIUSO' ? 'Consegnato al cliente Service: processo concluso' : 'Consegna registrata: la struttura deve caricare il materiale (fase 5)'); onDone();
+      toast(r.status === 'CHIUSO' ? 'Consegnato al cliente Service: processo concluso' : 'Consegna registrata: la struttura deve caricare il materiale'); onDone();
     } catch (e) { setErr(e); }
   };
   return (

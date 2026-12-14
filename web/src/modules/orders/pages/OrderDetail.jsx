@@ -69,16 +69,16 @@ export default function OrderDetail() {
         </div>
         <div className="row">
           <a className="btn ghost" href={`${API_BASE}/orders/${o.id}/pdf`} target="_blank" rel="noreferrer"><Icon name="print" size={16} />PDF</a>
-          {ops && ['APPROVATO', 'PRESO_IN_CARICO'].includes(o.status) && <Link className="btn" to={`${BASE}/fornitore`}><Icon name="truck" size={16} />Fase 3: magazzino</Link>}
-          {ops && o.status === 'SPEDITO' && o.channel !== 'AMAZON' && <Link className="btn" to={`${BASE}/consegne`}><Icon name="truck" size={16} />Fase 4: registra consegna</Link>}
-          {mine && o.kind !== 'CLIENTE' && o.status === 'CONSEGNATO' && <Link className="btn" to={`${BASE}/carico/${o.id}`}><Icon name="barcode" size={16} />Fase 5: carica nel magazzino</Link>}
+          {ops && ['APPROVATO', 'PRESO_IN_CARICO'].includes(o.status) && <Link className="btn" to={`${BASE}/fornitore`}><Icon name="truck" size={16} />Da evadere</Link>}
+          {ops && o.status === 'SPEDITO' && o.channel !== 'AMAZON' && <Link className="btn" to={`${BASE}/consegne`}><Icon name="truck" size={16} />Registra la consegna</Link>}
+          {mine && o.kind !== 'CLIENTE' && o.status === 'CONSEGNATO' && <Link className="btn" to={`${BASE}/carico/${o.id}`}><Icon name="barcode" size={16} />Carica in sede</Link>}
           {ops && o.status === 'IMMAGAZZINATO' && <button className="btn" disabled={o.open_issues > 0} title={o.open_issues ? 'Chiudi prima le difformità' : ''} onClick={() => act('close', {}, 'Processo concluso')}><Icon name="check" size={16} />Concludi il processo</button>}
           {((ops && ['BOZZA', 'INVIATO', 'APPROVATO', 'PRESO_IN_CARICO'].includes(o.status)) || (mine && ['BOZZA', 'INVIATO'].includes(o.status))) && <button className="btn danger" onClick={() => setCancel(true)}>Annulla ordine</button>}
         </div>
       </div>
       <ErrorBox error={err} />
       {o.status !== 'ANNULLATO' && (
-        <div className="steps">{steps.map((p, i) => <div key={p.key} className={`s ${i < stepIdx ? 'done' : i === stepIdx ? 'now' : ''}`}><i>{i < stepIdx ? '✓' : p.n === 9 ? '✓' : p.n}</i>{p.label}</div>)}</div>
+        <div className="steps">{steps.map((p, i) => <div key={p.key} className={`s ${i < stepIdx ? 'done' : i === stepIdx ? 'now' : ''}`}><i>{i < stepIdx ? '✓' : p.n === 9 ? '✓' : i + 1}</i>{p.label}</div>)}</div>
       )}
       {o.punto_mancante && (
         <div className="alert warn" style={{ marginBottom: 16 }}>
@@ -207,7 +207,7 @@ export default function OrderDetail() {
       {cancel && <PromptModal title={`Annullare l'ordine ${o.number}?`} label="Motivazione" confirmText="Annulla ordine" danger onClose={() => setCancel(false)} onConfirm={async (reason) => { await api.post(`/orders/${o.id}/cancel`, { reason }); toast('Ordine annullato'); reload(); }} />}
       {approveAsk && (
         <Modal title="Approvare e trasmettere al fornitore?" onClose={() => setApproveAsk(false)} footer={<><button className="btn ghost" onClick={() => setApproveAsk(false)}>Indietro</button><button className="btn" onClick={() => saveVerify(true)}>Approva</button></>}>
-          <p>{totalApproved} confezioni approvate in {lines.filter((l) => Number(val(l, 'qty_approved') || 0) > 0).length} articoli. L'ordine passa alla fase 3: se la trasmissione automatica è attiva nel connettore parte subito verso Silva (POST /api/v1/ordini), altrimenti resta "da trasmettere" con il pulsante nel riquadro Silva; la struttura riceve il PDF per email.</p>
+          <p>{totalApproved} confezioni approvate in {lines.filter((l) => Number(val(l, 'qty_approved') || 0) > 0).length} articoli. L'ordine passa a Da evadere: se la trasmissione automatica è attiva nel connettore parte subito verso Silva (POST /api/v1/ordini), altrimenti resta "da trasmettere" con il pulsante nel riquadro Silva; la struttura riceve il PDF per email.</p>
           {lines.some((l) => l.article_source === 'TD' && Number(val(l, 'qty_approved') || 0) > 0) && <p><b>Articoli interni.</b> {lines.every((l) => l.article_source === 'TD' || !(Number(val(l, 'qty_approved') || 0) > 0)) ? "L'ordine è tutto del Magazzino TD: non va a Silva, parte per email verso il magazzino interno." : `L'ordine si divide: gli articoli interni passano all'ordine ${o.number}-TD del Magazzino TD, il resto va a Silva.`}</p>}
         </Modal>
       )}

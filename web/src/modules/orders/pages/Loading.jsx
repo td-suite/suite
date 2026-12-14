@@ -25,7 +25,7 @@ export default function LoadingPage() {
   const inArrivo = (data || []).filter((o) => o.status !== 'CONSEGNATO');
   return (
     <div className="page">
-      <PhaseBanner n="5" title="Carico nel magazzino interno" desc="Per ogni ordine consegnato, leggi il codice a barre di ogni confezione (o spuntala): entra in giacenza con lotto e scadenza. Alla conferma le confezioni non lette vengono segnalate come mancanti all'Area Operations." next="Fase 6: scarico ad ogni utilizzo" />
+      <PhaseBanner testa={!id} title="Carico in sede" desc="Per ogni ordine consegnato, leggi il codice a barre di ogni confezione (o spuntala): entra in giacenza con lotto e scadenza. Alla conferma le confezioni non lette vengono segnalate come mancanti all'Area Operations." />
       {id ? <LoadOrder id={id} onDone={() => { reload(); nav(`${BASE}/carico${sid ? `?struttura_id=${sid}` : ''}`); }} /> : (<>
         {ops && <div className="row mb"><Field label="Struttura"><select value={sid} onChange={(e) => setSp(e.target.value ? { struttura_id: e.target.value } : {})}><option value="">Tutte le strutture</option>{(strutture.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.kind === 'CLIENTE' ? ' · cliente' : ''}</option>)}</select></Field></div>}
         <Card title="Consegne da caricare" flush>

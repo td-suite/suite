@@ -24,17 +24,17 @@ export const FASI = [['RICHIESTO', 'Richiesto'], ['APPROVATO', 'Approvato'], ['O
 export const statiDellaFase = (fase) => Object.entries(STATUS).filter(([, v]) => v.fase === fase).map(([k]) => k).join(',');
 
 export const STATUS_LONG = {
-  BOZZA: 'Bozza, non ancora inviata', INVIATO: 'Fase 2: in verifica all\'Area Operations', APPROVATO: 'Fase 3: approvato, in attesa che il magazzino lo prenda in carico',
-  PRESO_IN_CARICO: 'Fase 3: preso in carico dal magazzino, in preparazione', SPEDITO: 'Fase 4: spedito, in consegna', CONSEGNATO: 'Fase 4: consegnato; fase 5 da fare (carico nel magazzino interno)',
-  IMMAGAZZINATO: 'Fase 5: caricato nel magazzino interno', CHIUSO: 'Processo concluso', ANNULLATO: 'Annullato',
+  BOZZA: 'Bozza, non ancora inviata', INVIATO: 'Richiesto: in attesa dell\'approvazione dell\'Area Operations', APPROVATO: 'Approvato: in attesa che il magazzino lo prenda in carico',
+  PRESO_IN_CARICO: 'Ordinato: preso in carico dal magazzino, in preparazione', SPEDITO: 'Ordinato: spedito, in consegna', CONSEGNATO: 'Ricevuto: consegnato, da caricare in sede',
+  IMMAGAZZINATO: 'Ricevuto: caricato in sede', CHIUSO: 'Processo concluso', ANNULLATO: 'Annullato',
 };
 // Fasi del flusso: numero, etichetta, stati che vi appartengono
 export const PHASES = [
-  { n: 1, key: 'ordine', label: 'Ordine', statuses: ['BOZZA'] },
-  { n: 2, key: 'verifica', label: 'Verifica TD', statuses: ['INVIATO'] },
-  { n: 3, key: 'magazzino', label: 'Al magazzino', statuses: ['APPROVATO', 'PRESO_IN_CARICO'] },
-  { n: 4, key: 'consegna', label: 'Consegna', statuses: ['SPEDITO', 'CONSEGNATO'] },
-  { n: 5, key: 'carico', label: 'Carico interno', statuses: ['IMMAGAZZINATO'], tdOnly: true },
+  { n: 1, key: 'ordine', label: 'Bozza', statuses: ['BOZZA'] },
+  { n: 2, key: 'verifica', label: 'Richiesto', statuses: ['INVIATO'] },
+  { n: 3, key: 'magazzino', label: 'Approvato', statuses: ['APPROVATO', 'PRESO_IN_CARICO'] },
+  { n: 4, key: 'consegna', label: 'In consegna', statuses: ['SPEDITO', 'CONSEGNATO'] },
+  { n: 5, key: 'carico', label: 'Caricato in sede', statuses: ['IMMAGAZZINATO'], tdOnly: true },
   { n: 9, key: 'chiuso', label: 'Chiuso', statuses: ['CHIUSO'] },
 ];
 export const phaseOf = (status) => PHASES.find((p) => p.statuses.includes(status)) || null;

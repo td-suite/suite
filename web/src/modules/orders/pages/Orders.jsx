@@ -34,7 +34,7 @@ export default function Orders({ verify = false }) {
     <div className="page">
       {verify && <PhaseBanner n="2" title="Verifica delle richieste" desc="Toscana Diagnostica riceve la richiesta e la lavora: le quantità sono confrontate con la produzione StudioLab della struttura (esami accettati, correlati ai materiali). L'Area Operations corregge ciò che è difforme e approva." next="Fase 3: trasmissione al magazzino" />}
       <div className="page-head">
-        <div><h1>{verify ? 'Richieste da verificare' : ops ? 'Archivio ordini' : 'I miei ordini'}</h1><div className="sub">{verify ? 'Richieste inviate dalle strutture, ordini generati dalle giacenze e bozze del laboratorio da compilare' : 'Tutti gli ordini con stato e fase'}</div></div>
+        <div><h1>{verify ? 'Da approvare' : ops ? 'Tutti gli ordini' : 'I miei ordini'}</h1><div className="sub">{verify ? 'Richieste inviate dalle strutture, ordini generati dalle giacenze e bozze del laboratorio da compilare' : 'Tutti gli ordini con il loro stato'}</div></div>
         <div className="row">
           <a className="btn ghost" href={`${API_BASE}/stats/export/orders.xlsx`}><Icon name="download" size={16} />Excel</a>
           {(ops || user.struttura_kind === 'CLIENTE') && <button className="btn" onClick={() => nav(`${BASE}/catalogo`)}><Icon name="cart" size={16} />Nuovo ordine</button>}

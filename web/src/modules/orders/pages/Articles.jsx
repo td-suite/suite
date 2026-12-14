@@ -39,14 +39,15 @@ export default function Articles({ tabs = null, evidenzia = null }) {
       <Card flush>
         {!data ? <Loading /> : (
           <div className="table-wrap"><table className="t">
-            <thead><tr><th /><th>Codice</th><th>Articolo</th><th>Codice Silva</th><th>Etichetta abbinata</th><th>Unità del modulo</th><th className="num">Unità/conf.</th><th>Confezione</th><th>GTIN</th>{VIS.map(([k, l]) => <th key={k} style={{ textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.25, width: 84 }}>{l}</th>)}<th className="num">Fattore</th><th className="num">Soglia</th><th className="num">Correlazioni</th><th>Stato</th><th /></tr></thead>
-            <tbody>{data.map((a) => { const catRow = a.category_code !== lastCat ? (lastCat = a.category_code, true) : false; return [
-              catRow && <tr key={`c${a.category_code}`}><td colSpan={19} style={{ background: 'var(--teal-050)', color: 'var(--teal)', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '.05em' }}>{a.category_name}</td></tr>,
+            <thead><tr><th /><th>Articolo</th><th>Etichetta abbinata</th><th>Confezione</th><th>Visibile a</th><th className="num">Copertura</th><th className="num">Scorta minima</th><th className="num">Correlazioni</th><th>Stato</th><th /></tr></thead>
+            <tbody>{data.map((a) => { const catRow = a.category_code !== lastCat ? (lastCat = a.category_code, true) : false; const vis = VIS.filter(([k]) => a[k]); return [
+              catRow && <tr key={`c${a.category_code}`}><td colSpan={10} style={{ background: 'var(--teal-050)', color: 'var(--teal)', fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: '.05em' }}>{a.category_name}</td></tr>,
               <tr key={a.id} id={`art-${a.id}`} style={evidenzia === a.id ? { background: 'var(--teal-050)', outline: '2px solid var(--teal)' } : undefined}>
-                <td><ProductArt icon={a.icon} color={a.color} size={34} /></td>
-                <td className="mono">{a.code}</td><td className="strong">{a.name}{a.source === 'SILVA' ? <> <Badge tone="mauve">dal feed Silva</Badge></> : <> <Badge tone="grey">creato a mano</Badge></>}</td><td className="mono small">{a.silva_code || <span className="muted">–</span>}</td><td className="small">{a.etichette || <span className="muted">–</span>}</td><td className="small">{a.unit}</td>
-                <td className="num">{a.pack_size}</td><td className="small">{a.pack_label}</td><td className="mono small">{a.gtin || '–'}</td>
-                {VIS.map(([k, l]) => <td key={k} style={{ textAlign: 'center' }} title={l}>{a[k] ? <span className="green strong">✓</span> : <span className="muted">–</span>}</td>)}
+                <td style={{ width: 46 }}><ProductArt icon={a.icon} color={a.color} size={34} /></td>
+                <td><div className="strong">{a.name}</div><div className="small muted"><span className="mono">{a.code}</span>{a.silva_code && a.silva_code !== a.code ? <> · Silva <span className="mono">{a.silva_code}</span></> : null}{a.gtin ? <> · GTIN <span className="mono">{a.gtin}</span></> : null} · {a.source === 'SILVA' ? 'dal feed Silva' : 'creato a mano'}</div></td>
+                <td className="small">{a.etichette || <span className="muted">–</span>}</td>
+                <td className="small">{a.pack_label}<div className="muted">{a.pack_size} {a.unit}</div></td>
+                <td className="small">{a.visible_all ? 'Tutti' : vis.length ? vis.map(([, l]) => l).join(', ') : <span className="muted">Nessuno</span>}</td>
                 <td className="num">{Number(a.coverage_factor).toLocaleString('it-IT')}</td><td className="num">{a.min_stock_packs || '–'}</td><td className="num">{a.mappings_count}</td>
                 <td>{a.active ? <Badge tone="green">Attivo</Badge> : <Badge tone="red">Disattivo</Badge>}</td>
                 <td className="num"><button className="btn sm ghost" onClick={() => setEdit({ ...a, gtin: a.gtin || '', color: a.color || '' })}>Modifica</button></td>
@@ -72,7 +73,7 @@ export default function Articles({ tabs = null, evidenzia = null }) {
             <Field label="Fattore di copertura" help="Moltiplicatore della formula di riordino"><input type="number" step="0.1" min="0" value={edit.coverage_factor} onChange={(e) => setEdit({ ...edit, coverage_factor: e.target.value })} /></Field>
             <Field label="Soglia di scorta (conf.)" help="Sotto questa giacenza compare l'avviso"><input type="number" min="0" value={edit.min_stock_packs} onChange={(e) => setEdit({ ...edit, min_stock_packs: e.target.value })} /></Field>
           </div>
-          <div className="small strong muted" style={{ marginTop: 12 }}>Visibilità nel catalogo (fase 0)</div>
+          <div className="small strong muted" style={{ marginTop: 12 }}>Visibilità nel catalogo</div>
           <div className="row">{VIS.map(([k, l]) => <label key={k} className="f inline"><input type="checkbox" checked={!!edit[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.checked })} />{l}</label>)}</div>
           <label className="f inline" style={{ marginTop: 6 }}><input type="checkbox" checked={!!edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />Articolo attivo</label>
         </Modal>

@@ -32,7 +32,7 @@ export default function Stock() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>{data?.struttura.kind === 'CLIENTE' ? 'Materiale ricevuto' : 'Giacenza attuale'}</h1><div className="sub">{data ? `${data.struttura.name}: confezioni in giacenza per articolo, aggiornata dai carichi (fase 5) e dagli scarichi (fase 6)` : 'Confezioni in giacenza per articolo'}</div></div>
+        <div><h1>{data?.struttura.kind === 'CLIENTE' ? 'Materiale ricevuto' : ops ? 'Giacenza delle sedi' : 'Giacenza attuale'}</h1><div className="sub">{data ? `${data.struttura.name}: confezioni in giacenza per articolo, aggiornata dai carichi (fase 5) e dagli scarichi (fase 6)` : 'Confezioni in giacenza per articolo'}</div></div>
         <div className="row">
           {ops && <Field label="Struttura"><select value={sid} onChange={(e) => setSp(e.target.value ? { struttura_id: e.target.value } : {})} style={{ minWidth: 260 }}><option value="">Scegli…</option><StrutturaOptions strutture={strutture.data} /></select></Field>}
           {data && <a className="btn ghost" href={`${API_BASE}/stats/export/stock.xlsx`}><Icon name="download" size={16} />Excel</a>}

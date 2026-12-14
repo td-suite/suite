@@ -1,12 +1,8 @@
 import React from 'react';
 
-// Intestazione di fase: numero, titolo, cosa succede qui e qual è il passo successivo
-export function PhaseBanner({ n, title, desc, next }) {
-  return (
-    <div className="phase-banner">
-      <div className="num">{n}</div>
-      <div><div className="t">{title}</div><div className="d">{desc}</div></div>
-      {next && <div className="next">Passo successivo<br /><b style={{ color: '#fff' }}>{next}</b></div>}
-    </div>
-  );
+// v0.99.79 · Il processo non ha più fasi numerate: il menu segue il ciclo (Da fare, Fabbisogni e ordini, Entrate merci, Giacenze,
+// Inventari). Dove la pagina non ha un titolo proprio (testa) questa è l'intestazione; dove lo ha, non mostra nulla.
+export function PhaseBanner({ title, desc, testa }) {
+  if (!testa) return null;
+  return <div className="page-head"><div><h1>{title}</h1><div className="sub">{desc}</div></div></div>;
 }

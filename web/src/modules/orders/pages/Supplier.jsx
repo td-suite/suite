@@ -35,7 +35,7 @@ export default function Supplier() {
     <div className="page">
       <PhaseBanner n="3" title="Trasmissione al magazzino (Silva Group)" desc="All'approvazione di Ops l'ordine viene trasmesso a Silva (Guida tecnica API ordini v1: POST /api/v1/ordini con la destinazione Silva della struttura e i codici del catalogo Silva; ritentativi automatici su 429, 503 e timeout). Il primo invio va concordato con Silva: finché non è confermato la trasmissione si fa dal dettaglio dell'ordine. Lo stato presso Silva (in preparazione, evaso con DDT, annullato) si legge ogni 30 minuti; presa in carico e spedizione si possono registrare anche a mano." next="Fase 4: consegna alla struttura" />
       <div className="page-head">
-        <div><h1>Ordini al magazzino</h1><div className="sub">{s?.api?.connettore ? (s.api.connettore.automatico ? 'Trasmissione automatica a Silva attiva' : `Trasmissione automatica non attiva: ${s.api.connettore.motivo_non_automatico}`) : ''}{s?.api?.ultimo_invio ? ` · ultimo invio ${s.api.ultimo_invio.numero} ${itDateTime(s.api.ultimo_invio.at)}` : ''}</div></div>
+        <div><h1>Da evadere</h1><div className="sub">{s?.api?.connettore ? (s.api.connettore.automatico ? 'Trasmissione automatica a Silva attiva' : `Trasmissione automatica non attiva: ${s.api.connettore.motivo_non_automatico}`) : ''}{s?.api?.ultimo_invio ? ` · ultimo invio ${s.api.ultimo_invio.numero} ${itDateTime(s.api.ultimo_invio.at)}` : ''}</div></div>
         <div className="row"><a className="btn ghost" href={`${API_BASE}/stats/export/orders.xlsx`}><Icon name="download" size={16} />Excel</a></div>
       </div>
       <ErrorBox error={err} />
@@ -49,7 +49,7 @@ export default function Supplier() {
           <div className="table-wrap"><table className="t"><thead><tr><th>Ordine</th><th>Destinazione</th><th className="num">Articoli</th><th className="num">Confezioni</th><th>Approvato</th><th>Silva</th><th /></tr></thead><tbody>{picked.map((o) => <Row key={o.id} o={o} />)}</tbody></table></div>
         )}
       </Card>
-      <div className="small muted mt">Silva non richiama la Suite in questa versione delle API (niente callback, annullamenti, DDT o packing list): la consegna la conferma la struttura al carico. Restano disponibili per il futuro le API in ingresso GET /api/orders/integrations/silva/orders e POST …/orders/&lt;numero&gt;/presa-in-carico, …/spedito, …/consegnato. Dettagli in docs/SILVA_API_ORDINI.md.</div>
+      <div className="small muted mt">Silva non comunica alla Suite la consegna: la conferma la struttura al carico.</div>
       {ask && ask.kind === 'picked' && <PromptModal title={`Presa in carico di ${ask.o.number}`} label="Riferimento del fornitore (facoltativo)" minLength={0} confirmText="Registra" onClose={() => setAsk(null)} onConfirm={async (reference) => { await act(ask.o, 'picked', { reference }, 'Presa in carico registrata'); }} />}
       {ask && ask.kind === 'shipped' && <PromptModal title={`Spedizione di ${ask.o.number}`} label="Numero DDT (facoltativo)" minLength={0} confirmText="Registra spedizione" onClose={() => setAsk(null)} onConfirm={async (ddt) => { await act(ask.o, 'shipped', { ddt }, 'Spedizione registrata: l\'ordine passa alla fase 4'); }} />}
     </div>

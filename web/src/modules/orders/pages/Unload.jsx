@@ -33,7 +33,7 @@ export default function Unload() {
   const undo = async (id) => { setErr(null); try { await api.post('/stock/unuse', withSid({ package_id: id })); toast('Scarico annullato'); log.reload(); stock.reload(); } catch (e) { setErr(e); } };
   return (
     <div className="page">
-      <PhaseBanner n="6" title="Scarico del materiale" desc="Ogni volta che prelevi una confezione dal magazzino interno per metterla in uso, leggi il suo codice a barre: esce dalla giacenza, che resta sempre aggiornata. Esce prima la confezione con la scadenza più vicina." next="Fase 7: giacenza reale entro il 15 del mese" />
+      <PhaseBanner testa title="Scarico" desc="Ogni volta che prelevi una confezione dal magazzino interno per metterla in uso, leggi il suo codice a barre: esce dalla giacenza, che resta sempre aggiornata. Esce prima la confezione con la scadenza più vicina." />
       {ops && <div className="row mb"><Field label="Struttura"><select value={sid} onChange={(e) => setSp(e.target.value ? { struttura_id: e.target.value } : {})}><option value="">Scegli la struttura…</option>{(strutture.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.kind === 'CLIENTE' ? ' · cliente' : ''}</option>)}</select></Field></div>}
       {ops && !sid && <div className="alert info mb"><Icon name="info" size={18} /><span>Scegli la struttura per cui registrare lo scarico: il registro e la giacenza sono i suoi.</span></div>}
       {(!ops || sid) && <>
