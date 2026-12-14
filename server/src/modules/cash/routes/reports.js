@@ -140,7 +140,8 @@ const updateSchema = z.object({
     inbox_id: z.number().int().positive().nullable().optional(),   // v0.99.47: riga nata da una chiusura arrivata a pos@
   }).superRefine(motivoStorno)).max(2000).default([]),
   transfers: z.array(z.object({
-    cro: z.string().min(5, 'CRO/TRN troppo corto').max(40),
+    // v0.99.80: facoltativo; se c'è deve avere almeno 5 caratteri
+    cro: z.string().trim().max(40).nullable().optional().transform((v) => v || null).refine((v) => v == null || v.length >= 5, 'CRO/TRN troppo corto: almeno 5 caratteri, oppure lascialo vuoto'),
     amount: importoRiga(10_000_000),
     payer: z.string().max(120).nullable().optional(),
     value_date: isoDate.nullable().optional(),
@@ -153,7 +154,7 @@ r.put('/:id', countOnly, ah(async (req, res) => {
   if (rep.status !== 'DRAFT') throw bad('Il rendiconto non è in bozza: sbloccalo o chiedi la riapertura a un amministratore');
   const d = parse(updateSchema, req.body);
   for (const k of Object.keys(d.denominations)) if (!DENOMS.includes(Number(k))) throw bad(`Taglio non ammesso: ${k}`);
-  const cros = d.transfers.map((t) => t.cro.trim().toUpperCase());
+  const cros = d.transfers.filter((t) => t.cro).map((t) => t.cro.trim().toUpperCase());
   if (new Set(cros).size !== cros.length) throw bad('CRO duplicato nello stesso rendiconto');
   if (cros.length) {
     const dup = await one(`SELECT t.cro, r.report_date FROM bank_transfers t JOIN cash_reports r ON r.id=t.report_id
@@ -184,7 +185,7 @@ r.put('/:id', countOnly, ah(async (req, res) => {
     await c.query('DELETE FROM bank_transfers WHERE report_id=$1', [rep.id]);
     for (const x of d.transfers) {
       await c.query('INSERT INTO bank_transfers (report_id, cro, amount, payer, value_date, note) VALUES ($1,$2,$3,$4,$5,$6)',
-        [rep.id, x.cro.trim().toUpperCase(), x.amount, x.payer || null, x.value_date || null, x.note || null]);
+        [rep.id, x.cro ? x.cro.trim().toUpperCase() : null, x.amount, x.payer || null, x.value_date || null, x.note || null]);
     }
     await c.query(`UPDATE cash_reports SET coins_total=$2, cash_counted=$3, cash_to_deposit=$4, pos_total=$5, transfer_total=$6,
       expected_total=$7, expected_cash=$10, expected_pos=$11, expected_transfer=$12, notes=$8, updated_by=$9, updated_at=now() WHERE id=$1`,

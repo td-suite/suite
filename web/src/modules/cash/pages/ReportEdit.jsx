@@ -41,7 +41,7 @@ function toForm(r) {
     stamps_total: r.stamps_total ?? '',
     notes: r.notes || '',
     receipts: r.receipts.map(({ terminal_id, receipt_number, circuit, amount, auth_code, note, matched_tx_id, inbox_id }) => ({ inbox_id: inbox_id || null, terminal_id: terminal_id || '', receipt_number: receipt_number || '', circuit, amount, auth_code: auth_code || '', note: note || '', matched_tx_id })),
-    transfers: r.transfers.map(({ cro, amount, payer, value_date, note }) => ({ cro, amount, payer: payer || '', value_date: value_date || '', note: note || '' })),
+    transfers: r.transfers.map(({ cro, amount, payer, value_date, note }) => ({ cro: cro || '', amount, payer: payer || '', value_date: value_date || '', note: note || '' })),
   };
 }
 
@@ -143,7 +143,7 @@ export default function ReportEdit() {
     stamps_total: form.stamps_total === '' ? null : Number(form.stamps_total),
     notes: form.notes || null,
     receipts: form.receipts.filter(conImporto).map((x) => ({ ...x, amount: Number(x.amount), terminal_id: x.terminal_id || null, receipt_number: x.receipt_number || null, inbox_id: x.inbox_id || null, auth_code: x.auth_code || null, note: x.note || null, matched_tx_id: undefined })),
-    transfers: form.transfers.filter((x) => conImporto(x) || x.cro).map((x) => ({ ...x, amount: Number(x.amount), payer: x.payer || null, value_date: x.value_date || null, note: x.note || null })),
+    transfers: form.transfers.filter((x) => conImporto(x) || x.cro).map((x) => ({ ...x, cro: x.cro || null, amount: Number(x.amount), payer: x.payer || null, value_date: x.value_date || null, note: x.note || null })),
   });
 
   const run = async (fn, okMsg) => {
@@ -261,11 +261,11 @@ export default function ReportEdit() {
           <Card title={`Bonifici (${form.transfers.length})`} flush actions={editable && <button className="btn sm" onClick={() => addRow('transfers', { cro: '', payer: '', value_date: rep.report_date, amount: '' })}>+ Bonifico</button>}>
             {form.transfers.length ? (
               <div className="table-wrap"><table className="t">
-                <thead><tr><th>CRO / TRN</th><th>Ordinante</th><th>Data valuta</th><th className="num">Importo</th><th /></tr></thead>
+                <thead><tr><th>CRO / TRN (facoltativo)</th><th>Ordinante</th><th>Data valuta</th><th className="num">Importo</th><th /></tr></thead>
                 <tbody>
                   {form.transfers.map((x, i) => (
                     <React.Fragment key={i}><tr>
-                      <td style={{ minWidth: 220 }}><input className="mono" disabled={!editable} value={x.cro} onChange={(e) => setRow('transfers', i, { cro: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="es. 0306909606400001234567" /></td>
+                      <td style={{ minWidth: 220 }}><input className="mono" disabled={!editable} value={x.cro} onChange={(e) => setRow('transfers', i, { cro: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="se lo hai, es. 0306909606400001234567" /></td>
                       <td><input disabled={!editable} value={x.payer} onChange={(e) => setRow('transfers', i, { payer: e.target.value })} /></td>
                       <td style={{ width: 160 }}><input type="date" disabled={!editable} value={x.value_date} onChange={(e) => setRow('transfers', i, { value_date: e.target.value })} /></td>
                       <td style={{ width: 130 }}><MoneyInput disabled={!editable} value={x.amount} onChange={(v) => setRow('transfers', i, { amount: v })} /></td>
