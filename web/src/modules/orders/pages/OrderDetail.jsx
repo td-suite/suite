@@ -9,6 +9,7 @@ import { itDate, itDateTime, dec, pct, KIND, ORIGIN, PHASES, phaseOf, STATUS_LON
 
 const deltaTone = (d) => (d == null ? 'grey' : Math.abs(d) > 50 ? 'red' : Math.abs(d) > 20 ? 'mauve' : 'green');
 
+import AmazonCard from '../components/amazon.jsx';
 export default function OrderDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -69,7 +70,7 @@ export default function OrderDetail() {
         <div className="row">
           <a className="btn ghost" href={`${API_BASE}/orders/${o.id}/pdf`} target="_blank" rel="noreferrer"><Icon name="print" size={16} />PDF</a>
           {ops && ['APPROVATO', 'PRESO_IN_CARICO'].includes(o.status) && <Link className="btn" to={`${BASE}/fornitore`}><Icon name="truck" size={16} />Fase 3: magazzino</Link>}
-          {ops && o.status === 'SPEDITO' && <Link className="btn" to={`${BASE}/consegne`}><Icon name="truck" size={16} />Fase 4: registra consegna</Link>}
+          {ops && o.status === 'SPEDITO' && o.channel !== 'AMAZON' && <Link className="btn" to={`${BASE}/consegne`}><Icon name="truck" size={16} />Fase 4: registra consegna</Link>}
           {mine && o.kind !== 'CLIENTE' && o.status === 'CONSEGNATO' && <Link className="btn" to={`${BASE}/carico/${o.id}`}><Icon name="barcode" size={16} />Fase 5: carica nel magazzino</Link>}
           {ops && o.status === 'IMMAGAZZINATO' && <button className="btn" disabled={o.open_issues > 0} title={o.open_issues ? 'Chiudi prima le difformità' : ''} onClick={() => act('close', {}, 'Processo concluso')}><Icon name="check" size={16} />Concludi il processo</button>}
           {((ops && ['BOZZA', 'INVIATO', 'APPROVATO', 'PRESO_IN_CARICO'].includes(o.status)) || (mine && ['BOZZA', 'INVIATO'].includes(o.status))) && <button className="btn danger" onClick={() => setCancel(true)}>Annulla ordine</button>}
@@ -189,7 +190,8 @@ export default function OrderDetail() {
               <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => nav(`${BASE}/magazzino-td`)}>Apri Magazzino TD</button></div>
             </Card>
           )}
-          {ops && o.channel !== 'TD' && !['BOZZA', 'INVIATO'].includes(o.status) && (o.status !== 'ANNULLATO' || o.silva_send_status) && <SilvaCard o={o} onChanged={reload} />}
+          {o.channel === 'AMAZON' && !['BOZZA', 'INVIATO'].includes(o.status) && <AmazonCard o={o} ops={ops} puoArrivo={ops || mine} onChanged={reload} />}
+          {ops && !['TD', 'AMAZON'].includes(o.channel) && !['BOZZA', 'INVIATO'].includes(o.status) && (o.status !== 'ANNULLATO' || o.silva_send_status) && <SilvaCard o={o} onChanged={reload} />}
           <Card title="Difformità" className="mt" actions={(mine || ops) && ['SPEDITO', 'CONSEGNATO', 'IMMAGAZZINATO', 'CHIUSO'].includes(o.status) && <button className="btn sm ghost" onClick={() => setIssue({ kind: 'MANCANTE', description: '' })}>Segnala</button>}>
             {!o.issues.length ? <div className="muted small">Nessuna difformità</div> : o.issues.map((i) => (
               <div key={i.id} className={`msg ${i.status === 'CHIUSA' ? 'CHIUSURA' : ''}`} style={{ marginBottom: 8 }}>

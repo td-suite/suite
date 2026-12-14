@@ -8,17 +8,21 @@ export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/
 export const currentMonth = () => today().slice(0, 7);
 export const monthLabel = (m) => { if (!m) return ''; const [y, mm] = String(m).slice(0, 7).split('-'); return new Date(Number(y), Number(mm) - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); };
 
+// v0.99.77 · cinque fasi (richiesto, approvato, ordinato, ricevuto, chiuso): gli stati interni restano nove, l'etichetta dice la fase
 export const STATUS = {
-  BOZZA: { label: 'Bozza', tone: 'grey' },
-  INVIATO: { label: 'In verifica', tone: 'blue' },
-  APPROVATO: { label: 'In attesa del magazzino', tone: 'teal' },
-  PRESO_IN_CARICO: { label: 'In preparazione', tone: 'mauve' },
-  SPEDITO: { label: 'Spedito', tone: 'mauve' },
-  CONSEGNATO: { label: 'Consegnato', tone: 'green' },
-  IMMAGAZZINATO: { label: 'Caricato', tone: 'green' },
-  CHIUSO: { label: 'Chiuso', tone: 'grey' },
-  ANNULLATO: { label: 'Annullato', tone: 'red' },
+  BOZZA: { label: 'Bozza', tone: 'grey', fase: 'RICHIESTO' },
+  INVIATO: { label: 'Richiesto · da approvare', tone: 'blue', fase: 'RICHIESTO' },
+  APPROVATO: { label: 'Approvato · da evadere', tone: 'teal', fase: 'APPROVATO' },
+  PRESO_IN_CARICO: { label: 'Ordinato · in preparazione', tone: 'mauve', fase: 'ORDINATO' },
+  SPEDITO: { label: 'Ordinato · spedito', tone: 'mauve', fase: 'ORDINATO' },
+  CONSEGNATO: { label: 'Ricevuto · da caricare', tone: 'green', fase: 'RICEVUTO' },
+  IMMAGAZZINATO: { label: 'Ricevuto · caricato', tone: 'green', fase: 'RICEVUTO' },
+  CHIUSO: { label: 'Chiuso', tone: 'grey', fase: 'CHIUSO' },
+  ANNULLATO: { label: 'Annullato', tone: 'red', fase: null },
 };
+export const FASI = [['RICHIESTO', 'Richiesto'], ['APPROVATO', 'Approvato'], ['ORDINATO', 'Ordinato'], ['RICEVUTO', 'Ricevuto'], ['CHIUSO', 'Chiuso']];
+export const statiDellaFase = (fase) => Object.entries(STATUS).filter(([, v]) => v.fase === fase).map(([k]) => k).join(',');
+
 export const STATUS_LONG = {
   BOZZA: 'Bozza, non ancora inviata', INVIATO: 'Fase 2: in verifica all\'Area Operations', APPROVATO: 'Fase 3: approvato, in attesa che il magazzino lo prenda in carico',
   PRESO_IN_CARICO: 'Fase 3: preso in carico dal magazzino, in preparazione', SPEDITO: 'Fase 4: spedito, in consegna', CONSEGNATO: 'Fase 4: consegnato; fase 5 da fare (carico nel magazzino interno)',

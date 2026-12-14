@@ -16,6 +16,20 @@ import Catalog from './pages/Catalog.jsx';
 import Orders from './pages/Orders.jsx';
 import OrderDetail from './pages/OrderDetail.jsx';
 import Supplier from './pages/Supplier.jsx';
+import AmazonBusiness from './pages/AmazonBusiness.jsx';
+import Consumi from './pages/Consumi.jsx';
+import Fabbisogni from './pages/Fabbisogni.jsx';
+import Acquisti from './pages/Acquisti.jsx';
+import Budget from './pages/Budget.jsx';
+import Bolle from './pages/Bolle.jsx';
+import Fatture from './pages/Fatture.jsx';
+import Indagini from './pages/Indagini.jsx';
+import DaFare from './pages/DaFare.jsx';
+import GiacenzeUniche from './pages/GiacenzeUniche.jsx';
+import Movimenti from './pages/Movimenti.jsx';
+import Fornitori from './pages/Fornitori.jsx';
+import Gruppo from './components/Gruppo.jsx';
+import { GRUPPI } from './lib/gruppi.js';
 import MagazzinoTd from './pages/MagazzinoTd.jsx';
 import MagazzinoLab from './pages/MagazzinoLab.jsx';
 import OrdineLab from './pages/OrdineLab.jsx';
@@ -46,36 +60,48 @@ function Gate() {
   const td = !ops && kind !== 'CLIENTE';
   return (
     <Routes>
-      <Route index element={<Dashboard />} />
-      <Route path="magazzino" element={ops ? <MagazzinoCentrale /> : <Forbidden />} />
-      <Route path="magazzino-td" element={ops ? <MagazzinoTd /> : <Forbidden />} />
-      <Route path="magazzino-laboratorio" element={ops ? <MagazzinoLab /> : <Forbidden />} />
-      <Route path="ordine-laboratorio" element={<OrdineLab />} />
-      <Route path="valore-magazzino" element={ops ? <ValoreMagazzino /> : <Forbidden />} />
-      <Route path="dotazione" element={ops ? <Dotazione /> : <Forbidden />} />
+      <Route index element={ops ? <DaFare /> : <Dashboard />} />
+      <Route path="magazzino" element={<Gruppo g="giacenze">{ops ? <MagazzinoCentrale /> : <Forbidden />}</Gruppo>} />
+      <Route path="magazzino-td" element={<Gruppo g="giacenze">{ops ? <MagazzinoTd /> : <Forbidden />}</Gruppo>} />
+      <Route path="amazon-business" element={<Gruppo g="ordini">{ops ? <AmazonBusiness /> : <Forbidden />}</Gruppo>} />
+      <Route path="consumi" element={<Gruppo g="analisi">{(ops || td) ? <Consumi /> : <Forbidden />}</Gruppo>} />
+      <Route path="bolle" element={<Gruppo g="entrate">{ops ? <Bolle /> : <Forbidden />}</Gruppo>} />
+      <Route path="fatture" element={<Gruppo g="entrate">{ops ? <Fatture /> : <Forbidden />}</Gruppo>} />
+      <Route path="indagini" element={<Gruppo g="ordini">{ops ? <Indagini /> : <Forbidden />}</Gruppo>} />
+      <Route path="fabbisogni" element={<Gruppo g="ordini">{ops ? <Fabbisogni /> : <Forbidden />}</Gruppo>} />
+      <Route path="acquisti" element={<Gruppo g="ordini">{ops ? <Acquisti /> : <Forbidden />}</Gruppo>} />
+      <Route path="budget" element={<Gruppo g="anagrafiche">{ops ? <Budget /> : <Forbidden />}</Gruppo>} />
+      <Route path="giacenze-uniche" element={<Gruppo g="giacenze"><GiacenzeUniche /></Gruppo>} />
+      <Route path="movimenti" element={<Gruppo g="giacenze"><Movimenti /></Gruppo>} />
+      <Route path="fornitori" element={<Gruppo g="anagrafiche">{ops ? <Fornitori /> : <Forbidden />}</Gruppo>} />
+      <Route path="cruscotto" element={<Gruppo g="analisi"><Dashboard /></Gruppo>} />
+      <Route path="magazzino-laboratorio" element={<Gruppo g="giacenze">{ops ? <MagazzinoLab /> : <Forbidden />}</Gruppo>} />
+      <Route path="ordine-laboratorio" element={<Gruppo g="ordini">{<OrdineLab />}</Gruppo>} />
+      <Route path="valore-magazzino" element={<Gruppo g="inventari">{ops ? <ValoreMagazzino /> : <Forbidden />}</Gruppo>} />
+      <Route path="dotazione" element={<Gruppo g="ordini">{ops ? <Dotazione /> : <Forbidden />}</Gruppo>} />
       <Route path="dotazione/sedi/:id" element={ops ? <DotazioneSede /> : <Forbidden />} />
-      <Route path="catalogo" element={(ops || kind === 'CLIENTE') ? <Catalog /> : <Navigate to={BASE} replace />} />
-      <Route path="ordini" element={<Orders />} />
-      <Route path="verifica" element={ops ? <Orders verify /> : <Forbidden />} />
-      <Route path="fornitore" element={ops ? <Supplier /> : <Forbidden />} />
-      <Route path="consegne" element={ops ? <Deliveries /> : <Forbidden />} />
+      <Route path="catalogo" element={<Gruppo g="ordini">{(ops || kind === 'CLIENTE') ? <Catalog /> : <Navigate to={BASE} replace />}</Gruppo>} />
+      <Route path="ordini" element={<Gruppo g="ordini">{<Orders />}</Gruppo>} />
+      <Route path="verifica" element={<Gruppo g="ordini">{ops ? <Orders verify /> : <Forbidden />}</Gruppo>} />
+      <Route path="fornitore" element={<Gruppo g="ordini">{ops ? <Supplier /> : <Forbidden />}</Gruppo>} />
+      <Route path="consegne" element={<Gruppo g="entrate">{ops ? <Deliveries /> : <Forbidden />}</Gruppo>} />
       <Route path="ordini/:id" element={<OrderDetail />} />
-      <Route path="carico" element={<LoadingPage />} />
+      <Route path="carico" element={<Gruppo g="entrate">{<LoadingPage />}</Gruppo>} />
       <Route path="carico/:id" element={<LoadingPage />} />
-      <Route path="scarico" element={<Unload />} />
-      <Route path="giacenza" element={<Stock />} />
-      <Route path="giacenze" element={(ops || td) ? <StockCounts /> : <Forbidden />} />
+      <Route path="scarico" element={<Gruppo g="giacenze">{<Unload />}</Gruppo>} />
+      <Route path="giacenza" element={<Gruppo g="giacenze">{<Stock />}</Gruppo>} />
+      <Route path="giacenze" element={<Gruppo g="inventari">{(ops || td) ? <StockCounts /> : <Forbidden />}</Gruppo>} />
       <Route path="giacenze/:id" element={(ops || td) ? <StockCount /> : <Forbidden />} />
-      <Route path="produzione" element={(ops || td) ? <Production /> : <Forbidden />} />
-      <Route path="difformita" element={<Issues />} />
-      <Route path="rete" element={ops ? <NetworkStock /> : <Forbidden />} />
-      <Route path="correlazioni" element={ops ? <Mappings /> : <Forbidden />} />
-      <Route path="strutture" element={ops ? <Strutture /> : <Forbidden />} />
+      <Route path="produzione" element={<Gruppo g="analisi">{(ops || td) ? <Production /> : <Forbidden />}</Gruppo>} />
+      <Route path="difformita" element={<Gruppo g="entrate">{<Issues />}</Gruppo>} />
+      <Route path="rete" element={<Gruppo g="analisi">{ops ? <NetworkStock /> : <Forbidden />}</Gruppo>} />
+      <Route path="correlazioni" element={<Gruppo g="anagrafiche">{ops ? <Mappings /> : <Forbidden />}</Gruppo>} />
+      <Route path="strutture" element={<Gruppo g="anagrafiche">{ops ? <Strutture /> : <Forbidden />}</Gruppo>} />
       {/* v0.68.4: "Catalogo articoli" è la scheda "Articoli ordinabili" del Magazzino Esterno */}
       <Route path="articoli" element={ops ? <Navigate to={`${BASE}/${REDIRECT_ARTICOLI}`} replace /> : <Forbidden />} />
-      <Route path="invii" element={ops ? <EmailLog /> : <Forbidden />} />
-      <Route path="audit" element={ops ? <Audit /> : <Forbidden />} />
-      <Route path="impostazioni" element={sup ? <Settings /> : <Forbidden />} />
+      <Route path="invii" element={<Gruppo g="anagrafiche">{ops ? <EmailLog /> : <Forbidden />}</Gruppo>} />
+      <Route path="audit" element={<Gruppo g="anagrafiche">{ops ? <Audit /> : <Forbidden />}</Gruppo>} />
+      <Route path="impostazioni" element={<Gruppo g="anagrafiche">{sup ? <Settings /> : <Forbidden />}</Gruppo>} />
       <Route path="*" element={<Navigate to={BASE} replace />} />
     </Routes>
   );

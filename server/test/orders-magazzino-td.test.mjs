@@ -9,10 +9,10 @@ describe('Magazzino TD: regola pura della divisione', () => {
   let T;
   before(async () => { T = await import('../src/modules/orders/lib/magazzinoTd.js'); });
   test('solo Silva, solo TD, misto; le righe a zero non decidono', () => {
-    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'SILVA', qty: 2 }]), { canale: 'SILVA', td: [] });
-    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'TD', qty: 2 }, { id: 2, source: 'SILVA', qty: 0 }]), { canale: 'TD', td: [1] });
-    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'TD', qty: 2 }, { id: 2, source: 'SILVA', qty: 1 }, { id: 3, source: 'TD', qty: 0 }]), { canale: 'MISTO', td: [1, 3] });
-    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'TD', qty: 0 }, { id: 2, source: 'SILVA', qty: 1 }]), { canale: 'SILVA', td: [] });
+    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'SILVA', qty: 2 }]), { canale: 'SILVA', td: [], amazon: [], principale: 'SILVA' });
+    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'TD', qty: 2 }, { id: 2, source: 'SILVA', qty: 0 }]), { canale: 'TD', td: [1], amazon: [], principale: 'TD' });
+    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'TD', qty: 2 }, { id: 2, source: 'SILVA', qty: 1 }, { id: 3, source: 'TD', qty: 0 }]), { canale: 'MISTO', td: [1, 3], amazon: [], principale: 'SILVA' });
+    assert.deepEqual(T.canaleOrdine([{ id: 1, source: 'TD', qty: 0 }, { id: 2, source: 'SILVA', qty: 1 }]), { canale: 'SILVA', td: [], amazon: [], principale: 'SILVA' });
   });
 });
 

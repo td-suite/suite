@@ -9,7 +9,8 @@ import { itDateTime, KIND } from '../format.js';
 export default function Deliveries() {
   const nav = useNavigate();
   const toast = useToast();
-  const { data, reload } = useApi('/orders?status=SPEDITO,CONSEGNATO,IMMAGAZZINATO');
+  const { data: tutti, reload } = useApi('/orders?status=SPEDITO,CONSEGNATO,IMMAGAZZINATO');
+  const data = tutti && tutti.filter((o) => o.channel !== 'AMAZON');   // v0.99.75: l'arrivo degli ordini Amazon Business si registra nella loro pagina
   const [deliver, setDeliver] = useState(null);
   const [err, setErr] = useState(null);
   const shipped = (data || []).filter((o) => o.status === 'SPEDITO'); const delivered = (data || []).filter((o) => o.status === 'CONSEGNATO'); const stored = (data || []).filter((o) => o.status === 'IMMAGAZZINATO');

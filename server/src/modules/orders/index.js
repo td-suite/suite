@@ -22,6 +22,13 @@ import productionRoutes from './routes/production.js';
 import statsRoutes from './routes/stats.js';
 import warehouseRoutes from './routes/warehouse.js';
 import tdRoutes from './routes/td.js';
+import amazonRoutes from './routes/amazon.js';
+import unicoRoutes from './routes/unico.js';
+import cicloRoutes from './routes/ciclo.js';
+import documentiRoutes from './routes/documenti.js';
+import { mountOfferta } from './routes/offerta.js';
+import { sincronizzaBolle } from './lib/bolle.js';
+import { lavoroAmazon, aggiornaOfferteAmazon } from './lib/amazonBusiness.js';
 import labRoutes from './routes/lab.js';
 import labOrdineRoutes from './routes/labOrdine.js';
 import valoreRoutes from './routes/valore.js';
@@ -79,6 +86,7 @@ export function mountPublic(app) {
   machine.use((_req, _res, next) => next(Object.assign(new Error('Endpoint inesistente'), { status: 404 })));
 
   app.use(`/api/${KEY}/integrations`, machine);
+  mountOfferta(app);   // pagina di offerta dei fornitori per le indagini di mercato: pubblica, con collegamento personale (v0.99.78)
 }
 
 export default function mount(app) {
@@ -91,14 +99,19 @@ export default function mount(app) {
     try {
       const { one } = await import('./db.js');
       // v0.99.13: un contatore per ogni fase con ordini fermi (verifica, trasmissione al magazzino, consegne): la Home somma queste voci
-      const r = await one(`SELECT count(*) FILTER (WHERE status='INVIATO')::int AS verifica, count(*) FILTER (WHERE status IN ('APPROVATO','PRESO_IN_CARICO') AND channel='SILVA')::int AS trasmissione, count(*) FILTER (WHERE status IN ('APPROVATO','PRESO_IN_CARICO') AND channel='TD')::int AS magazzino_td, count(*) FILTER (WHERE status='SPEDITO')::int AS consegne FROM orders`);
+      const r = await one(`SELECT count(*) FILTER (WHERE status='INVIATO')::int AS verifica, count(*) FILTER (WHERE status IN ('APPROVATO','PRESO_IN_CARICO') AND channel='SILVA')::int AS trasmissione, count(*) FILTER (WHERE status IN ('APPROVATO','PRESO_IN_CARICO') AND channel='TD')::int AS magazzino_td, count(*) FILTER (WHERE status='SPEDITO' AND channel <> 'AMAZON')::int AS consegne, count(*) FILTER (WHERE status IN ('APPROVATO','PRESO_IN_CARICO','SPEDITO') AND channel='AMAZON')::int AS amazon FROM orders`);
       const d = await one(`SELECT count(*)::int AS n FROM issues WHERE status='APERTA'`).catch(() => ({ n: 0 }));
       // Dotazione di avvio: sedi e Legal entity che aprono entro 60 giorni (o già aperte) senza Giacenza 0 registrata (solo Area Operations)
       // v0.83.0 (richiesta del CEO): nessun contatore sul menu Dotazione di avvio; le strutture da attenzionare restano nella pagina
       const dotazione = 0;
       // v0.99.62: ordini mensili del laboratorio in attesa dell'approvazione del COO
       const ol = await one(`SELECT count(*)::int AS n FROM lab_orders WHERE status='DA_APPROVARE'`).catch(() => ({ n: 0 }));
-      res.json({ verifica: r.verifica, trasmissione: r.trasmissione, magazzino_td: r.magazzino_td, consegne: r.consegne, difformita: d.n, dotazione, ordine_lab: ol.n });
+      // v0.99.76: una voce di menu per gruppo, il contatore è la somma delle fasi del gruppo
+      const amzInviare = (await one(`SELECT count(*)::int AS n FROM orders WHERE status='APPROVATO' AND channel='AMAZON'`)).n;
+      const oa = await one(`SELECT count(*) FILTER (WHERE status='BOZZA')::int AS bozze, count(*) FILTER (WHERE status IN ('INVIATO','PARZIALE'))::int AS attesi FROM purchase_orders`).catch(() => ({ bozze: 0, attesi: 0 }));
+      const doc = await one(`SELECT (SELECT count(*) FROM delivery_notes WHERE status='DA_VERIFICARE')::int AS bolle, (SELECT count(*) FROM supplier_invoices WHERE status IN ('DA_RISCONTRARE','DIFFORME','CONFORME'))::int AS fatture, (SELECT count(*) FROM market_surveys WHERE status='APERTA')::int AS indagini`).catch(() => ({ bolle: 0, fatture: 0, indagini: 0 }));
+      const g = { bolle: doc.bolle, fatture: doc.fatture, indagini: doc.indagini, acquisti: oa.bozze, acquisti_attesi: oa.attesi, g_ordini: r.verifica + r.trasmissione + amzInviare + ol.n + oa.bozze, g_entrate: r.consegne + (r.amazon - amzInviare) + d.n + oa.attesi + doc.bolle + doc.fatture, g_giacenze: r.magazzino_td };
+      res.json({ ...g, verifica: r.verifica, trasmissione: r.trasmissione, magazzino_td: r.magazzino_td, consegne: r.consegne, amazon: r.amazon, difformita: d.n, dotazione, ordine_lab: ol.n });
     } catch (e) { next(e); }
   });
   r.get('/state', ah(async (req, res) => {
@@ -117,6 +130,10 @@ export default function mount(app) {
   r.use('/stats', statsRoutes);
   r.use('/warehouse', warehouseRoutes);
   r.use('/td', tdRoutes);   // Magazzino TD: articoli interni, giacenza a movimenti, ordini da evadere (v0.99.14)
+  r.use('/documenti', documentiRoutes);   // bolle di consegna, fatture dei fornitori, indagini di mercato (v0.99.78)
+  r.use('/ciclo', cicloRoutes);   // ciclo passivo: quadratura, riordino, livelli, listini, ordini d'acquisto, budget (v0.99.77)
+  r.use('/unico', unicoRoutes);   // modello unico: da fare, giacenze di tutte le ubicazioni, registro dei movimenti, fornitori (v0.99.76)
+  r.use('/amazon', amazonRoutes);   // Amazon Business: spese minute e cancelleria via Ordering API (v0.99.75)
   r.use('/lab-ordine', labOrdineRoutes);   // ordine mensile del laboratorio: conta, approvazione del COO, XLSX e PDF (v0.99.62)
   r.use('/lab', labRoutes);   // Magazzino Laboratorio: Cold Room e Warm Room (v0.99.38)
   r.use('/valore', valoreRoutes);   // Valore di magazzino: i tre magazzini, prezzi e chiusure per il bilancio (v0.99.40)
@@ -148,6 +165,31 @@ export default function mount(app) {
     if (st.mode !== 'LIVE') return { skipped: 'not_live' };
     return pushPendingOrders();
   });
+  // Bolle di consegna (v0.99.78): la casella bolle@ si legge ogni 5 minuti
+  registerJob(`${KEY}:bolle`, 5, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: 'not_live' };
+    return sincronizzaBolle();
+  }, { runAtStart: false });
+  // Offerte di Amazon Business (v0.99.78): una volta al giorno rilegge il prezzo degli articoli Amazon e segna quelli in offerta
+  registerJob(`${KEY}:amazon-offerte`, 24 * 60, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: 'not_live' };
+    return aggiornaOfferteAmazon();
+  }, { runAtStart: false });
+  // Registro unico (v0.99.77): le variazioni del Magazzino Esterno lette da Silva diventano movimenti del registro
+  registerJob(`${KEY}:registro-esterno`, 15, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: 'not_live' };
+    return { variazioni: (await one('SELECT allinea_esterno() AS n')).n };
+  }, { runAtStart: false });
+  // Amazon Business (v0.99.75): invio degli ordini approvati in attesa (solo con l'invio automatico acceso e fuori dalla modalità di
+  // prova) e rilettura di spedizioni e consegna prevista degli ordini in arrivo
+  registerJob(`${KEY}:amazon`, 30, async () => {
+    const st = await getModuleState(KEY);
+    if (st.mode !== 'LIVE') return { skipped: 'not_live' };
+    return lavoroAmazon();
+  }, { runAtStart: false });
   // Stato presso Silva (GET /api/v1/ordini/{numero}/stato) degli ordini ricevuti e non ancora consegnati: IN_PREPARAZIONE → presa in
   // carico, EVASO → spedito (DDT emesso), ANNULLATO e 404 → segnalazione all'Area Operations
   registerJob(`${KEY}:silva-stato`, 30, async () => {

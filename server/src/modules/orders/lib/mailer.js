@@ -47,7 +47,7 @@ export async function sendMail(opts) {
   let attachments = opts.attachment?.content ? [{ filename: opts.attachment.filename, content: opts.attachment.content, contentType: 'application/pdf' }] : [];
   // v0.99.62: più allegati di tipo diverso (ordine mensile del laboratorio: XLSX e PDF)
   if (Array.isArray(opts.attachments)) attachments = attachments.concat(opts.attachments.filter((x) => x?.content).map((x) => ({ filename: x.filename, content: x.content, contentType: x.contentType || 'application/octet-stream' })));
-  const payload = { to, cc, subject: opts.subject, html, text: opts.body, ref: opts.refKey ? `orders:${opts.refKey}` : 'orders', attachments };
+  const payload = { to, cc, subject: opts.subject, html, text: opts.body, ref: opts.refKey ? `orders:${opts.refKey}` : 'orders', attachments, from: opts.from || null };   // from: casella mittente (v0.99.78: ordini@ per ordini d'acquisto e indagini di mercato)
   if (mailConfigured()) {
     const out = await suiteSendMail(payload);
     if (out.ok) status = 'INVIATA'; else { status = 'FALLITA'; error = out.error || 'Invio non riuscito'; }

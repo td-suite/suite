@@ -9,6 +9,7 @@ import { ORDER_COLS, ORDER_JOINS as JOINS, event, markPicked, markShipped, markD
 import { buildOrderPdf } from '../pdf/order.js';
 import { sendMail, opsEmails } from '../lib/mailer.js';
 import { dividiPerMagazzino, avvisaMagazzinoTd } from '../lib/magazzinoTd.js';
+import { inviaOrdineAmazon } from '../lib/amazonBusiness.js';
 import { risolviPunto, opzioniPunto, puntoById, puntiAttivi } from '../lib/punti.js';
 
 const r = Router();
@@ -77,13 +78,24 @@ r.get('/', ah(async (req, res) => {
   const where = [isOps(req.user) ? 'TRUE' : `o.struttura_id=${P.add(req.user.struttura_id)}`];
   if (req.query.status) where.push(`o.status = ANY(${P.add(String(req.query.status).split(','))}::text[])`);
   if (req.query.kind) where.push(`o.kind=${P.add(req.query.kind)}`);
-  if (['SILVA', 'TD'].includes(req.query.channel)) where.push(`o.channel=${P.add(req.query.channel)}`);   // v0.99.14: canale di evasione
+  if (['SILVA', 'TD', 'AMAZON'].includes(req.query.channel)) where.push(`o.channel=${P.add(req.query.channel)}`);   // v0.99.14: canale di evasione
+  // v0.99.75 · ricerca del singolo articolo: ordini con almeno una riga il cui articolo corrisponde (nome, codice, codice Silva,
+  // codice del fornitore, GTIN, ASIN). Ogni parola deve comparire; le righe trovate tornano in "articoli_trovati".
+  const parole = String(req.query.articolo || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  let trovati = 'NULL::json';
+  if (parole.length) {
+    const testo = `lower(concat_ws(' ', a.name, a.code, a.silva_code, a.supplier_code, a.gtin, a.asin))`;
+    const cond = parole.map((w) => `${testo} LIKE ${P.add(`%${w.replace(/[\\%_]/g, '\\$&')}%`)}`).join(' AND ');
+    where.push(`EXISTS (SELECT 1 FROM order_lines l JOIN articles a ON a.id=l.article_id WHERE l.order_id=o.id AND ${cond})`);
+    trovati = `(SELECT json_agg(json_build_object('article_id', a.id, 'code', a.code, 'name', a.name, 'richieste', l.qty_requested, 'approvate', l.qty_approved, 'ricevute', l.qty_received) ORDER BY a.name)
+      FROM order_lines l JOIN articles a ON a.id=l.article_id WHERE l.order_id=o.id AND ${cond})`;
+  }
   if (req.query.struttura_id) where.push(`o.struttura_id=${P.add(Number(req.query.struttura_id))}`);
   // filtro per punto di consegna (archivio ordini): id del punto, oppure "nessuno" = ordini della Legal entity senza punto indicato
   if (req.query.delivery_site_id === 'nessuno') where.push('o.delivery_site_id IS NULL');
   else if (req.query.delivery_site_id) where.push(`o.delivery_site_id=${P.add(Number(req.query.delivery_site_id))}`);
   if (req.query.month) where.push(`to_char(o.created_at AT TIME ZONE 'Europe/Rome', 'YYYY-MM')=${P.add(req.query.month)}`);
-  const rows = await many(`SELECT ${ORDER_COLS} ${JOINS} WHERE ${where.join(' AND ')} ORDER BY o.created_at DESC LIMIT 500`, P.values);
+  const rows = await many(`SELECT ${ORDER_COLS}, ${trovati} AS articoli_trovati ${JOINS} WHERE ${where.join(' AND ')} ORDER BY o.created_at DESC LIMIT 500`, P.values);
   res.json(rows.map(({ pdf, silva_payload, ...o }) => o));
 }));
 
@@ -205,6 +217,10 @@ async function approve(req, id) {
   // fase 3: trasmissione a Silva all'approvazione (regola del CEO) se l'automatismo è attivo nel connettore (chiave, push_orders e primo
   // invio concordato confermato); altrimenti resta "da trasmettere" con il pulsante nel dettaglio. Errori ritentabili: job orders:silva-push
   if (div.canale === 'SILVA') pushOrderToSilva(id, { actor: req.user.full_name }).catch((e) => console.warn('[orders] trasmissione Silva:', e.message));
+  // v0.99.75 · Amazon Business: l'ordine (questo, o il figlio <numero>-AMZ) parte verso la Ordering API solo con l'invio automatico acceso
+  // nel connettore; altrimenti resta "da inviare" con il pulsante nel dettaglio. Mai bloccante per l'approvazione.
+  const amzId = div.canale === 'AMAZON' ? id : div.figlio_amazon?.id;
+  if (amzId) inviaOrdineAmazon(amzId, { actor: req.user.full_name, userId: req.user.id }).catch((e) => console.warn('[orders] invio Amazon Business:', e.message));
   // PDF archiviato sull'ordine e inviato alla struttura
   const company = await companyInfo();
   const cats = await many('SELECT code, name FROM categories');
@@ -221,7 +237,7 @@ async function approve(req, id) {
   // l'ordine del Magazzino TD (questo, o il figlio della divisione) parte per email verso il magazzino interno
   const tdId = div.canale === 'TD' ? id : div.figlio?.id;
   if (tdId) { const t = tdId === id ? { full, pdf } : await pdfDi(tdId); await avvisaMagazzinoTd(t.full, { pdf: t.pdf, userId: req.user.id }); }
-  return { ok: true, status: 'APPROVATO', canale: div.canale, ordine_td: div.figlio };
+  return { ok: true, status: 'APPROVATO', canale: div.canale, ordine_td: div.figlio, ordine_amazon: div.figlio_amazon || null };
 }
 r.post('/:id/approve', requireRole(...OPS_ROLES), ah(async (req, res) => res.json(await approve(req, req.params.id))));
 

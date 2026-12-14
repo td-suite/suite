@@ -4,6 +4,8 @@ import { one, many } from '../db.js';
 import { ah, todayRome, getSetting, itDate } from '../lib/util.js';
 import { isOps, Params, requireRole, OPS_ROLES } from '../lib/access.js';
 import { pendingStockCounts } from '../lib/alerts.js';
+import { quadroConsumi, consumiXlsx } from '../lib/consumi.js';
+import { consumoTeorico } from '../lib/teorico.js';
 
 const r = Router();
 
@@ -45,6 +47,27 @@ r.get('/dashboard', ah(async (req, res) => {
     out.inTransit = await many(`SELECT o.id, o.number, o.status FROM orders o WHERE o.struttura_id=$1 AND o.status IN ('APPROVATO','PRESO_IN_CARICO','SPEDITO') ORDER BY o.approved_at`, [sid]);
   }
   res.json(out);
+}));
+
+// Statistiche dei consumi per articolo e per sede (v0.99.75). Area Operations: tutta la rete; una struttura: solo la propria.
+const filtriConsumi = (req) => ({ da: req.query.da, a: req.query.a, categoria: req.query.categoria || null, q: req.query.q || '', article_id: Number(req.query.article_id) || null,
+  struttura_id: isOps(req.user) ? (Number(req.query.struttura_id) || null) : req.user.struttura_id });
+r.get('/consumi', ah(async (req, res) => {
+  if (!isOps(req.user) && !req.user.struttura_id) return res.status(403).json({ error: 'Non autorizzato' });
+  const d = await quadroConsumi(filtriConsumi(req));
+  res.json({ ...d, categorie: await many('SELECT code, name FROM categories ORDER BY sort'), strutture: isOps(req.user) ? await many(`SELECT id, name, kind FROM strutture_v WHERE active AND NOT delivery_point ORDER BY name`) : [] });
+}));
+// Consumo teorico dagli esami contro consumo effettivo e giacenza inserita (v0.99.78)
+r.get('/consumo-teorico', ah(async (req, res) => {
+  if (!isOps(req.user) && !req.user.struttura_id) return res.status(403).json({ error: 'Non autorizzato' });
+  res.json(await consumoTeorico({ mese: req.query.mese || null, struttura_id: isOps(req.user) ? (Number(req.query.struttura_id) || null) : req.user.struttura_id }));
+}));
+r.get('/consumi.xlsx', ah(async (req, res) => {
+  if (!isOps(req.user) && !req.user.struttura_id) return res.status(403).json({ error: 'Non autorizzato' });
+  const d = await quadroConsumi(filtriConsumi(req));
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="consumi_${d.da}_${d.a}.xlsx"`);
+  res.send(await consumiXlsx(d));
 }));
 
 // Riepilogo scorte di tutta la rete (Area Operations)

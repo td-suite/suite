@@ -524,6 +524,7 @@ export async function pushOrderToSilva(orderId, { actor = 'sistema', manuale = f
   if (manuale && !primoInvioConfermato(c) && !conferma) throw bad('Primo invio a Silva: serve la conferma esplicita (la trasmissione crea un ordine reale in preparazione presso Silva)');
   const { o, s, lines } = await datiOrdineSilva(orderId);
   if (o.channel === 'TD') return { ok: false, skipped: 'ordine del Magazzino TD: articoli interni, non si trasmette a Silva' };
+  if (o.channel === 'AMAZON') return { ok: false, skipped: 'ordine Amazon Business: non si trasmette a Silva' };
   if (o.status !== 'APPROVATO') return { ok: false, skipped: `ordine ${o.status}: si trasmette solo un ordine approvato non ancora preso in carico` };
   if (o.silva_send_status === 'INVIATO') return { ok: true, gia: true, stato: 'INVIATO', message: `già ricevuto da Silva${o.silva_reference ? ` (rif. ${o.silva_reference})` : ''}: l'invio è concluso` };
   if (o.silva_error_code === 'immutable_order') {

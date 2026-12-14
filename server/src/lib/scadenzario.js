@@ -546,6 +546,18 @@ export const FONTI = [
     },
   },
   {
+    // v0.99.78: fatture dei fornitori registrate in Ordini e Magazzino, non ancora pagate, alla loro scadenza (riscontro a tre vie)
+    key: 'orders_fatture', modulo: 'orders', nome: 'Ordini e Magazzino · fatture dei fornitori', area: 'FINANCE',
+    campi: 'orders.supplier_invoices non pagate né annullate: due_date, totale (IVA inclusa), stato del riscontro con ordine ed entrata merci, fornitore (suppliers)',
+    async leggi({ da, a, db }) {
+      const rows = await db.many(`SELECT i.id, i.number, i.due_date::text AS scadenza, i.total::float AS totale, i.status, f.name AS fornitore FROM supplier_invoices i JOIN suppliers f ON f.id = i.supplier_id
+          WHERE i.status IN ('DA_RISCONTRARE','CONFORME','DIFFORME','APPROVATA') AND i.due_date IS NOT NULL AND i.due_date BETWEEN $1::date AND $2::date`, [da, a]);
+      const STATO = { DA_RISCONTRARE: 'da riscontrare', CONFORME: 'conforme, da approvare al pagamento', DIFFORME: 'non coincide con ordine ed entrata', APPROVATA: 'approvata al pagamento' };
+      return rows.map((i) => ({ chiave: `fattura:${i.id}`, data: i.scadenza, tipo: 'Fattura fornitore', titolo: `Fattura ${i.number} di ${i.fornitore}: ${STATO[i.status]}`, oggetto: i.fornitore, importo: i.totale,
+        gravita: i.status === 'DIFFORME' ? 'ALTA' : 'MEDIA', link: `/orders/fatture?fattura=${i.id}`, responsabile: 'Area Operations' }));
+    },
+  },
+  {
     key: 'room', modulo: 'room', nome: 'Room Planning · professionisti', area: 'RETAIL_FLOW',
     campi: 'room.professionista_docs.scadenza (ultimo documento per tipo), person_ext.dati.assicurazione.scadenza (polizza RC), person_ext.dati.contratto.al (fine collaborazione); persone attive',
     async leggi({ da, a, db }) {

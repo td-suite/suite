@@ -1,16 +1,30 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useAuth, isOps } from '../auth.jsx';
-import { useApi, Loading, Card, Kpi, StatusBadge, Badge, Icon } from '../components/ui.jsx';
+import { useApi, Loading, Card, Kpi, StatusBadge, Badge, Icon, ErrorBox, useToast } from '../components/ui.jsx';
 import { itDateTime, monthLabel, STATUS, KIND, today } from '../format.js';
-import { BASE } from '../api.js';
+import { api, BASE } from '../api.js';
 
 export default function Dashboard() {
   const { user } = useAuth();
   const ops = isOps(user);
   const nav = useNavigate();
-  const { data: d } = useApi('/stats/dashboard');
+  const { data: d, reload } = useApi('/stats/dashboard');
+  const toast = useToast();
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  // v0.99.75 · pulizia dell'elenco: un ordine annullato si può eliminare da qui (Area Operations), uno alla volta o tutti insieme
+  const elimina = async (e, ordini) => {
+    e.stopPropagation(); setErr(null);
+    if (!window.confirm(ordini.length === 1 ? `Eliminare definitivamente l'ordine annullato ${ordini[0].number}? Sparisce dall'elenco, dall'archivio e dalle statistiche; l'operazione non si annulla.` : `Eliminare definitivamente i ${ordini.length} ordini annullati dell'elenco (${ordini.map((o) => o.number).join(', ')})? Spariscono dall'archivio e dalle statistiche; l'operazione non si annulla.`)) return;
+    setBusy(true); let fatti = 0; const falliti = [];
+    for (const o of ordini) { try { await api.del(`/orders/${o.id}`); fatti++; } catch (x) { falliti.push(x.message || String(x)); } }
+    setBusy(false);
+    if (fatti) toast(fatti === 1 ? 'Ordine annullato eliminato' : `${fatti} ordini annullati eliminati`);
+    if (falliti.length) setErr(new Error(falliti.join(' · ')));
+    reload();
+  };
   if (!d) return <div className="page"><Loading /></div>;
   const n = (s) => d.byStatus.find((x) => x.status === s)?.n || 0;
   const urgent = d.byStatus.reduce((s, x) => s + x.urgent, 0);
@@ -45,10 +59,11 @@ export default function Dashboard() {
           {!ops && d.stockCount && d.stockCount.status !== 'CONFERMATO' && day > d.stockCount.deadline - 4 && (
             <div className="alert err" style={{ marginBottom: 16 }}><Icon name="alert" size={18} /><div>Giacenza di {monthLabel(d.stockCount.month)} da {d.stockCount.status === 'BOZZA' ? 'completare e confermare' : 'inserire'} entro il giorno {d.stockCount.deadline}. <Link to={`${BASE}/giacenze`}>Apri la giacenza</Link></div></div>
           )}
-          <Card title="Ultimi movimenti" flush>
+          <ErrorBox error={err} />
+          <Card title="Ultimi movimenti" flush actions={ops && d.recent.filter((o) => o.status === 'ANNULLATO').length > 1 && <button className="btn sm ghost" disabled={busy} onClick={(e) => elimina(e, d.recent.filter((o) => o.status === 'ANNULLATO'))}><Icon name="trash" size={14} />Elimina gli annullati ({d.recent.filter((o) => o.status === 'ANNULLATO').length})</button>}>
             <div className="table-wrap"><table className="t">
-              <thead><tr><th>Ordine</th>{ops && <th>Struttura</th>}<th>Stato</th><th className="num">Confezioni</th><th>Aggiornato</th></tr></thead>
-              <tbody>{d.recent.map((o) => <tr key={o.id} className="click" onClick={() => nav(`${BASE}/ordini/${o.id}`)}><td><span className="mono strong">{o.number}</span>{o.urgent && <> <Badge tone="red">Urgente</Badge></>}{o.anomalies > 0 && <> <Badge tone="mauve">{o.anomalies} scostamenti</Badge></>}</td>{ops && <td>{o.struttura_name}<div className="small muted">{KIND[o.kind]}</div></td>}<td><StatusBadge status={o.status} /></td><td className="num">{o.packs_total}</td><td className="small muted">{itDateTime(o.updated_at)}</td></tr>)}</tbody>
+              <thead><tr><th>Ordine</th>{ops && <th>Struttura</th>}<th>Stato</th><th className="num">Confezioni</th><th>Aggiornato</th>{ops && <th />}</tr></thead>
+              <tbody>{d.recent.map((o) => <tr key={o.id} className="click" onClick={() => nav(`${BASE}/ordini/${o.id}`)}><td><span className="mono strong">{o.number}</span>{o.urgent && <> <Badge tone="red">Urgente</Badge></>}{o.anomalies > 0 && <> <Badge tone="mauve">{o.anomalies} scostamenti</Badge></>}</td>{ops && <td>{o.struttura_name}<div className="small muted">{KIND[o.kind]}</div></td>}<td><StatusBadge status={o.status} /></td><td className="num">{o.packs_total}</td><td className="small muted">{itDateTime(o.updated_at)}</td>{ops && <td className="num">{o.status === 'ANNULLATO' && <button className="iconbtn" disabled={busy} title="Elimina l'ordine annullato" aria-label={`Elimina l'ordine annullato ${o.number}`} onClick={(e) => elimina(e, [o])}><Icon name="trash" size={16} /></button>}</td>}</tr>)}</tbody>
             </table></div>
             {!d.recent.length && <div className="empty">Nessun ordine ancora</div>}
           </Card>

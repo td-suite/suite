@@ -20,41 +20,50 @@ export const giacenzaTdPerArticolo = async () => new Map((await many(`SELECT a.i
 export const emailMagazzinoTd = async () => String((await getSetting('td_warehouse_email', EMAIL_PREDEFINITA)) || EMAIL_PREDEFINITA).trim();
 
 /**
- * Regola pura della divisione: righe { id, source, qty } → { canale: 'SILVA' | 'TD' | 'MISTO', td: [id delle righe TD] }.
- * Contano le sole righe con quantità approvata; senza righe TD con quantità l'ordine resta a Silva.
+ * Regola pura della divisione: righe { id, source, qty } → { canale: 'SILVA' | 'TD' | 'AMAZON' | 'MISTO', td: [id delle righe TD],
+ * amazon: [id delle righe Amazon Business], principale: canale che resta all'ordine di partenza }.
+ * Contano le sole righe con quantità approvata; senza righe TD o Amazon con quantità l'ordine resta a Silva. In un ordine misto la
+ * parte Silva resta all'ordine di partenza; senza parte Silva resta la parte TD e gli articoli Amazon passano al figlio (v0.99.75).
  */
 export function canaleOrdine(righe) {
+  const tipo = (r) => (r.source === 'TD' ? 'TD' : r.source === 'AMAZON' ? 'AMAZON' : 'SILVA');
   const piene = righe.filter((r) => Number(r.qty) > 0);
-  const td = piene.filter((r) => r.source === 'TD');
-  if (!td.length) return { canale: 'SILVA', td: [] };
-  if (td.length === piene.length) return { canale: 'TD', td: righe.filter((r) => r.source === 'TD').map((r) => r.id) };
-  return { canale: 'MISTO', td: righe.filter((r) => r.source === 'TD').map((r) => r.id) };
+  const presenti = new Set(piene.map(tipo));
+  const ids = (t) => (presenti.has(t) ? righe.filter((r) => tipo(r) === t).map((r) => r.id) : []);
+  const principale = presenti.has('SILVA') || !presenti.size ? 'SILVA' : presenti.has('TD') ? 'TD' : 'AMAZON';
+  return { canale: presenti.size > 1 ? 'MISTO' : principale, td: ids('TD'), amazon: ids('AMAZON'), principale };
 }
 
 /**
- * All'approvazione: assegna il canale all'ordine e, se misto, sposta le righe TD in un ordine figlio già approvato.
- * Ritorna { canale: 'SILVA' | 'TD', figlio: { id, number } | null } dove canale è quello dell'ordine di partenza.
+ * All'approvazione: assegna il canale all'ordine e, se misto, sposta le righe TD e le righe Amazon Business in ordini figli già
+ * approvati (<numero>-TD, <numero>-AMZ). Ritorna { canale: 'SILVA' | 'TD' | 'AMAZON' (quello dell'ordine di partenza),
+ * figlio: { id, number } | null (Magazzino TD), figlio_amazon: { id, number } | null }.
  */
 export async function dividiPerMagazzino(orderId, userId = null) {
   return tx(async (c) => {
     const o = (await c.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [orderId])).rows[0];
     if (!o) throw notFound();
-    if (o.channel === 'TD' || o.parent_order_id) return { canale: o.channel, figlio: null };
+    if (o.channel !== 'SILVA' || o.parent_order_id) return { canale: o.channel, figlio: null, figlio_amazon: null };
     const righe = (await c.query(`SELECT l.id, a.source, coalesce(l.qty_approved, l.qty_requested, 0) AS qty FROM order_lines l JOIN articles a ON a.id=l.article_id WHERE l.order_id=$1`, [orderId])).rows;
     const d = canaleOrdine(righe);
-    if (d.canale === 'SILVA') return { canale: 'SILVA', figlio: null };
-    if (d.canale === 'TD') {
-      await c.query(`UPDATE orders SET channel='TD', updated_at=now() WHERE id=$1`, [orderId]);
-      await c.query('INSERT INTO order_events (order_id, user_id, event) VALUES ($1,$2,$3)', [orderId, userId, 'Ordine del Magazzino TD: articoli interni, non si trasmette a Silva']);
-      return { canale: 'TD', figlio: null };
+    const NOME = { TD: 'Magazzino TD', AMAZON: 'Amazon Business' };
+    if (d.principale !== 'SILVA') {
+      await c.query(`UPDATE orders SET channel=$2, updated_at=now() WHERE id=$1`, [orderId, d.principale]);
+      await c.query('INSERT INTO order_events (order_id, user_id, event) VALUES ($1,$2,$3)', [orderId, userId, d.principale === 'TD' ? 'Ordine del Magazzino TD: articoli interni, non si trasmette a Silva' : 'Ordine Amazon Business: spese minute e cancelleria, non si trasmette a Silva']);
     }
-    const number = `${o.number}-TD`;
-    const figlio = (await c.query(`INSERT INTO orders (number, struttura_id, kind, origin, status, urgent, urgent_reason, notes, client_ref, requested_by, delivery_site_id, approved_by, approved_at, submitted_at, ops_notes, channel, parent_order_id)
-      SELECT $2, struttura_id, kind, origin, status, urgent, urgent_reason, notes, client_ref, requested_by, delivery_site_id, approved_by, approved_at, submitted_at, ops_notes, 'TD', id FROM orders WHERE id=$1 RETURNING id`, [orderId, number])).rows[0];
-    await c.query('UPDATE order_lines SET order_id=$2 WHERE order_id=$1 AND id = ANY($3::int[])', [orderId, figlio.id, d.td]);
-    await c.query('INSERT INTO order_events (order_id, user_id, event, data) VALUES ($1,$2,$3,$4)', [orderId, userId, `Ordine diviso: ${d.td.length} ${d.td.length === 1 ? 'articolo interno passa' : 'articoli interni passano'} all'ordine ${number} del Magazzino TD`, JSON.stringify({ figlio: figlio.id, number })]);
-    await c.query('INSERT INTO order_events (order_id, user_id, event, data) VALUES ($1,$2,$3,$4)', [figlio.id, userId, `Creato dalla divisione dell'ordine ${o.number}: articoli del Magazzino TD, approvato`, JSON.stringify({ origine: orderId, number: o.number })]);
-    return { canale: 'SILVA', figlio: { id: figlio.id, number } };
+    const figli = {};
+    for (const [canale, suffisso, ids] of [['TD', 'TD', d.td], ['AMAZON', 'AMZ', d.amazon]]) {
+      if (canale === d.principale || !ids.length) continue;
+      const number = `${o.number}-${suffisso}`;
+      const figlio = (await c.query(`INSERT INTO orders (number, struttura_id, kind, origin, status, urgent, urgent_reason, notes, client_ref, requested_by, delivery_site_id, approved_by, approved_at, submitted_at, ops_notes, channel, parent_order_id)
+        SELECT $2, struttura_id, kind, origin, status, urgent, urgent_reason, notes, client_ref, requested_by, delivery_site_id, approved_by, approved_at, submitted_at, ops_notes, $3, id FROM orders WHERE id=$1 RETURNING id`, [orderId, number, canale])).rows[0];
+      await c.query('UPDATE order_lines SET order_id=$2 WHERE order_id=$1 AND id = ANY($3::int[])', [orderId, figlio.id, ids]);
+      const testo = canale === 'TD' ? `${ids.length} ${ids.length === 1 ? 'articolo interno passa' : 'articoli interni passano'} all'ordine ${number} del Magazzino TD` : `${ids.length} ${ids.length === 1 ? 'articolo passa' : 'articoli passano'} all'ordine ${number} per Amazon Business`;
+      await c.query('INSERT INTO order_events (order_id, user_id, event, data) VALUES ($1,$2,$3,$4)', [orderId, userId, `Ordine diviso: ${testo}`, JSON.stringify({ figlio: figlio.id, number })]);
+      await c.query('INSERT INTO order_events (order_id, user_id, event, data) VALUES ($1,$2,$3,$4)', [figlio.id, userId, `Creato dalla divisione dell'ordine ${o.number}: articoli ${canale === 'TD' ? 'del Magazzino TD' : 'di Amazon Business'}, approvato`, JSON.stringify({ origine: orderId, number: o.number })]);
+      figli[canale] = { id: figlio.id, number };
+    }
+    return { canale: d.principale, figlio: figli.TD || null, figlio_amazon: figli.AMAZON || null };
   });
 }
 

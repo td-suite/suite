@@ -24,6 +24,7 @@ const Notifiche = lazy(() => import('./pages/Notifiche.jsx'));
 const Admin = lazy(() => import('./pages/admin/Admin.jsx'));
 const ModuleFrame = lazy(() => import('./components/ModuleFrame.jsx'));
 const FormB2B = lazy(() => import('./pages/FormB2B.jsx'));
+const OffertaFornitore = lazy(() => import('./pages/OffertaFornitore.jsx'));
 
 class ErrorBoundary extends React.Component {
   constructor(p) { super(p); this.state = { error: null }; }
@@ -46,6 +47,8 @@ function Gate() {
   // Informativa IA: pagina pubblica, prima di ogni controllo (si apre anche senza login e durante la presa d'atto)
   if (loc.pathname === '/informativa-ia') return <Suspense fallback={<Splash />}><InformativaIA /></Suspense>;
   // Form online del Business Hub per i clienti (processo Service): pubblica, con il token nel collegamento, senza login
+  // pagina di offerta dei fornitori per le indagini di mercato: pubblica, con collegamento personale (v0.99.78)
+  if (loc.pathname.startsWith('/offerta/')) return <Suspense fallback={<Splash />}><Routes><Route path="/offerta/:token" element={<OffertaFornitore />} /></Routes></Suspense>;
   if (loc.pathname.startsWith('/b2b/')) return <Suspense fallback={<Splash />}><Routes><Route path="/b2b/:token" element={<FormB2B />} /></Routes></Suspense>;
   if (loading) return <Splash />;
   if (totpRequired) return <Totp />;

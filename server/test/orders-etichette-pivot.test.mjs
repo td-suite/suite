@@ -64,7 +64,13 @@ describe('Magazzino Esterno unico: niente "Catalogo articoli" nel menu, redirect
     const meta = (await import(path.join(WEB, 'meta.js'))).default;
     const L = await import(path.join(WEB, 'lib', 'magazzino.js'));
     assert.ok(!meta.nav.some((v) => v.to === 'articoli'), 'Catalogo articoli tolto dal menu');
-    assert.equal(meta.nav.filter((v) => v.to === 'magazzino').length, 1);
+    // v0.99.76: menu a gruppi. Il Magazzino Esterno è una scheda del gruppo Giacenze (una sola) e tiene accesa la voce del gruppo
+    const G = await import(path.join(WEB, 'lib', 'gruppi.js'));
+    assert.equal(Object.values(G.GRUPPI).flatMap((g) => g.schede).filter(([p]) => p === 'magazzino').length, 1);
+    assert.ok(meta.nav.find((v) => v.to === 'giacenze-uniche').match.includes('magazzino'));
+    // ogni pagina sta in un solo gruppo e ogni gruppo ha la sua voce di menu
+    const tutte = Object.values(G.GRUPPI).flatMap((g) => g.schede.map(([p]) => p)); assert.equal(new Set(tutte).size, tutte.length);
+    for (const g of Object.keys(G.GRUPPI)) assert.ok(meta.nav.some((v) => v.match && G.percorsi(g).every((p) => v.match.includes(p))), g);
     assert.equal(L.REDIRECT_ARTICOLI, 'magazzino?scheda=articoli');
     assert.deepEqual(L.SCHEDE_MAGAZZINO.map((s) => s.label), ['Giacenze Silva', 'Articoli ordinabili']);
     assert.equal(L.schedaMagazzino('scheda=articoli&articolo=4'), 'articoli');
@@ -72,7 +78,7 @@ describe('Magazzino Esterno unico: niente "Catalogo articoli" nel menu, redirect
     assert.equal(L.linkArticolo(42), 'magazzino?scheda=articoli&articolo=42');
     const idx = fs.readFileSync(path.join(WEB, 'index.jsx'), 'utf8');
     assert.match(idx, /<Route path="articoli" element=\{ops \? <Navigate to=\{`\$\{BASE\}\/\$\{REDIRECT_ARTICOLI\}`\} replace \/>/);
-    assert.match(idx, /<Route path="magazzino" element=\{ops \? <MagazzinoCentrale \/>/);
+    assert.match(idx, /<Route path="magazzino" element=\{<Gruppo g="giacenze">\{ops \? <MagazzinoCentrale \/>/);
   });
 });
 

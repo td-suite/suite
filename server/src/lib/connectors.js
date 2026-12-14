@@ -9,12 +9,12 @@ import { q, one, many } from '../db.js';
 import { encrypt, decrypt } from './secrets.js';
 import { config } from '../config.js';
 
-export const CONNECTOR_KINDS = ['STUDIOLAB', 'GIPO', 'TUOTEMPO', 'SILVA', 'OPENAPI', 'GOOGLE'];
+export const CONNECTOR_KINDS = ['STUDIOLAB', 'GIPO', 'TUOTEMPO', 'SILVA', 'OPENAPI', 'GOOGLE', 'AMAZON'];
 export const AUTH_KINDS = ['API_KEY', 'BASIC', 'OAUTH2', 'NONE', 'CLIENT_JWT'];
 
 const env = process.env;
-const DEFAULT_BASE_URL = { STUDIOLAB: 'https://servicenet.toscanadiagnostica.it/API', TUOTEMPO: 'https://app.tuotempo.com/api/v3', GIPO: null, SILVA: 'https://silva.cloud/portaleordini', OPENAPI: 'https://company.openapi.com', GOOGLE: 'https://places.googleapis.com' };
-const DEFAULT_NAME = { STUDIOLAB: 'StudioLAB ServiceNET (CB Sistemi)', GIPO: 'GIPO (Docplanner)', TUOTEMPO: 'TuoTempo (Docplanner)', SILVA: 'Silva Group (magazzino)', OPENAPI: 'Openapi Company (registro imprese)', GOOGLE: 'Google Places' };
+const DEFAULT_BASE_URL = { STUDIOLAB: 'https://servicenet.toscanadiagnostica.it/API', TUOTEMPO: 'https://app.tuotempo.com/api/v3', GIPO: null, SILVA: 'https://silva.cloud/portaleordini', OPENAPI: 'https://company.openapi.com', GOOGLE: 'https://places.googleapis.com', AMAZON: 'https://eu.business-api.amazon.com' };
+const DEFAULT_NAME = { STUDIOLAB: 'StudioLAB ServiceNET (CB Sistemi)', GIPO: 'GIPO (Docplanner)', TUOTEMPO: 'TuoTempo (Docplanner)', SILVA: 'Silva Group (magazzino)', OPENAPI: 'Openapi Company (registro imprese)', GOOGLE: 'Google Places', AMAZON: 'Amazon Business (Ordering API)' };
 
 // Ripiego sulle variabili d'ambiente dei moduli di origine (nc: LIS_*, orders: STUDIOLAB_* e SILVA_*)
 function envFallback(kind) {
@@ -294,6 +294,12 @@ export async function testConnector(kind) {
       const r = await stimaRegistro({ province: ['PO'], codici: ['8710'] });
       endpoint = `${String(c.base_url || DEFAULT_BASE_URL.OPENAPI).replace(/\/+$/, '')}/IT-search?dryRun=1`;
       out = { ok: true, message: `Connessione riuscita${/test\./.test(String(c.base_url)) ? ' (ambiente di prova di Openapi)' : ''}: ${r.righe[0]?.testo || 'risposta ricevuta'}` };
+    } else if (kind === 'AMAZON') {
+      // Amazon Business: la prova chiede un token a Login with Amazon con il refresh token (nessun ordine, nessuna spesa)
+      const { tokenAmazon, tokenUrlAmazon } = await import('../modules/orders/lib/amazonBusiness.js');
+      endpoint = tokenUrlAmazon(c);
+      await tokenAmazon(c, { forza: true });
+      out = { ok: true, message: `Connessione riuscita: Login with Amazon ha rilasciato il token. Regione ${c.settings.region || 'IT'}, ${c.settings.trial_mode === false || String(c.settings.trial_mode) === 'false' ? 'ordini REALI' : 'modalità di prova (nessun ordine creato)'}` };
     } else if (kind === 'GOOGLE') {
       if (!c.credentials.api_key) throw new Error('Chiave Google non impostata');
       const { cercaGoogle } = await import('../modules/business/lib/scouting/google.js');

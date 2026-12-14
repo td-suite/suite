@@ -88,6 +88,7 @@ export default function ValoreMagazzino() {
           <div className="lbl">Totale dei tre magazzini · provvisorio</div>
           <div className="val">{eur(T.totale.valore)}</div>
           <div className="foot">{num(T.totale.articoli)} articoli con giacenza{T.totale.senza_prezzo > 0 ? ` · ${T.totale.senza_prezzo} non valorizzati` : ''}</div>
+          {data.iva_indetraibile > 0 && <div className="foot">IVA indetraibile su queste giacenze: {eur(data.iva_indetraibile)} (prestazioni esenti: è costo). Il valore qui sopra e le chiusure sono al netto dell'IVA.</div>}
           <div className="foot">{valida ? `Ultima chiusura: ${eur(valida.totals.totale.valore)} al ${itDate(valida.closing_date)}` : 'Nessuna chiusura registrata'}</div>
         </div>
       </div>

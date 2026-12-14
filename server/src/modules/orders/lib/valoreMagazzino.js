@@ -22,7 +22,7 @@ const SQL_RIGHE = `
   SELECT 'ESTERNO' AS warehouse, NULL::text AS section, a.id AS article_id, coalesce(a.silva_code, a.code) AS code, a.name, a.supplier, coalesce(nullif(g.unit, ''), a.unit) AS unit,
          g.qty::numeric AS qty, a.unit_price, a.price_verified, a.price_source
     FROM articles a JOIN (SELECT article_id, sum(qty) AS qty, max(unit) AS unit FROM warehouse_stock WHERE current GROUP BY article_id) g ON g.article_id = a.id
-   WHERE a.source NOT IN ('TD', 'LAB') AND g.qty > 0
+   WHERE a.source NOT IN ('TD', 'LAB', 'AMAZON') AND g.qty > 0
   UNION ALL
   SELECT 'TD', NULL, a.id, a.code, a.name, a.supplier, coalesce(nullif(a.pack_label, ''), 'confezione'), g.qty::numeric, a.unit_price, a.price_verified, a.price_source
     FROM articles a JOIN (SELECT article_id, sum(qty) AS qty FROM td_stock_movements GROUP BY article_id) g ON g.article_id = a.id

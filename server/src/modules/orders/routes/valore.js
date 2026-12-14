@@ -1,6 +1,7 @@
 // Valore di magazzino (v0.99.40): i tre magazzini con il loro valore, l'aggiornamento a richiesta del Magazzino Esterno, i prezzi e le
 // chiusure che vanno a bilancio. Montate sotto /api/orders/valore. Lettura e aggiornamento dell'Esterno: Area Operations.
 // Prezzi e chiusure: solo il super amministratore.
+import { one as one_ } from '../db.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -15,7 +16,10 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 const xlsx = (res, nome, buf) => { res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="${nome}"`); res.send(Buffer.from(buf)); };
 const vero = (v) => v === true || v === '1' || v === 'true';
 
-r.get('/', ah(async (_req, res) => { res.json({ ...(await quadro()), silva: await statoCatalogo() }); }));
+// v0.99.78 · IVA indetraibile (prestazioni esenti ex art. 10: l'IVA sugli acquisti è costo). Calcolata sulle stesse giacenze e sugli
+// stessi prezzi del quadro, con l'aliquota dell'articolo; è un dato in più, le chiusure non cambiano.
+const ivaIndetraibile = async () => Number((await one_(`SELECT coalesce(round(sum(g.qty * a.unit_price * a.vat_rate / 100), 2), 0) AS iva FROM giacenze_v g JOIN articles a ON a.id=g.article_id WHERE g.kind IN ('ESTERNO','TD','LAB') AND g.qty > 0 AND a.unit_price IS NOT NULL`)).iva);
+r.get('/', ah(async (_req, res) => { res.json({ ...(await quadro()), iva_indetraibile: await ivaIndetraibile(), silva: await statoCatalogo() }); }));
 r.get('/prospetto.xlsx', ah(async (_req, res) => xlsx(res, `${todayRome()}_valore-magazzino_provvisorio.xlsx`, await prospettoVivo())));
 
 // Magazzino Esterno al bisogno: fotografia completa letta adesso dall'API Silva (non le sole modifiche)
