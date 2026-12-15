@@ -7,7 +7,7 @@ import { Params, siteScope, assertSite, isAdmin, requireRole, REVIEW_ROLES, canC
 import { BANKNOTES, COINS, DENOMS, dkey, CIRCUITS, computeTotals, STATUS_LABEL } from '../lib/cash.js';
 import multer from 'multer';
 import { pdfText } from '../lib/pdftext.js';
-import { extractCashFigures } from '../lib/gestionale.js';
+import { extractCashFigures, nettoAnalitico } from '../lib/gestionale.js';
 import { buildSlipPdf } from '../pdf/distinta.js';
 import { buildCustodyPdf } from '../pdf/custodia.js';
 import crypto from 'node:crypto';
@@ -398,7 +398,23 @@ r.post('/:id/system-pdf', countOnly, upload.single('file'), ah(async (req, res) 
     text = await pdfText(req.file.buffer);
   } catch { throw bad('PDF non leggibile'); }
   text = text.replace(/^-- \d+ of \d+ --$/gm, '');
-  const extracted = extractCashFigures(text);
+  let extracted = extractCashFigures(text);
+  // v0.99.82: seconda chiusura del giorno nella stessa sede con il tabulato dell'intera giornata: si tolgono i documenti già
+  // presenti nel tabulato delle chiusure create prima di questa (letti dal loro PDF archiviato, se non hanno l'elenco salvato)
+  if (extracted.format === 'analitico_fatturazione' && extracted.docs?.length) {
+    const prima = await many(`SELECT r.id, r.system_extracted, r.system_pdf, u.full_name AS operatore FROM cash_reports r LEFT JOIN users_v u ON u.id = coalesce(r.operator_id, r.created_by)
+       WHERE r.site_id=$1 AND r.report_date=$2 AND r.id < $3 AND r.system_pdf IS NOT NULL ORDER BY r.id`, [rep.site_id, rep.report_date, rep.id]);
+    const gia = new Map();
+    for (const p of prima) {
+      let ex = p.system_extracted; if (typeof ex === 'string') { try { ex = JSON.parse(ex); } catch { ex = null; } }
+      if (ex?.format === 'analitico_fatturazione' && !Array.isArray(ex.docs)) { try { ex = extractCashFigures((await pdfText(p.system_pdf)).replace(/^-- \d+ of \d+ --$/gm, '')); } catch { ex = null; } }
+      if (ex?.format !== 'analitico_fatturazione') continue;
+      // della chiusura precedente contano i documenti che le sono rimasti (se anche lei ne aveva tolti, quelli sono di un'altra ancora)
+      const suoi = new Set(ex.tolti?.numeri || []);
+      for (const d of ex.docs || []) if (!suoi.has(String(d.n)) && !gia.has(String(d.n))) gia.set(String(d.n), { tot: d.tot, report_id: p.id, operatore: p.operatore });
+    }
+    extracted = nettoAnalitico(extracted, gia);
+  }
   await q(`UPDATE cash_reports SET system_pdf=$2, system_pdf_name=$3, system_pdf_at=now(), system_extracted=$4, updated_at=now() WHERE id=$1`,
     [rep.id, req.file.buffer, req.file.originalname, JSON.stringify(extracted)]);
   // tracciato riconosciuto: compila subito le sezioni del gestionale (contanti, POS, bonifici, totale); restano modificabili
@@ -413,7 +429,7 @@ r.post('/:id/system-pdf', countOnly, upload.single('file'), ah(async (req, res) 
   }
   // v0.99.66: bolli della giornata letti dalla riga "Totale bolli"
   if (!extracted.date_mismatch) await q('UPDATE cash_reports SET stamps_total=$2, stamps_source=$3 WHERE id=$1', [rep.id, extracted.stamps, extracted.stamps != null ? 'PDF' : 'NON_LETTO']);
-  await q(`INSERT INTO report_events (report_id, event, detail, user_id) VALUES ($1,'GESTIONALE',$2,$3)`, [rep.id, `Caricato ${req.file.originalname}${extracted.total != null ? `, totale letto ${eur(extracted.total)}` : ', importi non riconosciuti'}`, req.user.id]);
+  await q(`INSERT INTO report_events (report_id, event, detail, user_id) VALUES ($1,'GESTIONALE',$2,$3)`, [rep.id, `Caricato ${req.file.originalname}${extracted.total != null ? `, totale letto ${eur(extracted.total)}` : ', importi non riconosciuti'}${extracted.tolti ? `; tolti ${extracted.tolti.documenti} documenti della chiusura precedente per ${eur(extracted.tolti.totale)} (tabulato della giornata ${eur(extracted.giornata.totale)})` : ''}`, req.user.id]);
   await audit(req, 'REPORT_SYSTEM_PDF', 'report', rep.id, { file: req.file.originalname, extracted });
   res.json({ extracted, report: await fullReport(rep.id) });
 }));

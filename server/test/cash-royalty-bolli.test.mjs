@@ -130,6 +130,22 @@ describe('Tabulato "analitico fatturazione"', () => {
     assert.deepEqual(rigaAnalitico('09/12/2026 4113 I * STUDIO 3 4 1 0 0 0 0 2,00 2,00 82,00 0 82,00 0 0 0 N'), { numero: '4113', pag: 4, tot: 82, bollo: 2 });
     assert.equal(rigaAnalitico('Dalla data 14/12/2026 alla data 14/12/2026'), null);
   });
+  // v0.99.82 (CEO, 15/12/2026): la seconda chiusura del giorno carica il tabulato dell'intera giornata; si tolgono i documenti della prima
+  test('seconda chiusura: dal tabulato della giornata si tolgono i documenti della chiusura precedente', async () => {
+    const { extractCashFigures, nettoAnalitico } = await import('../src/modules/cash/lib/gestionale.js');
+    const t = (rr, n, tot, bolli) => `${testa}${rr.join('\n')}\nN. Documenti: ${n} 0 0 0 0 ${bolli} ${bolli} ${tot} 0 ${tot}\n`;
+    const mattina = extractCashFigures(t(righe.slice(0, 2), 2, '1214,00', '4,00'));
+    const giornata = extractCashFigures(t(righe, 4, '1336,00', '6,00'));
+    assert.deepEqual(mattina.docs.map((d) => d.n), ['4111', '4112']); assert.ok(!JSON.stringify(giornata.docs).includes('ROSSI'), 'nell\'elenco salvato non ci sono nomi');
+    const gia = new Map(mattina.docs.map((d) => [d.n, { tot: d.tot, report_id: 7, operatore: 'Operatore del mattino' }]));
+    const x = nettoAnalitico(giornata, gia);
+    assert.deepEqual([x.documents, x.cash, x.pos, x.transfer, x.total, x.stamps, x.warnings.length], [2, 82, 0, 40, 122, 2, 0]);
+    assert.deepEqual([x.giornata.documenti, x.giornata.totale, x.tolti.documenti, x.tolti.totale, x.tolti.numeri, x.tolti.da[0].report_id], [4, 1336, 2, 1214, ['4111', '4112'], 7]);
+    // nessun documento in comune: il tabulato resta com'è; importo diverso sullo stesso numero: avviso
+    assert.equal(nettoAnalitico(giornata, new Map([['9999', { tot: 1, report_id: 7 }]])), giornata);
+    const y = nettoAnalitico(giornata, new Map([['4111', { tot: 100, report_id: 7 }]]));
+    assert.equal(y.documents, 3); assert.match(y.warnings.join(' '), /documento 4111 .* importo diverso \(100,00 contro 112,00/);
+  });
   test('la stampa cassa di GIPO continua a essere letta come prima', async () => {
     const { extractCashFigures } = await import('../src/modules/cash/lib/gestionale.js');
     const x = extractCashFigures('Dal 06/10/2026 Al 06/10/2026\nTotale incassato 1.240,00 €\nTotali per modalità di pagamento\nContanti 240,00\nPOS 1.000,00\n');

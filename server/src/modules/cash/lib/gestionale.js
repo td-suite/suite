@@ -81,12 +81,13 @@ const numIt = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
 
 function parseAnalitico(lines, text) {
   if (!/analitico\s+fatturazione/i.test(text) && !lines.some((l) => /\bPag\.?\s*Caus\b.*\bTot\.?\s*Doc/i.test(l))) return null;
-  const out = { format: 'analitico_fatturazione', total: 0, cash: 0, pos: 0, transfer: 0, other: 0, stamps: 0, documents: 0, lines: {}, modes: [], warnings: [] };
+  const out = { format: 'analitico_fatturazione', total: 0, cash: 0, pos: 0, transfer: 0, other: 0, stamps: 0, documents: 0, lines: {}, modes: [], warnings: [], docs: [] };
   const per = new Map();
   for (const l of lines) {
     const m = rigaAnalitico(l);
     if (!m) continue;
     const { pag, tot, bollo } = m;
+    out.docs.push({ n: m.numero, pag, tot, bollo });   // v0.99.82: solo numero, codice di pagamento e importi, mai il nome
     const [kind, label] = PAG_ANALITICO[pag] || ['other', `Pag. ${pag} (non previsto)`];
     out[kind] = r2(out[kind] + tot); out.total = r2(out.total + tot); out.stamps = r2(out.stamps + bollo); out.documents++;
     const k = per.get(pag) || { label: `${label} · Pag. ${pag}`, kind, amount: 0, n: 0 };
@@ -147,5 +148,34 @@ export function extractCashFigures(text) {
   const al = String(text || '').match(/\bal\s+(\d{2})[/.-](\d{2})[/.-](\d{4})/i);
   if (al) out.date_to = `${al[3]}-${al[2]}-${al[1]}`;
   out.confidence = out.format === 'stampa_cassa' ? 1 : ['total', 'cash', 'pos', 'transfer'].filter((k) => out[k] != null).length / 4;
+  return out;
+}
+
+// v0.99.82 (CEO, 15/12/2026) · Due chiusure nello stesso giorno e nella stessa sede. Il software di accettazione stampa il tabulato
+// dell'intera giornata: il secondo operatore carica il file autentico e la Suite toglie i documenti già presenti nel tabulato della
+// chiusura precedente (per numero di documento). I controlli sul tabulato (numero dei documenti, totale dichiarato) restano sul file
+// intero; gli importi attesi del rendiconto sono quelli dei soli documenti rimasti.
+// gia = Map(numero documento -> { tot, report_id, operatore }).
+export function nettoAnalitico(x, gia) {
+  if (!x || x.format !== 'analitico_fatturazione' || !Array.isArray(x.docs) || !gia?.size) return x;
+  const tolti = x.docs.filter((d) => gia.has(String(d.n)));
+  if (!tolti.length) return x;
+  const out = { ...x, total: 0, cash: 0, pos: 0, transfer: 0, other: 0, stamps: 0, documents: 0, warnings: [...(x.warnings || [])] };
+  const per = new Map();
+  for (const d of x.docs) {
+    if (gia.has(String(d.n))) continue;
+    const [kind, label] = PAG_ANALITICO[d.pag] || ['other', `Pag. ${d.pag} (non previsto)`];
+    out[kind] = r2(out[kind] + d.tot); out.total = r2(out.total + d.tot); out.stamps = r2(out.stamps + d.bollo); out.documents++;
+    const k = per.get(d.pag) || { label: `${label} · Pag. ${d.pag}`, kind, amount: 0, n: 0 };
+    k.amount = r2(k.amount + d.tot); k.n++; per.set(d.pag, k);
+  }
+  out.modes = [...per.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  const diversi = tolti.filter((d) => Math.abs(Number(gia.get(String(d.n)).tot) - d.tot) > 0.005);
+  for (const d of diversi) out.warnings.push(`Il documento ${d.n} è nella chiusura precedente con un importo diverso (${Number(gia.get(String(d.n)).tot).toFixed(2).replace('.', ',')} contro ${d.tot.toFixed(2).replace('.', ',')} euro)`);
+  if (x.other && !out.other) out.warnings = out.warnings.filter((w) => !/codice di pagamento non previsto/.test(w));
+  const chi = new Map(); for (const d of tolti) { const g = gia.get(String(d.n)); const k = g.report_id; const c = chi.get(k) || { report_id: k, operatore: g.operatore || null, documenti: 0, totale: 0 }; c.documenti++; c.totale = r2(c.totale + d.tot); chi.set(k, c); }
+  out.giornata = { documenti: x.documents, totale: x.total, bolli: x.stamps };
+  out.tolti = { documenti: tolti.length, totale: r2(tolti.reduce((t, d) => t + d.tot, 0)), bolli: r2(tolti.reduce((t, d) => t + d.bollo, 0)), numeri: tolti.map((d) => String(d.n)), da: [...chi.values()] };
+  out.confidence = out.warnings.length ? 0.5 : 1;
   return out;
 }
