@@ -54,7 +54,7 @@ Il profilo stabilisce che cosa ciascuno vede e può fare nel widget. Lo assegna 
 - **Super amministratore**: Tutta la filiera, impostazioni, annullamento e riapertura di una giacenza.
 - **Area Operations**: Tutto il ciclo: proposte di riordino, approvazione, ordini e ordini d'acquisto, indagini di mercato, entrate merci, bolle e fatture dei fornitori, giacenze, inventari, fornitori e listini.
 - **Laboratorio e Sede**: Ordini della propria struttura, carico, scarico e giacenza mensile.
-- **Cliente**: Nuovo ordine dal catalogo, I miei ordini, materiale ricevuto, difformità.
+- **Cliente**: Nuovo ordine dal catalogo, I miei ordini, difformità. Il cliente Service non tiene giacenza: ordina le quantità che gli servono e l'ordine si chiude alla consegna.
 
 === sezione
 ordine: 4
@@ -72,6 +72,8 @@ validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00 rev. 01
 **Fabbisogni e ordini.** Le proposte di riordino nascono dove la giacenza, contando ciò che è già in arrivo, è sotto la scorta minima; la quantità riporta alla massima. Da una proposta nasce un ordine della struttura oppure un ordine d'acquisto al fornitore. L'approvazione è sempre di una persona dell'Area Operations. Gli ordini approvati partono verso il Magazzino Esterno (Silva), il Magazzino TD o Amazon Business secondo l'articolo. Gli ordini d'acquisto si inviano al fornitore per email, con il PDF, da ordini@toscanadiagnostica.it.
 
 **Entrate merci.** La struttura registra le quantità ricevute; per un ordine d'acquisto si indicano confezioni, lotto e scadenza e il magazzino si carica. Difformità raccoglie le differenze tra ordinato e ricevuto.
+
+**Uscite dal Magazzino TD e DDT.** Un articolo interno si carica con lotto e scadenza, anche alla creazione. Quando la merce di un ordine esce dal Magazzino TD la giacenza scala, partendo dal lotto che scade prima, e la Suite emette il documento di trasporto: numero progressivo dell'anno, mittente, destinatario, luogo di ritiro, luogo di consegna, causale, colli, articoli con lotto e scadenza. Il DDT è trasmesso al vettore per email con il PDF in allegato; la scheda DDT emessi li conserva e permette di ristamparli e di trasmetterli di nuovo.
 
 **Bolle di consegna.** Le bolle arrivano, in scansione o in fotografia, alla casella bolle@toscanadiagnostica.it, anche quelle che Silva scansiona per la merce che custodisce. La Suite le legge, le archivia e le confronta riga per riga con l'ordine d'acquisto e con la giacenza; la conferma registra l'entrata sull'ordine. Una bolla senza ordine d'acquisto resta in evidenza.
 

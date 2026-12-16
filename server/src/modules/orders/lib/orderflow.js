@@ -60,7 +60,7 @@ export async function markDelivered(order, { ddt, lines, userId, actor = 'Silva'
   // v0.99.14 · ordine del Magazzino TD: la consegna segue l'uscita (è l'uscita che scala la giacenza) e porta le quantità uscite
   if (order.channel === 'TD') {
     if (order.status !== 'SPEDITO') throw bad('Ordine del Magazzino TD: prima va registrata l\'uscita della merce (Magazzino TD › Ordini da evadere)');
-    if (!Array.isArray(lines) || !lines.length) lines = (await many(`SELECT a.code, -sum(m.qty)::int AS n FROM td_stock_movements m JOIN articles a ON a.id=m.article_id WHERE m.order_id=$1 AND m.kind='USCITA' GROUP BY a.code HAVING -sum(m.qty) > 0`, [order.id])).map((x) => ({ codiceArticolo: x.code, confezioni: x.n }));
+    if (!Array.isArray(lines) || !lines.length) lines = (await many(`SELECT a.code, m.lot, m.expiry::text AS expiry, -sum(m.qty)::int AS n FROM td_stock_movements m JOIN articles a ON a.id=m.article_id WHERE m.order_id=$1 AND m.kind='USCITA' GROUP BY a.code, m.lot, m.expiry HAVING -sum(m.qty) > 0 ORDER BY a.code, m.expiry NULLS LAST`, [order.id])).map((x) => ({ codiceArticolo: x.code, confezioni: x.n, lotto: x.lot, scadenza: x.expiry }));
     if (actor === 'Silva') actor = 'Magazzino TD';
   }
   const olines = await many(`SELECT l.id, l.article_id, l.qty_approved, a.code AS article_code, a.silva_code, a.gtin FROM order_lines l JOIN articles a ON a.id=l.article_id WHERE l.order_id=$1`, [order.id]);
@@ -96,8 +96,10 @@ export async function markDelivered(order, { ddt, lines, userId, actor = 'Silva'
     await c.query(`UPDATE orders SET status=$2, delivered_at=now(), shipped_at=coalesce(shipped_at, now()), picked_at=coalesce(picked_at, now()), ddt_number=coalesce($3, ddt_number),
       closed_at = CASE WHEN $2='CHIUSO' THEN now() ELSE closed_at END, updated_at=now() WHERE id=$1`, [order.id, isService ? 'CHIUSO' : 'CONSEGNATO', ddt || null]);
     if (isService) {
-      // per il cliente Service il materiale consegnato è considerato in carico: le confezioni passano direttamente in giacenza
+      // v0.99.83 · il cliente Service non tiene giacenza: ordina le quantità che gli servono e il materiale consegnato è consumato alla
+      // consegna. Le confezioni entrano ed escono nello stesso momento (due passaggi: il registro unico scrive entrata e consumo).
       await c.query("UPDATE packages SET status='RICEVUTO', received_at=now() WHERE order_id=$1 AND status='ATTESO'", [order.id]);
+      await c.query("UPDATE packages SET status='IN_USO', used_at=now(), note=coalesce(note, 'Cliente Service: consumato alla consegna') WHERE order_id=$1 AND status='RICEVUTO'", [order.id]);
       await c.query(`UPDATE order_lines l SET qty_received = (SELECT count(*) FROM packages p WHERE p.line_id=l.id AND p.status IN ('RICEVUTO','IN_USO')) WHERE l.order_id=$1`, [order.id]);
     }
     await c.query('INSERT INTO order_events (order_id, user_id, event, data) VALUES ($1,$2,$3,$4)', [order.id, userId || null, `${isService ? `Consegnato al cliente (${actor})` : `Consegnato alla struttura (${actor})`}${order.delivery_site_name ? ` · punto di consegna ${order.delivery_site_name}` : ''}: ${isService ? 'processo concluso' : 'da caricare nel magazzino interno'}`, JSON.stringify({ ddt, packages: n, unknown, delivery_site_id: order.delivery_site_id || null })]);

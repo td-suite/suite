@@ -88,8 +88,9 @@ function Gate() {
       <Route path="ordini/:id" element={<OrderDetail />} />
       <Route path="carico" element={<Gruppo g="entrate">{<LoadingPage />}</Gruppo>} />
       <Route path="carico/:id" element={<LoadingPage />} />
-      <Route path="scarico" element={<Gruppo g="giacenze">{<Unload />}</Gruppo>} />
-      <Route path="giacenza" element={<Gruppo g="giacenze">{<Stock />}</Gruppo>} />
+      {/* v0.99.83: il cliente Service non tiene giacenza, quindi niente scarico e niente pagina del materiale ricevuto */}
+      <Route path="scarico" element={kind === 'CLIENTE' && !ops ? <Navigate to={`${BASE}/ordini`} replace /> : <Gruppo g="giacenze">{<Unload />}</Gruppo>} />
+      <Route path="giacenza" element={kind === 'CLIENTE' && !ops ? <Navigate to={`${BASE}/ordini`} replace /> : <Gruppo g="giacenze">{<Stock />}</Gruppo>} />
       <Route path="giacenze" element={<Gruppo g="inventari">{(ops || td) ? <StockCounts /> : <Forbidden />}</Gruppo>} />
       <Route path="giacenze/:id" element={(ops || td) ? <StockCount /> : <Forbidden />} />
       <Route path="produzione" element={<Gruppo g="analisi">{(ops || td) ? <Production /> : <Forbidden />}</Gruppo>} />

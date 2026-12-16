@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, BASE } from '../api.js';
+import { api, BASE, API_BASE } from '../api.js';
 import { useApi, Loading, Empty, Card, Badge, StatusBadge, Modal, Field, Icon, useToast, ErrorBox } from '../components/ui.jsx';
 import { itDate, itDateTime } from '../format.js';
 
 // v0.99.14 · Magazzino TD (CEO, 28/11/2026): il magazzino interno gestito dall'Area Operations. Articoli interni che non saranno mai nel
 // magazzino di Silva; gli ordini arrivano per email alla casella del magazzino e la giacenza scala quando la merce ESCE verso il
 // destinatario (pulsante "Registra uscita"). Tre schede: ordini da evadere, giacenze e articoli, movimenti.
-const SCHEDE = [['ordini', 'Ordini da evadere'], ['giacenze', 'Giacenze e articoli'], ['movimenti', 'Movimenti']];
+const SCHEDE = [['ordini', 'Ordini da evadere'], ['giacenze', 'Giacenze e articoli'], ['movimenti', 'Movimenti'], ['ddt', 'DDT emessi']];
 const VIS = [['visible_all', 'Tutti'], ['visible_sedi', 'Punti Prelievo'], ['visible_poli', 'Centri Polidiagnostici'], ['visible_lab', 'Laboratorio'], ['visible_service', 'Service']];
-const NUOVO = { name: '', unit: 'pezzi', pack_size: 1, pack_label: '', category_code: 'MAGAZZINO', min_stock_packs: 0, giacenza_iniziale: 0, visible_all: true, visible_sedi: false, visible_poli: false, visible_lab: false, visible_service: false, active: true };
+const NUOVO = { name: '', unit: 'pezzi', pack_size: 1, pack_label: '', category_code: 'MAGAZZINO', min_stock_packs: 0, giacenza_iniziale: 0, lot: '', expiry: '', visible_all: true, visible_sedi: false, visible_poli: false, visible_lab: false, visible_service: false, active: true };
+const INVIO = { INVIATA: ['green', 'trasmesso'], FALLITA: ['red', 'non trasmesso'], NON_CONFIGURATA: ['amber', 'posta non configurata'] };
+const giorniA = (iso) => Math.round((new Date(`${iso}T00:00:00`) - new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00')) / 86400000);
+const pdfDdt = (id) => window.open(`${API_BASE}/td/ddt/${id}/pdf`, '_blank', 'noopener');
 const KIND = { CARICO: { label: 'Carico', tone: 'green' }, USCITA: { label: 'Uscita', tone: 'blue' }, RETTIFICA: { label: 'Rettifica', tone: 'amber' } };
 
 export default function MagazzinoTd() {
@@ -19,22 +22,37 @@ export default function MagazzinoTd() {
   const scheda = SCHEDE.some(([k]) => k === sp.get('scheda')) ? sp.get('scheda') : 'ordini';
   const { data, reload } = useApi('/td');
   const mov = useApi('/td/movimenti', [scheda]);
+  const ddt = useApi(scheda === 'ddt' ? '/td/ddt' : null, [scheda]);
   const [err, setErr] = useState(null);
   const [art, setArt] = useState(null);       // articolo in modifica (o NUOVO)
   const [mv, setMv] = useState(null);         // carico o rettifica
   const [uscita, setUscita] = useState(null); // ordine in uscita con le quantità
   const [busy, setBusy] = useState(false);
-  const fai = async (fn, msg, chiudi) => { setBusy(true); setErr(null); try { await fn(); toast(msg); chiudi?.(); reload(); mov.reload?.(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const fai = async (fn, msg, chiudi) => { setBusy(true); setErr(null); try { await fn(); toast(msg); chiudi?.(); reload(); mov.reload?.(); ddt.reload?.(); } catch (e) { setErr(e); } finally { setBusy(false); } };
   if (!data) return <div className="page"><Loading /></div>;
   const daEvadere = data.ordini.filter((o) => o.status !== 'SPEDITO'); const usciti = data.ordini.filter((o) => o.status === 'SPEDITO');
   const disponibile = (a) => a.giacenza - a.impegnate;
 
   const salvaArticolo = () => {
-    const { id, code, giacenza, impegnate, category_name, ultimo_movimento, giacenza_iniziale, ...c } = art;
-    return fai(() => (id ? api.put(`/td/articoli/${id}`, c) : api.post('/td/articoli', { ...c, giacenza_iniziale })), id ? 'Articolo aggiornato' : 'Articolo creato', () => setArt(null));
+    const { id, code, giacenza, impegnate, category_name, ultimo_movimento, giacenza_iniziale, lotti, lot, expiry, ...c } = art;
+    return fai(() => (id ? api.put(`/td/articoli/${id}`, c) : api.post('/td/articoli', { ...c, giacenza_iniziale, lot: Number(giacenza_iniziale) > 0 ? lot || null : null, expiry: Number(giacenza_iniziale) > 0 ? expiry || null : null })), id ? 'Articolo aggiornato' : 'Articolo creato', () => setArt(null));
   };
-  const apriUscita = (o) => setUscita({ o, ddt: '', q: Object.fromEntries(o.lines.map((l) => [l.id, Math.min(l.qty_approved || 0, Math.max(0, l.giacenza))])) });
-  const confermaUscita = () => fai(() => api.post(`/td/ordini/${uscita.o.id}/uscita`, { ddt: uscita.ddt || null, lines: uscita.o.lines.map((l) => ({ line_id: l.id, qty: Number(uscita.q[l.id]) || 0 })) }), 'Uscita registrata: giacenza scalata, ordine in consegna', () => setUscita(null));
+  const apriUscita = async (o) => {
+    setErr(null);
+    setUscita({ o, t: null, colli: 1, causale: '', aspetto: 'Scatola', note: '', q: Object.fromEntries(o.lines.map((l) => [l.id, Math.min(l.qty_approved || 0, Math.max(0, l.giacenza))])) });
+    try { const t = await api.get(`/td/ordini/${o.id}/trasporto`); setUscita((u) => (u && u.o.id === o.id ? { ...u, t, causale: t.causale } : u)); } catch (e) { setErr(e); }
+  };
+  const confermaUscita = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.post(`/td/ordini/${uscita.o.id}/uscita`, { lines: uscita.o.lines.map((l) => ({ line_id: l.id, qty: Number(uscita.q[l.id]) || 0 })), trasporto: { colli: Number(uscita.colli) || 1, causale: uscita.causale || null, aspetto: uscita.aspetto || null, note: uscita.note || null } });
+      toast(r.ddt.vettore === 'INVIATA' ? `Uscita registrata. DDT ${r.ddt.number} trasmesso a ${r.ddt.vettore_email}` : `Uscita registrata, DDT ${r.ddt.number} emesso ma non trasmesso al vettore: ${r.ddt.vettore_errore || r.ddt.vettore}`, r.ddt.vettore === 'INVIATA' ? undefined : 'err');
+      setUscita(null); reload(); mov.reload?.(); pdfDdt(r.ddt.id);
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  const ritrasmetti = (id, numero) => fai(async () => { const r = await api.post(`/td/ddt/${id}/vettore`, {}); if (!r.ok) throw new Error(`DDT non trasmesso: ${r.error || r.status}`); }, `DDT ${numero} trasmesso al vettore`);
+  const luogo = (p) => (p ? <><b>{p.name}</b><div className="small muted">{[p.address, p.zip, p.city, p.province && `(${p.province})`].filter(Boolean).join(' ') || 'indirizzo mancante'}</div></> : <span className="muted">…</span>);
+  const StatoInvio = ({ d }) => (d.carrier_email_status ? <Badge tone={(INVIO[d.carrier_email_status] || ['grey'])[0]}>{(INVIO[d.carrier_email_status] || [null, d.carrier_email_status])[1]}</Badge> : <Badge tone="grey">da trasmettere</Badge>);
 
   const Ordini = ({ righe, usciti: fatti }) => (!righe.length ? <Empty>{fatti ? 'Nessun ordine in viaggio' : 'Nessun ordine da evadere'}</Empty> : (
     <div className="table-wrap"><table className="t">
@@ -46,10 +64,11 @@ export default function MagazzinoTd() {
             {o.parent_number && <div className="small muted">diviso da {o.parent_number}</div>}<div><StatusBadge status={o.status} /></div></td>
           <td>{o.struttura_label}<div className="small muted">{o.city}</div></td>
           <td className="small">{o.lines.filter((l) => (l.qty_approved || 0) > 0).map((l) => <div key={l.id}>{fatti ? l.uscite : l.qty_approved} × {l.article_name}{!fatti && (l.qty_approved || 0) > l.giacenza && <> <Badge tone="red">in giacenza {l.giacenza}</Badge></>}{fatti && l.uscite < (l.qty_approved || 0) && <span className="muted"> (approvate {l.qty_approved})</span>}</div>)}</td>
-          <td className="small muted">{itDateTime(fatti ? o.shipped_at : o.approved_at)}{!fatti && <div>{o.td_email_at ? `email inviata ${itDateTime(o.td_email_at)}` : 'email non inviata'}</div>}</td>
+          <td className="small muted">{itDateTime(fatti ? o.shipped_at : o.approved_at)}{fatti && o.ddt && <div>DDT {o.ddt.number} <StatoInvio d={o.ddt} /></div>}{!fatti && <div>{o.td_email_at ? `email inviata ${itDateTime(o.td_email_at)}` : 'email non inviata'}</div>}</td>
           <td className="num" style={{ whiteSpace: 'nowrap' }}>
             {!fatti && <><button className="btn sm ghost" title={`Invia di nuovo l'ordine a ${data.email}`} disabled={busy} onClick={() => fai(async () => { const r = await api.post(`/td/ordini/${o.id}/email`, {}); if (!r.ok) throw new Error(`Email non inviata: ${r.error || r.status}`); }, `Ordine inviato a ${data.email}`)}><Icon name="mail" size={14} /></button>{' '}
               <button className="btn sm" onClick={() => apriUscita(o)}>{manca ? 'Registra uscita parziale…' : 'Registra uscita…'}</button></>}
+            {fatti && o.ddt && <><button className="btn sm ghost" title={`Apri il DDT ${o.ddt.number}`} onClick={() => pdfDdt(o.ddt.id)}><Icon name="download" size={14} />DDT</button>{' '}</>}
             {fatti && <button className="btn sm ghost" disabled={busy} title="La merce è arrivata al destinatario" onClick={() => fai(() => api.post(`/orders/${o.id}/delivered`, {}), 'Consegna registrata')}>Consegnato</button>}
           </td></tr>);
       })}</tbody>
@@ -80,7 +99,8 @@ export default function MagazzinoTd() {
               <tbody>{data.articoli.map((a) => (
                 <tr key={a.id} className={!a.active ? 'muted' : ''}>
                   <td className="mono">{a.code}</td>
-                  <td><div className="strong">{a.name}{!a.active && <> <Badge tone="grey">disattivo</Badge></>}</div><div className="small muted">{a.pack_label} · {a.category_name}</div></td>
+                  <td><div className="strong">{a.name}{!a.active && <> <Badge tone="grey">disattivo</Badge></>}</div><div className="small muted">{a.pack_label} · {a.category_name}</div>
+                    {(a.lotti || []).map((l, i) => { const g = l.expiry ? giorniA(l.expiry) : null; return <div key={i} className="small">{l.lot ? `Lotto ${l.lot}` : 'Senza lotto'}{l.expiry && ` · scad. ${itDate(l.expiry)}`} · {l.qty} conf.{g !== null && g < 0 && <> <Badge tone="red">scaduto</Badge></>}{g !== null && g >= 0 && g <= 60 && <> <Badge tone="amber">scade tra {g} g</Badge></>}</div>; })}</td>
                   <td className="num strong">{a.giacenza}</td><td className="num">{a.impegnate || <span className="muted">–</span>}</td>
                   <td className="num">{disponibile(a)}{a.active && a.min_stock_packs > 0 && disponibile(a) < a.min_stock_packs && <> <Badge tone="red">sotto scorta</Badge></>}</td>
                   <td className="num">{a.min_stock_packs || <span className="muted">–</span>}</td>
@@ -92,7 +112,7 @@ export default function MagazzinoTd() {
                   </td></tr>))}</tbody>
             </table></div>
           )}
-          <div className="small muted" style={{ padding: '8px 12px' }}>Quantità in confezioni. Impegnate = approvate negli ordini non ancora usciti. Disponibili = giacenza meno impegnate.</div>
+          <div className="small muted" style={{ padding: '8px 12px' }}>Quantità in confezioni. Impegnate = approvate negli ordini non ancora usciti. Disponibili = giacenza meno impegnate. Sotto l'articolo i lotti in giacenza con la scadenza: l'uscita scala per primo il lotto che scade prima.</div>
         </Card>
       )}
 
@@ -111,6 +131,25 @@ export default function MagazzinoTd() {
         </Card>
       )}
 
+      {scheda === 'ddt' && (
+        <Card title="Documenti di trasporto emessi" flush>
+          {!ddt.data ? <Loading /> : !ddt.data.length ? <Empty>Nessun DDT emesso. Il DDT nasce da solo quando registri l'uscita di un ordine.</Empty> : (
+            <div className="table-wrap"><table className="t">
+              <thead><tr><th>DDT</th><th>Ordine</th><th>Ritiro</th><th>Consegna</th><th className="num">Colli</th><th className="num">Confezioni</th><th>Vettore</th><th /></tr></thead>
+              <tbody>{ddt.data.map((d) => (<tr key={d.id}>
+                <td><span className="mono strong">{d.number}</span><div className="small muted">{itDateTime(d.issued_at)}</div></td>
+                <td><span className="mono" style={{ cursor: 'pointer' }} onClick={() => nav(`${BASE}/ordini/${d.order_id}`)}>{d.order_number}</span><div><StatusBadge status={d.order_status} /></div></td>
+                <td className="small">{d.ritiro}</td><td className="small">{d.destinazione}<div className="muted">{d.citta}</div></td>
+                <td className="num">{d.colli}</td><td className="num">{d.confezioni}</td>
+                <td className="small">{d.carrier} <StatoInvio d={d} /><div className="muted">{d.carrier_email_at ? `${d.carrier_email} · ${itDateTime(d.carrier_email_at)}` : d.carrier_email || ''}</div></td>
+                <td className="num" style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => pdfDdt(d.id)}><Icon name="download" size={14} />PDF</button>{' '}
+                  <button className="btn sm ghost" disabled={busy} title="Trasmetti di nuovo il DDT al vettore" onClick={() => ritrasmetti(d.id, d.number)}><Icon name="mail" size={14} /></button></td></tr>))}</tbody>
+            </table></div>
+          )}
+          <div className="small muted" style={{ padding: '8px 12px' }}>Il DDT è numerato per anno ed è trasmesso al vettore con il luogo di ritiro e il luogo di consegna. Una copia firmata accompagna il collo.</div>
+        </Card>
+      )}
+
       {art && (
         <Modal title={art.id ? `Articolo ${art.code}` : 'Nuovo articolo interno'} onClose={() => setArt(null)} footer={<><button className="btn ghost" onClick={() => setArt(null)}>Annulla</button><button className="btn" disabled={busy || art.name.trim().length < 2 || !art.pack_label.trim() || !art.unit.trim()} onClick={salvaArticolo}>{art.id ? 'Salva' : 'Crea articolo'}</button></>}>
           <ErrorBox error={err} />
@@ -122,9 +161,13 @@ export default function MagazzinoTd() {
           </div>
           <div className="row" style={{ gap: 12 }}>
             <Field label="Categoria" style={{ flex: 2 }}><select value={art.category_code} onChange={(e) => setArt({ ...art, category_code: e.target.value })}>{data.categorie.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></Field>
-            <Field label="Scorta minima (confezioni)" style={{ flex: 1 }}><input type="number" min="0" value={art.min_stock_packs} onChange={(e) => setArt({ ...art, min_stock_packs: e.target.value })} /></Field>
+            <Field label="Scorta minima" style={{ flex: 1 }}><input type="number" min="0" value={art.min_stock_packs} onChange={(e) => setArt({ ...art, min_stock_packs: e.target.value })} /></Field>
             {!art.id && <Field label="Giacenza iniziale" style={{ flex: 1 }}><input type="number" min="0" value={art.giacenza_iniziale} onChange={(e) => setArt({ ...art, giacenza_iniziale: e.target.value })} /></Field>}
           </div>
+          {!art.id && <div className="row" style={{ gap: 12 }}>
+            <Field label="Lotto della giacenza iniziale (facoltativo)" style={{ flex: 1 }}><input disabled={!(Number(art.giacenza_iniziale) > 0)} value={art.lot} onChange={(e) => setArt({ ...art, lot: e.target.value })} /></Field>
+            <Field label="Scadenza (facoltativa)" help={Number(art.giacenza_iniziale) > 0 ? null : 'Indica prima le confezioni della giacenza iniziale'} style={{ flex: 1 }}><input type="date" disabled={!(Number(art.giacenza_iniziale) > 0)} value={art.expiry} onChange={(e) => setArt({ ...art, expiry: e.target.value })} /></Field>
+          </div>}
           <Field label="Chi può ordinarlo"><div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>{VIS.map(([k, l]) => <label key={k} className="row" style={{ gap: 6 }}><input type="checkbox" checked={Boolean(art[k])} onChange={(e) => setArt({ ...art, [k]: e.target.checked })} />{l}</label>)}</div></Field>
           {art.id && <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={Boolean(art.active)} onChange={(e) => setArt({ ...art, active: e.target.checked })} />Attivo (un articolo disattivo non si ordina più)</label>}
           {!art.id && <div className="small muted">Il codice si assegna da solo (TD-0001, TD-0002, …). L'articolo non ha codice Silva e non verrà mai trasmesso a Silva.</div>}
@@ -142,9 +185,13 @@ export default function MagazzinoTd() {
       )}
 
       {uscita && (
-        <Modal wide title={`Uscita dell'ordine ${uscita.o.number}`} onClose={() => setUscita(null)} footer={<><button className="btn ghost" onClick={() => setUscita(null)}>Annulla</button><button className="btn" disabled={busy || !uscita.o.lines.some((l) => Number(uscita.q[l.id]) > 0)} onClick={confermaUscita}>Registra uscita e scala la giacenza</button></>}>
+        <Modal wide title={`Uscita dell'ordine ${uscita.o.number}`} onClose={() => setUscita(null)} footer={<><button className="btn ghost" onClick={() => setUscita(null)}>Annulla</button><button className="btn" disabled={busy || !uscita.t || !uscita.o.lines.some((l) => Number(uscita.q[l.id]) > 0)} onClick={confermaUscita}>Registra uscita ed emetti il DDT</button></>}>
           <ErrorBox error={err} />
-          <p>Destinatario: <b>{uscita.o.struttura_label}</b>. Indica le confezioni che escono adesso: la giacenza scala di queste quantità e l'ordine passa in consegna.</p>
+          <p>Indica le confezioni che escono adesso: la giacenza scala di queste quantità, la Suite emette il DDT e lo trasmette al vettore con ritiro e consegna.</p>
+          <div className="row mb" style={{ gap: 12, alignItems: 'stretch' }}>
+            <div className="alert info" style={{ flex: 1, margin: 0 }}><div><div className="small muted">Ritiro presso</div>{luogo(uscita.t?.pickup)}</div></div>
+            <div className="alert info" style={{ flex: 1, margin: 0 }}><div><div className="small muted">Consegna a</div>{luogo(uscita.t?.destination)}</div></div>
+          </div>
           <div className="table-wrap"><table className="t">
             <thead><tr><th>Articolo</th><th className="num">Approvate</th><th className="num">In giacenza</th><th className="num">Escono</th></tr></thead>
             <tbody>{uscita.o.lines.filter((l) => (l.qty_approved || 0) > 0).map((l) => (<tr key={l.id}>
@@ -152,8 +199,13 @@ export default function MagazzinoTd() {
               <td className="num">{l.giacenza}{l.giacenza < l.qty_approved && <> <Badge tone="red">insufficiente</Badge></>}</td>
               <td className="num"><input type="number" min="0" max={Math.min(l.qty_approved, l.giacenza)} style={{ width: 90, textAlign: 'right' }} value={uscita.q[l.id]} onChange={(e) => setUscita({ ...uscita, q: { ...uscita.q, [l.id]: e.target.value } })} /></td></tr>))}</tbody>
           </table></div>
-          <Field label="Numero DDT (facoltativo)"><input value={uscita.ddt} onChange={(e) => setUscita({ ...uscita, ddt: e.target.value })} /></Field>
-          <div className="small muted">L'uscita si registra una volta sola. Se una riga esce in parte, il resto non viene più evaso da questo ordine: serve un nuovo ordine.</div>
+          <div className="row mt" style={{ gap: 12 }}>
+            <Field label="Colli" style={{ flex: '0 0 90px' }}><input type="number" min="1" value={uscita.colli} onChange={(e) => setUscita({ ...uscita, colli: e.target.value })} /></Field>
+            <Field label="Aspetto dei beni" style={{ flex: 1 }}><input value={uscita.aspetto} onChange={(e) => setUscita({ ...uscita, aspetto: e.target.value })} /></Field>
+            <Field label="Causale del trasporto" style={{ flex: 3 }}><input value={uscita.causale} onChange={(e) => setUscita({ ...uscita, causale: e.target.value })} /></Field>
+          </div>
+          <Field label={`Annotazioni per ${uscita.t?.carrier || 'il vettore'} (facoltative)`}><input value={uscita.note} placeholder="Per esempio: ritiro entro le 12, consegnare in accettazione" onChange={(e) => setUscita({ ...uscita, note: e.target.value })} /></Field>
+          <div className="small muted">Il numero del DDT si assegna da solo. L'uscita si registra una volta sola. Se una riga esce in parte, il resto non viene più evaso da questo ordine: serve un nuovo ordine.</div>
         </Modal>
       )}
     </div>

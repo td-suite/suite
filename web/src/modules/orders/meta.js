@@ -25,7 +25,6 @@ export default {
     { group: 'Ordini', profiles: ['CLIENTE'], onlyProfiles: true },
     { to: 'catalogo', icon: 'plus', label: '1 · Nuovo ordine', profiles: ['CLIENTE'], onlyProfiles: true },
     { to: 'ordini', icon: 'list', label: 'I miei ordini', profiles: ['CLIENTE'], onlyProfiles: true },
-    { to: 'giacenza', icon: 'orders', label: 'Materiale ricevuto', profiles: ['CLIENTE'], onlyProfiles: true },
     { to: 'difformita', icon: 'alert', label: 'Difformità', profiles: ['CLIENTE'], onlyProfiles: true },
 
     // v0.99.77: per una sede il lavoro è in tre gesti (è arrivato, ho usato, inventario) più ciò che serve per controllare

@@ -45,9 +45,16 @@ export default function Dashboard() {
           <Kpi label="In consegna e da caricare" value={n('SPEDITO') + n('CONSEGNATO') + n('IMMAGAZZINATO')} foot={`${n('CONSEGNATO')} in attesa di carico interno`} />
           <Kpi label="Difformità aperte" value={d.openIssues} foot={`${d.pendingCounts?.length || 0} giacenze mensili mancanti`} />
         </> : <>
+          {/* v0.99.83: il cliente Service non tiene giacenza: ordina ciò che gli serve e il processo si chiude alla consegna */}
+          {user.struttura_kind === 'CLIENTE' ? <>
+            <Kpi label="Ordini in corso" value={n('INVIATO') + n('APPROVATO') + n('PRESO_IN_CARICO') + n('SPEDITO')} foot={`${n('INVIATO')} in attesa di approvazione`} accent />
+            <Kpi label="In arrivo" value={(d.inTransit || []).length} foot="ordini spediti, in consegna" />
+            <Kpi label="Ricevute questo mese" value={d.stock.used_month} foot="confezioni consegnate" />
+          </> : <>
           <Kpi label="Confezioni in giacenza" value={d.stock.packs} foot={d.stock.expiring ? `${d.stock.expiring} in scadenza entro 60 giorni` : 'nessuna in scadenza a 60 giorni'} accent />
           <Kpi label="In arrivo" value={(d.inTransit || []).length} foot={`${d.toReceive.length} consegnati da caricare`} />
           <Kpi label="In uso questo mese" value={d.stock.used_month} foot="confezioni messe in uso" />
+          </>}
           {d.stockCount ? <Kpi label={`Giacenza di ${monthLabel(d.stockCount.month)}`} value={d.stockCount.status === 'CONFERMATO' ? 'Confermata' : d.stockCount.status === 'BOZZA' ? 'Bozza' : 'Da inserire'} foot={d.stockCount.status === 'CONFERMATO' ? 'ordine del mese generato' : day > d.stockCount.deadline ? `scadenza del ${d.stockCount.deadline} superata` : `entro il giorno ${d.stockCount.deadline}`} /> : <Kpi label="Ordini aperti" value={d.byStatus.reduce((s, x) => s + x.n, 0)} foot={`${d.openIssues} difformità aperte`} />}
         </>}
       </div>
