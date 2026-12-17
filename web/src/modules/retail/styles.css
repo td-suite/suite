@@ -424,3 +424,17 @@ label.btn { cursor: pointer; }
 .kpi.sm .val { font-size: 20px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+
+/* v0.99.86 · schede del gruppo in testa alle pagine (stesso disegno di Ordini e Magazzino) */
+.gruppo-schede { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 14px 32px 0; border-bottom: 1px solid #dfe9eb; }
+.gruppo-schede a { font-weight: 700; color: #5b6b70; padding: 8px 11px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none; white-space: nowrap; }
+.gruppo-schede a:hover { color: #01212c; }
+.gruppo-schede a.on { color: #1C505E; border-bottom-color: #1C505E; }
+/* planimetria della sede con gli elementi di allestimento */
+.pianta { position: relative; display: inline-block; max-width: 100%; border: 1px solid #dfe9eb; border-radius: 10px; overflow: hidden; background: #fff; line-height: 0; }
+.pianta img, .pianta canvas { max-width: 100%; height: auto; display: block; }
+.pianta .segno { position: absolute; transform: translate(-50%, -50%); min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; border: 2px solid #fff; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.pianta .segno.sel { outline: 3px solid #e0b84a; }
+.pianta.posa { cursor: crosshair; }
+.legenda-pianta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; margin: 10px 0; }
+.legenda-pianta i { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 5px; vertical-align: -1px; }

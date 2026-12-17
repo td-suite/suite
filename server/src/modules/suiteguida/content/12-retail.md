@@ -67,11 +67,18 @@ livello: OPERATIVO
 stato: VALIDATA
 validazione: Manuale d'uso della Suite TD, TD-SGI-MAN009_00
 ===
-**Sezione B2C.** Cruscotto, clienti e profilazione, richiami periodici, prestazioni, confronto tra listino online e prezzi di cassa, prenotazioni online, campagne e calendario promozionale, esposizione e book retail.
+**Il menu.** Due aree. Sviluppo serve a pianificare e progettare nuove opportunità: Mercato e nuove aperture. Gestione serve ad analizzare e governare: Posizionamento, Campagne e promozioni, Sedi e vetrine, Produzione e margine, Clienti. In testa, Andamento. Le pagine di uno stesso compito sono schede in cima alla pagina.
 
-**Sedi del network.** Elenco delle sedi con tipologia, indirizzo e site manager. Estrai in XLSX produce l'estratto interno; Estrai in PDF produce l'infografica della rete in una pagina, con la mappa della Toscana, adatta a gare e presentazioni.
+**Andamento.** Il cruscotto complessivo, quello B2C, quello B2B e i due budget.
 
-**Sezione B2B.** Aziende e strutture, produzione per cliente e mese, documenti emessi, listini applicati, profilo dei pazienti in forma aggregata.
+**Mercato e nuove aperture.** Mercato intorno alle sedi mostra per ogni sede concorrenti, prescrittori, attrattori e contesto entro 1 km, con il punteggio di attrattività; una rilevazione parziale è segnalata. Lead intorno a me mostra per una sede chi prescrive e chi porta persone, e apre la ricerca dei lead B2B nel Business Hub con la sede già scelta.
 
-**Sviluppo rete.** Posizionamento rispetto ai concorrenti, Valuta un indirizzo per un possibile punto prelievi, Dove aprire con la graduatoria dei comuni toscani.
+**Produzione e margine.** Prestazioni, vendite, confronto tra listino online e prezzi di cassa, prenotazioni online, produzione e documenti B2B. Costo per test mostra per ogni prestazione il costo registrato e il costo dei materiali calcolato dalla distinta base di Ordini (correlazioni tra esame e articolo, al prezzo d'acquisto), con il margine sul prezzo.
+
+**Clienti.** Clienti B2C con profilazione e richiami periodici, clienti B2B con produzione e fatturato, profilo dei pazienti in forma aggregata. Anagrafica, contratti e listini dei clienti B2B si gestiscono nel Business Hub.
+
+**Sedi e vetrine.** La scheda della sede raccoglie profilo, persone, orari, dotazioni, vetrine e materiali esposti, e la planimetria, che è quella unica della Suite usata anche da Room: su di essa si collocano con un clic quadri, vetrine, locandine, monitor e totem. Elenco delle sedi con tipologia, indirizzo e site manager. Estrai in XLSX produce l'estratto interno; Estrai in PDF produce l'infografica della rete in una pagina, con la mappa della Toscana, adatta a gare e presentazioni.
+
+
+**Posizionamento, Valuta un indirizzo, Dove aprire.** Posizionamento rispetto ai concorrenti; Valuta un indirizzo per un possibile punto prelievi; Dove aprire con la graduatoria dei comuni toscani.
 

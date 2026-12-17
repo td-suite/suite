@@ -15,38 +15,25 @@
 // pagina sola, "Punti Prelievo e Centri", che parte dalle sedi dell'anagrafica. Il contatore resta "fascicoli aperti".
 // 15/11/2026: 'Ricerca prospect' in ogni sezione, prima della Pipeline (fase 1: scoperta, profilo dal sito, key people, coorti).
 // Una voce con `to` che inizia per "?" resta sulla pagina principale del modulo con il filtro nell'indirizzo (components/Shell.jsx).
+// 17/12/2026 (CEO: "Rivedere interamente Business Hub sul modello di Salesforce … le cose ci siano una volta sola e in un posto solo"):
+// sette voci, una per oggetto. La linea di business non è più una sezione del menu ma un filtro in testa alla pagina
+// (components/Hubbar.jsx): sostituisce le decisioni del 06/11/2026 sulle voci replicate per linea. I vecchi indirizzi restano validi
+// (index.jsx li porta alla pagina nuova con gli stessi parametri).
 export default {
   key: 'business',
   title: 'Business Hub',
   kicker: 'Business',
   area: 'RETAIL_FLOW',
   nav: [
-    { group: 'Management' },
-    { to: 'contratti-panoramica', icon: 'grid', label: 'Panoramica contratti' },
-    { to: 'contratti', icon: 'list', label: 'Tutti i contratti', badge: 'contratti_in_scadenza' },
+    { to: '', icon: 'home', label: 'Oggi', end: true, badge: 'oggi' },
+    { to: 'lead', icon: 'search', label: 'Lead' },
+    { to: 'account', icon: 'users', label: 'Account', badge: 'da_confermare' },
+    { to: 'pipeline', icon: 'stats', label: 'Opportunità' },
+    { to: 'contratti', icon: 'list', label: 'Contratti', badge: 'contratti_in_scadenza' },
+    { to: 'aperture', icon: 'pin', label: 'Aperture', badge: 'fascicoli_aperti' },
+    { to: 'analisi', icon: 'grid', label: 'Analisi' },
+    { group: 'Anagrafica e amministrazione' },
     { to: 'organizzazioni', icon: 'building', label: 'Organizzazioni e sedi' },
-    { group: 'Service di Laboratorio' },
-    { to: '?linea=SRV', icon: 'home', label: 'Cruscotto', end: true },
-    { to: 'ricerca-prospect?linea=SRV', icon: 'search', label: 'Ricerca prospect' },
-    { to: 'pipeline?linea=SRV', icon: 'stats', label: 'Pipeline' },
-    { to: 'clienti?linea=SRV', icon: 'users', label: 'Clienti e prospect', badge: 'da_confermare' },
-    { to: 'email?linea=SRV', icon: 'mail', label: 'Email da assegnare', badge: 'email_srv' },
-    { to: 'clienti-attivi?linea=SRV', icon: 'check', label: 'Clienti', badge: 'da_verificare' },
-    { group: 'Punti Prelievo' },
-    { to: '?linea=PP', icon: 'home', label: 'Cruscotto', end: true },
-    { to: 'ricerca-prospect?linea=PP', icon: 'search', label: 'Ricerca prospect' },
-    { to: 'pipeline?linea=PP', icon: 'stats', label: 'Pipeline' },
-    { to: 'clienti?linea=PP', icon: 'users', label: 'Partner e prospect' },
-    { to: 'punti-prelievo', icon: 'pin', label: 'Punti Prelievo e Centri', badge: 'fascicoli_aperti' },
-    { to: 'email?linea=PP', icon: 'mail', label: 'Email da assegnare', badge: 'email_pp' },
-    { group: 'Medicina del Lavoro' },
-    { to: '?linea=MDL', icon: 'home', label: 'Cruscotto', end: true },
-    { to: 'ricerca-prospect?linea=MDL', icon: 'search', label: 'Ricerca prospect' },
-    { to: 'pipeline?linea=MDL', icon: 'stats', label: 'Pipeline' },
-    { to: 'clienti?linea=MDL', icon: 'users', label: 'Aziende e prospect' },
-    { to: 'email?linea=MDL', icon: 'mail', label: 'Email da assegnare', badge: 'email_mdl' },
-    { to: 'clienti-attivi?linea=MDL', icon: 'check', label: 'Clienti' },
-    { group: 'Amministrazione', profiles: ['ADMIN'] },
     { to: 'impostazioni', icon: 'gear', label: 'Impostazioni', profiles: ['ADMIN'] },
     { to: 'audit', icon: 'shield', label: 'Registro attività', profiles: ['ADMIN'] },
   ],

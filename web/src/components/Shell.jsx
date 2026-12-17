@@ -262,7 +262,7 @@ export default function Shell() {
             <nav>
               {section.items.filter((it) => !it.flag || badges[it.flag] > 0).map((it, i) => it.group ? <div key={i} className="group">{it.group}</div>
                 : it.href ? <a key={it.href} href={it.href} className={it.evidenza ? 'evid' : undefined} target={it.blank || it.href.startsWith('/go/') || /^https?:/.test(it.href) ? '_blank' : undefined} rel="noopener" title={it.blank ? `${it.label} (si apre in una nuova scheda)` : undefined}><Icon name={it.icon} />{it.label}{it.blank && <Icon name="external" className="ext" />}</a>
-                : <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => ((isActive && vocePerLinea(it.to, loc)) || (it.match && it.match.some((m) => loc.pathname === m || loc.pathname.startsWith(`${m}/`))) ? 'active' : undefined)}><Icon name={it.icon} />{it.label}{it.badge && badges[it.badge] > 0 && <span className="count">{badges[it.badge]}</span>}</NavLink>)}
+                : <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => ((isActive && vocePerLinea(it.to, loc)) || (it.match && it.match.some((m) => loc.pathname === m || (!it.exact && loc.pathname.startsWith(`${m}/`)))) ? 'active' : undefined)}><Icon name={it.icon} />{it.label}{it.badge && badges[it.badge] > 0 && <span className="count">{badges[it.badge]}</span>}</NavLink>)}
             </nav>
             {moduleFor(loc.pathname) && <VediCome moduleKey={section.key} />}
             {GUIDA_WIDGET[section.key] !== null && section.key !== 'suiteguida' && <div className="foot guida-widget"><Link to={`/suiteguida/widget/${GUIDA_WIDGET[section.key] || section.key}`} title="Che cosa fa questo widget, domande e guida in PDF"><Icon name="info" />Guida al widget</Link></div>}

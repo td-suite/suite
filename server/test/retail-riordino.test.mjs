@@ -26,14 +26,22 @@ const leggi = (p) => fs.readFileSync(path.join(WEB, p), 'utf8');
 const tutti = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? tutti(path.join(dir, d.name)) : /\.(jsx?|mjs)$/.test(d.name) ? [path.join(dir, d.name)] : []));
 
 describe('Riordino di Retail: menu, rotte e link (lettura dei file)', () => {
-  test('menu in tre parti: Cruscotto, B2C, B2B, Dati e amministrazione', async () => {
+  // v0.99.86 (CEO, 17/12/2026): due aree, Sviluppo e Gestione; le pagine di uno stesso compito sono schede (lib/gruppi.js)
+  test('menu in due aree: Andamento, Sviluppo, Gestione, Dati e amministrazione; ogni pagina è una voce o una scheda', async () => {
     const meta = (await import(path.join(WEB, 'modules/retail/meta.js'))).default;
-    const gruppi = meta.nav.filter((x) => x.group).map((x) => x.group);
-    assert.deepEqual(gruppi, ['B2C · centri medici e punti prelievo (TuoTempo + GIPO)', 'B2B · service e medicina del lavoro (StudioLab)', 'Sviluppo rete · concorrenti e nuove aperture', 'Dati e amministrazione']);
+    const { GRUPPI } = await import(path.join(WEB, 'modules/retail/lib/gruppi.js'));
+    assert.deepEqual(meta.nav.filter((x) => x.group).map((x) => x.group), ['Sviluppo · pianificare e progettare', 'Gestione · analizzare e governare', 'Dati e amministrazione']);
     const voci = meta.nav.filter((x) => !x.group).map((x) => x.to);
-    for (const v of ['', 'b2c', 'b2c/clienti', 'b2c/richiami', 'b2c/prodotti', 'b2c/listino-online', 'b2c/vendite', 'b2c/prenotazioni', 'b2c/laboratorio', 'b2c/campagne', 'b2c/promozioni',
-      'b2c/esposizione', 'b2c/sedi', 'b2c/budget', 'b2b', 'b2b/clienti', 'b2b/produzione', 'b2b/fatturato', 'b2b/listini', 'b2b/profilo-pazienti', 'b2b/budget', 'rete/posizionamento', 'rete/valuta', 'rete/dove-aprire', 'import', 'connettori', 'impostazioni', 'audit']) assert.ok(voci.includes(v), `voce ${v}`);
-    assert.equal(meta.nav.find((x) => x.to === 'b2c/laboratorio').flag, 'laboratorio_in_sede', 'Laboratorio in sede visibile solo con l\'impostazione');
+    assert.equal(voci.length, 11, 'undici voci al posto delle ventinove di prima');
+    const schede = Object.values(GRUPPI).flatMap((g) => g.schede.map(([p]) => p));
+    for (const v of ['', 'b2c', 'b2c/clienti', 'b2c/richiami', 'b2c/prodotti', 'b2c/costi', 'b2c/listino-online', 'b2c/vendite', 'b2c/prenotazioni', 'b2c/laboratorio', 'b2c/campagne', 'b2c/promozioni',
+      'b2c/esposizione', 'b2c/sedi', 'b2c/budget', 'b2b', 'b2b/clienti', 'b2b/produzione', 'b2b/fatturato', 'b2b/profilo-pazienti', 'b2b/budget', 'rete/mercato', 'rete/lead', 'rete/posizionamento', 'rete/valuta', 'rete/dove-aprire',
+      'import', 'connettori', 'impostazioni', 'audit']) assert.ok(voci.includes(v) || schede.includes(v), `pagina ${v} raggiungibile dal menu o da una scheda`);
+    assert.ok(!voci.includes('b2b/listini') && !schede.includes('b2b/listini'), 'i listini dei clienti B2B stanno nel Business Hub');
+    assert.equal(GRUPPI.produzione.schede.find(([p]) => p === 'b2c/laboratorio')[2], 'laboratorio_in_sede', 'Laboratorio in sede visibile solo con l\'impostazione');
+    // ogni scheda ha la sua rotta dentro il gruppo
+    const idx = leggi('modules/retail/index.jsx');
+    for (const [g, d] of Object.entries(GRUPPI)) for (const [p] of d.schede) assert.match(idx, new RegExp(`path="${p.replace('/', '\\/')}" element=\\{<Gruppo g="${g}">`), `rotta ${p || '(radice)'} nel gruppo ${g}`);
   });
   test('redirect dalle vecchie rotte verso le nuove (link salvati, Cockpit, Home)', () => {
     const idx = leggi('modules/retail/index.jsx');

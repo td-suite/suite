@@ -166,3 +166,16 @@ test('geocodifica: normalizzazione, precisione, errori di Google; chiave mascher
   assert.equal(chiaveIndirizzo({ indirizzo: 'Via Giuseppe Garibaldi, 1 – Sesto Fiorentino' }), 'indirizzo:via giuseppe garibaldi 1 sesto fiorentino');
   assert.equal(chiaveIndirizzo({ indirizzo: '', lat: 43.832312, lng: 11.19931 }), 'coord:43.8323,11.1993');
 });
+
+// v0.99.84 · difetto di produzione: nextPageToken chiesto alla ricerca per tipo faceva rifiutare a Google 11 sottocategorie su 17
+test('la ricerca per tipo non chiede nextPageToken; la ricerca per testo sì; tutte le sottocategorie vanno a buon fine', async () => {
+  const I = await import('../src/modules/retail/lib/intorno.js');
+  assert.ok(!/nextPageToken/.test(I.maschera(I.NEARBY_URL))); assert.ok(/nextPageToken/.test(I.maschera(I.TEXT_URL)));
+  const viste = []; const finto = I.creaMockFetch();
+  const fn = async (url, init) => { viste.push([String(url).split(':').pop(), init.headers['X-Goog-FieldMask']]); return finto(url, init); };
+  const tutte = I.SOTTOCATEGORIE.map((s) => s.chiave);
+  const out = await I.eseguiRicerca({ centro: { lat: 43.8323, lng: 11.1993 }, raggio: 3000, sottocategorie: tutte, chiave: 'chiave-finta', fetchFn: fn, contatore: I.contatoreMemoria(200) });
+  assert.deepEqual(out.errori, {}); assert.deepEqual([...out.sottocategorie_ok].sort(), [...tutte].sort());
+  assert.ok(viste.filter(([u]) => u === 'searchNearby').every(([, m]) => !/nextPageToken/.test(m)));
+  assert.ok(viste.filter(([u]) => u === 'searchText').every(([, m]) => /nextPageToken/.test(m)));
+});

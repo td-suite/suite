@@ -1,19 +1,31 @@
-// Business Hub · Clienti e prospect: elenco degli account (una Legal entity per linea) ordinabile e filtrabile; nuovo prospect.
+// Business Hub · Account (v0.99.85): UN elenco solo per prospect, trattative, clienti in avvio e clienti attivi, con le viste in testa.
+// Sostituisce "Clienti e prospect", "Clienti" e le loro repliche per linea; con "Tutte le linee" le mostra insieme. La vista "Dal
+// gestionale" elenca i clienti che lavorano in StudioLab e non hanno ancora un account. Nuovo prospect.
 // Filtri condivisi con la Pipeline (linea, priorità, owner, provincia, segmento, fase, stato, ricerca) nell'indirizzo della pagina.
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, BASE } from '../api.js';
 import { StampaDB } from '../components/StampaDB.jsx';
 import { useAuth, canEditKind } from '../auth.jsx';
-import { useApi, Loading, ErrorBox, Badge, Modal, Field, Empty, useToast } from '../components/ui.jsx';
+import { useApi, Loading, ErrorBox, Badge, Modal, Field, Empty, Card, useToast } from '../components/ui.jsx';
+import ClientiAttivi from './ClientiAttivi.jsx';
 import { FASI, LINEE, PRIORITA, eurK, itDate, itDateTime } from '../format.js';
 
-const CHIAVI = ['q', 'linea', 'priorita', 'owner', 'prov', 'segmento', 'fase', 'attivo', 'stallo', 'origine', 'ritardo'];
-export function useFiltri() {
+const CHIAVI = ['q', 'linea', 'priorita', 'owner', 'prov', 'segmento', 'fase', 'attivo', 'stallo', 'origine', 'ritardo', 'vista', 'azione'];
+// Viste dell'elenco Account: lo stato di un account si legge una volta sola, dalla fase e dalla conferma del cliente attivo
+export const VISTE = [
+  ['tutti', 'Tutti', () => true],
+  ['prospect', 'Prospect', (a) => !a.cliente_attivo && Number(a.fase_corrente) === 0],
+  ['trattativa', 'In trattativa', (a) => !a.cliente_attivo && Number(a.fase_corrente) >= 1 && Number(a.fase_corrente) <= 5],
+  ['avvio', 'Firmati, in avvio', (a) => !a.cliente_attivo && Number(a.fase_corrente) === 6],
+  ['attivi', 'Clienti attivi', (a) => Boolean(a.cliente_attivo)],
+];
+const vistaDi = (k) => VISTE.find(([x]) => x === k) || VISTE[0];
+export function useFiltri({ tutte = false } = {}) {
   const [sp, setSp] = useSearchParams();
   const f = Object.fromEntries(CHIAVI.map((k) => [k, sp.get(k) || '']));
   // la linea è fissa dalla sezione del menu (?linea=…); senza parametro = Service. Nessuna vista "tutte le linee" (CEO, 06/11/2026)
-  if (!['SRV', 'PP', 'MDL'].includes(f.linea)) f.linea = 'SRV';
+  if (!['SRV', 'PP', 'MDL'].includes(f.linea)) f.linea = tutte ? '' : 'SRV';
   const setF = (patch) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(patch)) { if (v === '' || v == null) n.delete(k); else n.set(k, v); } setSp(n, { replace: true }); };
   return [f, setF];
 }
@@ -25,13 +37,14 @@ export function filtra(righe, f) {
     && (!f.segmento || a.segmento_lab === f.segmento) && (f.fase === '' || String(a.fase_corrente) === f.fase)
     && (!f.attivo || (f.attivo === '1' ? a.cliente_attivo : f.attivo === 'conferma' ? a.da_confermare : !a.cliente_attivo)) && (!f.stallo || a.stallo)
     && (f.origine !== 'anagrafica' || (a.da_anagrafica && Number(a.fase_corrente) === 0))
+    && (!f.vista || f.vista === 'gestionale' || vistaDi(f.vista)[2](a)) && (f.azione !== 'senza' || !a.data_prossima_azione)
     && (!f.ritardo || ['GIALLO', 'ROSSO'].includes(a.synclab?.semaforo))   // v0.68.1: clienti attivi in ritardo sul pro quota (Synclab)
     && (!t || norm(`${a.org_name} ${a.gruppo || ''} ${a.citta || ''} ${a.tipologia || ''}`).includes(t)));
 }
 export function FiltriAccount({ f, setF, righe, owners, fase }) {
   const prov = [...new Set(righe.map((a) => String(a.prov || '').toUpperCase()).filter((p) => p && p.length <= 3))].sort();
   const seg = [...new Set(righe.map((a) => a.segmento_lab).filter(Boolean))].sort();
-  const attivi = Object.values(f).some(Boolean);
+  const attivi = Object.entries(f).some(([k, v]) => v && !['linea', 'vista'].includes(k));
   return (
     <div className="filters">
       <label className="f" style={{ minWidth: 220, flex: 1 }}>Cerca<input value={f.q} onChange={(e) => setF({ q: e.target.value })} placeholder="Nome, gruppo, città, tipologia" /></label>
@@ -44,39 +57,56 @@ export function FiltriAccount({ f, setF, righe, owners, fase }) {
       <label className="f inline" style={{ alignSelf: 'center' }}><input type="checkbox" checked={f.stallo === '1'} onChange={(e) => setF({ stallo: e.target.checked ? '1' : '' })} />Solo in stallo</label>
       {/* CEO, 09/11/2026: le Legal entity cliente dell'anagrafica si ritrovano subito (schede create dall'anagrafica, prospect censiti) */}
       <label className="f inline" style={{ alignSelf: 'center' }} title="Schede create dall'anagrafica (Amministrazione > Legal entity di tipo cliente), ancora in fase 0"><input type="checkbox" data-testid="filtro-anagrafica" checked={f.origine === 'anagrafica'} onChange={(e) => setF({ origine: e.target.checked ? 'anagrafica' : '' })} />Da anagrafica (censiti)</label>
-      {attivi && <button className="btn sm ghost" style={{ alignSelf: 'center' }} onClick={() => setF(Object.fromEntries(CHIAVI.map((k) => [k, k === 'linea' ? f.linea : ''])))}>Azzera filtri</button>}
+      {attivi && <button className="btn sm ghost" style={{ alignSelf: 'center' }} onClick={() => setF(Object.fromEntries(CHIAVI.filter((k) => !['linea', 'vista'].includes(k)).map((k) => [k, ''])))}>Azzera filtri</button>}
     </div>
   );
 }
 
 const COLS = [
-  ['org_name', 'Account'], ['linea', 'Linea'], ['fase_corrente', 'Fase'], ['priorita', 'Priorità'], ['citta', 'Città'], ['owner_name', 'Owner'],
-  ['data_prossima_azione', 'Prossima azione'], ['fatturato_fy_atteso', 'Fatturato FY atteso'], ['ultimo_contatto', 'Ultimo contatto'], ['giorni_da_avanzamento', 'Giorni da avanz.'],
+  ['org_name', 'Account'], ['linea', 'Linea'], ['fase_corrente', 'Fase'], ['priorita', 'Priorità'], ['owner_name', 'Owner'],
+  ['data_prossima_azione', 'Prossima azione'], ['fatturato_fy_atteso', 'Fatturato FY atteso'], ['maturato', 'Dal gestionale'], ['ultimo_contatto', 'Ultimo contatto'], ['giorni_da_avanzamento', 'Giorni da avanz.'],
 ];
 const PRIO = { ALTA: 3, MEDIA: 2, BASSA: 1 };
 
 export default function Clienti() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  const [f, setF] = useFiltri();
+  const [f, setF] = useFiltri({ tutte: true });
   const q = useApi('/hub/accounts');
+  const vista = f.vista === 'gestionale' ? 'gestionale' : vistaDi(f.vista)[0];
   const owners = useApi('/hub/utenti');
   const [sort, setSort] = useState({ k: 'fase_corrente', dir: -1 });
   const [nuovo, setNuovo] = useState(sp.get('nuovo') === '1');
   const righe = useMemo(() => {
     const l = filtra(q.data?.righe || [], f);
-    const v = (a) => (sort.k === 'priorita' ? PRIO[a.priorita] || 0 : a[sort.k]);
+    const v = (a) => (sort.k === 'priorita' ? PRIO[a.priorita] || 0 : sort.k === 'maturato' ? a.synclab?.maturato ?? null : a[sort.k]);
     return [...l].sort((a, b) => { const x = v(a); const y = v(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir; });
   }, [q.data, f, sort]);
   if (q.error) return <div className="page"><ErrorBox error={q.error} /></div>;
   if (!q.data) return <div className="page"><Loading /></div>;
   const totFy = righe.reduce((s, a) => s + Number(a.fatturato_fy_atteso || 0), 0);
+  const dellaLinea = q.data.righe.filter((a) => !f.linea || a.linea === f.linea);
+  const nVista = (k) => dellaLinea.filter(vistaDi(k)[2]).length;
+  const Viste = (
+    <div className="viste" data-testid="viste-account">
+      {VISTE.map(([k, l]) => <button type="button" key={k} className={vista === k ? 'on' : ''} onClick={() => setF({ vista: k === 'tutti' ? '' : k })}>{l}<small>{nVista(k)}</small></button>)}
+      {f.linea !== 'PP' && <button type="button" className={vista === 'gestionale' ? 'on' : ''} onClick={() => setF({ vista: 'gestionale' })} title="Clienti con accettazioni nel gestionale negli ultimi 90 giorni e nessun account">Dal gestionale, senza account</button>}
+    </div>
+  );
+  const Testa = (
+    <div className="page-head">
+      <div><h1>Account{f.linea ? ` · ${LINEE[f.linea].label}` : ''}</h1><div className="sub">{vista === 'gestionale' ? 'Clienti del gestionale ancora senza account.' : `${righe.length} di ${dellaLinea.length} account · fatturato FY atteso ${eurK(totFy)}`}</div></div>
+      <div className="row" style={{ gap: 6 }}>{vista !== 'gestionale' && <StampaDB righe={righe} f={f} />}<button className="btn" onClick={() => setNuovo(true)}>+ Nuovo prospect</button></div>
+    </div>
+  );
+  const Nuovo = nuovo && <NuovoProspect linea={f.linea} onClose={() => setNuovo(false)} onDone={(id) => nav(`${BASE}/account/${id}`)} owners={owners.data || []} />;
+  if (vista === 'gestionale') return <div className="page wide">{Testa}{Viste}<DalGestionale />{Nuovo}</div>;
+  // i clienti attivi di Service e Medicina del Lavoro hanno la loro tabella: codice StudioLAB, cliente del gestionale, contratto, listino, accessi
+  if (vista === 'attivi' && ['SRV', 'MDL'].includes(f.linea) && !f.ritardo) return <div className="page wide">{Testa}{Viste}<ClientiAttivi incorporata />{Nuovo}</div>;
   return (
     <div className="page wide">
-      <div className="page-head">
-        <div><h1>{({ SRV: 'Clienti e prospect', PP: 'Partner e prospect', MDL: 'Aziende e prospect' })[f.linea]} · {LINEE[f.linea].label}</h1><div className="sub">Un account per Legal entity sulla linea. {righe.length} di {q.data.righe.filter((a) => a.linea === f.linea).length} account · fatturato FY atteso {eurK(totFy)}.</div></div>
-        <div className="row" style={{ gap: 6 }}><StampaDB righe={righe} f={f} /><button className="btn" onClick={() => setNuovo(true)}>+ Nuovo prospect</button></div>
-      </div>
+      {Testa}
+      {Viste}
       <FiltriAccount f={f} setF={setF} righe={q.data.righe} owners={owners.data || []} fase />
       <div className="card"><div className="table-wrap" style={{ maxHeight: 'calc(100vh - 290px)' }}>
         <table className="t">
@@ -84,14 +114,14 @@ export default function Clienti() {
           <tbody>
             {righe.map((a) => (
               <tr key={a.id} className="click" onClick={() => nav(`${BASE}/account/${a.id}`)}>
-                <td><div className="strong">{a.org_name}{a.da_anagrafica && Number(a.fase_corrente) === 0 && <> <Badge tone="grey" title="Scheda creata dall'anagrafica (Legal entity di tipo cliente)">da anagrafica{a.org_code ? ` · ${a.org_code}` : ''}</Badge></>}</div><div className="small muted">{[a.punto_nome && a.punto_nome !== a.org_name ? a.punto_nome : null, a.gruppo && a.gruppo !== a.org_name ? a.gruppo : null, a.tipologia, a.n_sedi ? `${a.n_sedi} strutture` : null].filter(Boolean).join(' · ')}</div></td>
+                <td><div className="strong">{a.org_name}{a.da_anagrafica && Number(a.fase_corrente) === 0 && <> <Badge tone="grey" title="Scheda creata dall'anagrafica (Legal entity di tipo cliente)">da anagrafica{a.org_code ? ` · ${a.org_code}` : ''}</Badge></>}</div><div className="small muted">{[a.citta ? `${a.citta}${a.prov ? ` (${a.prov})` : ''}` : null, a.punto_nome && a.punto_nome !== a.org_name ? a.punto_nome : null, a.gruppo && a.gruppo !== a.org_name ? a.gruppo : null, a.tipologia, a.n_sedi ? `${a.n_sedi} strutture` : null].filter(Boolean).join(' · ')}</div></td>
                 <td><Badge tone={LINEE[a.linea].tone}>{LINEE[a.linea].short}</Badge></td>
                 <td style={{ whiteSpace: 'nowrap' }}><Badge tone={FASI[a.fase_corrente].tone}>{FASI[a.fase_corrente].short}</Badge>{a.cliente_attivo ? <div className="small green strong">cliente attivo</div> : a.da_confermare ? <div className="small" style={{ color: '#6d3f8a' }}>da confermare dal CEO</div> : null}</td>
                 <td>{a.priorita ? <Badge tone={PRIORITA[a.priorita].tone}>{PRIORITA[a.priorita].label}</Badge> : '–'}</td>
-                <td className="small">{a.citta || '–'}{a.prov ? ` (${a.prov})` : ''}</td>
                 <td className="small">{a.owner_name || <span className="muted">da assegnare</span>}</td>
                 <td className={`small ${a.azione_scaduta ? 'red' : ''}`}>{a.prossima_azione ? `${a.prossima_azione}${a.data_prossima_azione ? ` · ${itDate(a.data_prossima_azione)}` : ''}` : '–'}</td>
                 <td className="num">{eurK(a.fatturato_fy_atteso)}</td>
+                <td className="small">{a.synclab ? <><Badge tone={a.synclab.semaforo === 'ROSSO' ? 'red' : a.synclab.semaforo === 'GIALLO' ? 'amber' : 'green'}>{eurK(a.synclab.maturato)}</Badge><div className="muted">maturato {a.synclab.anno}</div></> : <span className="muted">–</span>}</td>
                 <td className="small muted">{a.ultimo_contatto ? itDateTime(a.ultimo_contatto) : '–'}</td>
                 <td className={`num ${a.stallo ? 'red strong' : ''}`}>{a.giorni_da_avanzamento ?? '–'}</td>
               </tr>
@@ -100,8 +130,35 @@ export default function Clienti() {
           </tbody>
         </table>
       </div></div>
-      {nuovo && <NuovoProspect linea={f.linea} onClose={() => setNuovo(false)} onDone={(id) => nav(`${BASE}/account/${id}`)} owners={owners.data || []} />}
+      {Nuovo}
     </div>
+  );
+}
+
+// Clienti che lavorano nel gestionale di laboratorio e non hanno un account: si vede chi sono e quanto lavorano, e si apre l'account
+// (se la Legal entity c'è già basta sceglierla; altrimenti nasce insieme al prospect).
+function DalGestionale() {
+  const q = useApi('/hub/gestionale/senza-account');
+  if (q.error) return <ErrorBox error={q.error} />;
+  if (!q.data) return <Loading />;
+  const righe = q.data.righe;
+  return (
+    <Card flush>
+      {!righe.length ? <Empty>Tutti i clienti che lavorano nel gestionale hanno un account nel Business Hub</Empty> : <div className="table-wrap"><table className="t">
+        <thead><tr><th>Cliente nel gestionale</th><th>Codice</th><th>Comune</th><th className="num">Accettazioni (90 giorni)</th><th>Ultima</th><th>Legal entity nella Suite</th><th>Abbinamento</th></tr></thead>
+        <tbody>{righe.map((x) => (
+          <tr key={x.client_id}>
+            <td><div className="strong">{x.legal_name}</div><div className="small muted">{[x.vat_number && `P. IVA ${x.vat_number}`, x.email].filter(Boolean).join(' · ')}</div></td>
+            <td className="mono">{x.client_code}</td>
+            <td className="small">{x.city || '–'}{x.province ? ` (${x.province})` : ''}</td>
+            <td className="num strong">{x.accettazioni}{x.mdl > 0 && <div className="small muted">{x.mdl} di medicina del lavoro</div>}</td>
+            <td className="small">{itDate(String(x.ultima).slice(0, 10))}</td>
+            <td className="small">{x.org_name || <span className="muted">non in anagrafica</span>}</td>
+            <td className="small">{x.stato_abbinamento === 'CONFERMATO' ? <Badge tone="green">confermato</Badge> : x.stato_abbinamento === 'PROPOSTO' ? <Badge tone="amber">proposto</Badge> : <Badge tone="grey">da abbinare</Badge>}</td>
+          </tr>))}</tbody>
+      </table></div>}
+      <div className="small muted" style={{ padding: '8px 12px' }}>Per aprire l'account usa "Nuovo prospect": se la Legal entity è già in anagrafica sceglila, altrimenti creala lì. L'abbinamento al cliente del gestionale si conferma dalla scheda dell'account.</div>
+    </Card>
   );
 }
 

@@ -5,8 +5,9 @@ import { useApi, Card, Loading, ErrorBox, Empty, Field, Badge, ToneBadge, useToa
 import { api, base, apiBase } from '../api.js';
 import { num, itDate, EXPO_STATUS, SITE_KIND } from '../format.js';
 
-export default function ExposureSite() {
-  const { id } = useParams();
+export default function ExposureSite({ siteId = null, incorporata = false }) {
+  const parametri = useParams();
+  const id = siteId || parametri.id;
   const nav = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
@@ -30,11 +31,11 @@ export default function ExposureSite() {
   const uploadPhoto = async (f) => { if (!f) return; try { const fd = new FormData(); fd.append('file', f); if (photoFor) fd.append('item_id', photoFor); await api.upload(`/exposure/sites/${id}/photos`, fd); toast('Foto caricata'); setPhotoFor(null); d.reload(); } catch (e) { toast(e.message, 'err'); } };
   const saveAdd = async () => { try { await api.post(`/exposure/sites/${id}/items`, { ...add, zone_id: Number(add.zone_id), quantity: Number(add.quantity) || 1, promotion_id: add.promotion_id ? Number(add.promotion_id) : null }); toast('Materiale aggiunto'); setAdd(null); d.reload(); } catch (e) { toast(e.message, 'err'); } };
   return (
-    <div className="page">
+    <div className={incorporata ? '' : 'page'}>
       <div className="page-head">
-        <div><h1>{site.name}</h1><div className="sub">{SITE_KIND[site.kind]} · {site.address || ''}{site.city ? `, ${site.city}` : ''} · site manager: {site.manager || 'da definire'}{site.sqm_waiting ? ` · sala d'attesa ${site.sqm_waiting} mq` : ''}</div></div>
+        <div>{!incorporata && <h1>{site.name}</h1>}<div className="sub">{SITE_KIND[site.kind]} · {site.address || ''}{site.city ? `, ${site.city}` : ''} · site manager: {site.manager || 'da definire'}{site.sqm_waiting ? ` · sala d'attesa ${site.sqm_waiting} mq` : ''}</div></div>
         <div className="row">
-          <button className="btn ghost" onClick={() => nav(`${base}/b2c/esposizione`)}>Tutte le sedi</button>
+          {!incorporata && <button className="btn ghost" onClick={() => nav(`${base}/b2c/esposizione`)}>Tutte le sedi</button>}
           <a className="btn ghost" href={`${apiBase}/exposure/book.pptx?site_id=${id}`}><Icon name="download" />Book PPTX</a>
           {can_edit && missing.length > 0 && <button className="btn ghost" onClick={applyStd}>Applica standard ({missing.length})</button>}
           {can_edit && <button className="btn ghost" onClick={() => { setPhotoFor(null); fileInput.current?.click(); }}><Icon name="camera" />Foto sede</button>}

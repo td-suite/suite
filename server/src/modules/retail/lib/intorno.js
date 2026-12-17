@@ -25,6 +25,9 @@ const RAGGIO_MAX = 50_000;                  // limite di Google per il cerchio
 export const CAMPI = ['id', 'displayName', 'formattedAddress', 'location', 'types', 'primaryType', 'rating', 'userRatingCount',
   'regularOpeningHours', 'websiteUri', 'nationalPhoneNumber', 'businessStatus'];
 export const FIELD_MASK = CAMPI.map((c) => `places.${c}`).join(',');
+// v0.99.84 · nextPageToken esiste solo nella ricerca per testo: chiesto alla ricerca per tipo (searchNearby) Google rifiuta tutta la
+// richiesta con 400 INVALID_ARGUMENT. Presente dalla 0.98.2: in produzione faceva fallire 11 sottocategorie su 17 in ogni rilevazione.
+export const maschera = (url) => (String(url).endsWith(':searchText') ? `${FIELD_MASK},nextPageToken` : FIELD_MASK);
 
 export const CATEGORIE = {
   CONCORRENTE: { etichetta: 'Concorrenti diretti', breve: 'Concorrenti', colore: '#b3372f' },
@@ -262,7 +265,7 @@ export async function eseguiRicerca({ centro, raggio, sottocategorie, chiave, fe
     let res;
     try {
       res = await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
-        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': chiave, 'X-Goog-FieldMask': `${FIELD_MASK},nextPageToken` }, body: JSON.stringify(corpo) });
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': chiave, 'X-Goog-FieldMask': maschera(url) }, body: JSON.stringify(corpo) });
     } catch (e) { throw new Error(senzaChiave(e.name === 'TimeoutError' ? `Google Places: nessuna risposta in ${timeoutMs / 1000} s` : `Google Places non raggiungibile: ${e.message}`, chiave)); }
     let json = null;
     try { json = await res.json(); } catch { /* risposta non JSON */ }
@@ -363,6 +366,9 @@ export function creaMockFetch({ variante = 0 } = {}) {
         geometry: { location: { lat: Math.round((43.8323 + ((h % 100) - 50) / 10000) * 1e6) / 1e6, lng: Math.round((11.1993 + (((h >> 7) % 100) - 50) / 10000) * 1e6) / 1e6 }, location_type: 'ROOFTOP' } }] });
     }
     const corpo = JSON.parse(init.body || '{}');
+    // come Google: la ricerca per tipo non conosce nextPageToken e rifiuta la richiesta che lo chiede (v0.99.84)
+    const mask = String(init.headers?.['X-Goog-FieldMask'] || '');
+    if (String(url).endsWith(':searchNearby') && /nextPageToken/.test(mask)) return risposta(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Request contains an invalid argument.' } });
     const sc = sottocategoriaDaCorpo(corpo);
     if (!sc) return risposta(400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Richiesta di prova non riconosciuta' } });
     const circ = corpo.locationRestriction?.circle || corpo.locationBias?.circle;
@@ -583,8 +589,9 @@ export async function valutazioni() {
 export async function rilevazioneMensile() {
   const sedi = await many(`SELECT s.id, s.name, s.lat, s.lng,
       (SELECT max(eseguita_at) FROM intorno_rilevazioni r WHERE r.chiave='sede:' || s.id AND r.stato IN ('COMPLETATA','PARZIALE')) AS ultima,
-      EXISTS (SELECT 1 FROM intorno_rilevazioni r WHERE r.chiave='sede:' || s.id AND r.stato IN ('COMPLETATA','PARZIALE')
-              AND date_trunc('month', r.data) = date_trunc('month', $1::date)) AS fatta
+      -- v0.99.86: una rilevazione parziale vale per il mese solo per 7 giorni, poi si ripete (prima restava parziale fino al mese dopo)
+      EXISTS (SELECT 1 FROM intorno_rilevazioni r WHERE r.chiave='sede:' || s.id AND date_trunc('month', r.data) = date_trunc('month', $1::date)
+              AND (r.stato = 'COMPLETATA' OR (r.stato = 'PARZIALE' AND r.data > $1::date - 7))) AS fatta
     FROM sites_v s WHERE s.active AND s.in_network ORDER BY 4 NULLS FIRST, s.id`, [todayRome()]);
   const esito = { eseguite: [], gia_fatte: sedi.filter((s) => s.fatta).length, senza_coordinate: [], errori: [], fermata_dal_tetto: null, restanti: 0 };
   for (const [i, s] of sedi.entries()) {

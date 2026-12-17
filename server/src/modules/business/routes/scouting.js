@@ -16,7 +16,7 @@ import { verificaPiva } from '../lib/scouting/vies.js';
 import * as S from '../lib/scouting/store.js';
 import multer from 'multer';
 import { ATECO, stimaRegistro } from '../lib/scouting/registro.js';
-import { cercaGoogle } from '../lib/scouting/google.js';
+import { cercaGoogle, cercaGoogleIntorno } from '../lib/scouting/google.js';
 import { connectorSync } from '../../../lib/connectors.js';
 import { FONTI, convertitore, scaricaFonte, decodifica, leggiCsv, candidatiDaElenco } from '../lib/scouting/fonti.js';
 import { loadAccount } from './hub.js';
@@ -149,6 +149,23 @@ r.post('/google/cerca', ah(async (req, res) => {
   const noti = new Set((await many(`SELECT fonte_ref FROM scout_candidati WHERE linea=$1 AND fonte='GOOGLE' AND fonte_ref = ANY($2::text[])`, [b.linea, out.luoghi.map((l) => l.id)])).map((x) => x.fonte_ref));
   await audit(req, 'HUB_SCOUT_GOOGLE', 'scouting', null, { testo: b.testo, provincia: b.provincia || null, risultati: out.luoghi.length });
   res.json({ ...out, luoghi: out.luoghi.map((l) => ({ ...l, gia: noti.has(l.id) })) });
+}));
+// v0.99.85 · Lead intorno a una sede: ricerca libera per categoria entro un raggio, ordinata per distanza. Dal vivo, niente salvato.
+r.get('/intorno/sedi', ah(async (_req, res) => res.json(await many(`SELECT id, code, name, kind, city, province, lat, lng FROM public.sites WHERE active AND lat IS NOT NULL AND lng IS NOT NULL ORDER BY name`))));
+r.post('/google/intorno', ah(async (req, res) => {
+  const b = parse(z.object({ linea: LINEA, testo: z.string().trim().min(3).max(120), site_id: z.coerce.number().int().optional().nullable(), lat: z.coerce.number().min(-90).max(90).optional().nullable(),
+    lng: z.coerce.number().min(-180).max(180).optional().nullable(), raggio_m: z.coerce.number().int().min(200).max(50000).optional() }), req.body);
+  richiediLinea(req, b.linea);
+  let centro = b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, nome: 'Punto indicato' } : null;
+  if (b.site_id) { const s = await one('SELECT name, lat, lng FROM public.sites WHERE id=$1', [b.site_id]); if (!s || s.lat == null) throw bad('La sede non ha le coordinate: completale in Amministrazione > Sedi'); centro = { lat: Number(s.lat), lng: Number(s.lng), nome: s.name }; }
+  if (!centro) throw bad('Scegli una sede o indica un punto');
+  const out = await cercaGoogleIntorno(b.testo, { lat: centro.lat, lng: centro.lng, raggio: b.raggio_m || 3000 });
+  const noti = new Set((await many(`SELECT fonte_ref FROM scout_candidati WHERE linea=$1 AND fonte='GOOGLE' AND fonte_ref = ANY($2::text[])`, [b.linea, out.luoghi.map((l) => l.id)])).map((x) => x.fonte_ref));
+  // già account della linea: stesso nome normalizzato della Legal entity (il confronto resta in memoria, non si salva nulla di Google)
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(s\.?r\.?l\.?s?|s\.?p\.?a\.?|s\.?n\.?c\.?|s\.?a\.?s\.?|societa|studio|centro)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const acc = new Map((await many(`SELECT a.id, o.name FROM accounts a JOIN public.organizations o ON o.id=a.organization_id WHERE a.linea=$1`, [b.linea])).map((x) => [norm(x.name), x.id]));
+  await audit(req, 'HUB_SCOUT_INTORNO', 'scouting', null, { testo: b.testo, sede: b.site_id || null, raggio_m: out.raggio_m, risultati: out.luoghi.length });
+  res.json({ ...out, centro: { ...out.centro, nome: centro.nome }, luoghi: out.luoghi.map((l) => ({ ...l, gia: noti.has(l.id), account_id: (norm(l.nome).length >= 4 && acc.get(norm(l.nome))) || null })) });
 }));
 r.post('/google/aggiungi', ah(async (req, res) => {
   const b = parse(z.object({ linea: LINEA, categoria: z.string().optional(), luoghi: z.array(z.object({ id: z.string().min(5).max(300), sito: z.string().min(4).max(500) })).min(1).max(60) }), req.body);

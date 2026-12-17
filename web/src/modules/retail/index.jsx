@@ -42,6 +42,10 @@ import Budget from './pages/Budget.jsx';
 import Connectors from './pages/Connectors.jsx';
 import Settings from './pages/Settings.jsx';
 import Audit from './pages/Audit.jsx';
+import Gruppo from './components/Gruppo.jsx';
+import Mercato from './pages/Mercato.jsx';
+import LeadIntorno from './pages/LeadIntorno.jsx';
+import Costi from './pages/Costi.jsx';
 
 // Vecchie rotte → nuove (la query string resta: es. ?tab=da_abbinare, ?site_id=…)
 const REDIRECT = [
@@ -65,41 +69,46 @@ export default function Module({ moduleUser }) {
     <AuthProvider user={user}>
       <ToastProvider>
         <Routes>
-          <Route path="" element={<Cruscotto />} />
+          <Route path="" element={<Gruppo g="andamento"><Cruscotto /></Gruppo>} />
           {/* B2C · centri medici e punti prelievo (TuoTempo + GIPO) */}
-          <Route path="b2c" element={<CruscottoB2C />} />
-          <Route path="b2c/clienti" element={<Customers kind="B2C" />} />
+          <Route path="b2c" element={<Gruppo g="andamento"><CruscottoB2C /></Gruppo>} />
+          <Route path="b2c/clienti" element={<Gruppo g="clienti"><Customers kind="B2C" /></Gruppo>} />
           <Route path="b2c/clienti/:id" element={<CustomerDetail />} />
-          <Route path="b2c/richiami" element={<Recalls />} />
-          <Route path="b2c/prodotti" element={<Products />} />
-          <Route path="b2c/listino-online" element={<ListinoOnline />} />
-          <Route path="b2c/vendite" element={<Sales />} />
-          <Route path="b2c/prenotazioni" element={<Prenotazioni />} />
-          <Route path="b2c/laboratorio" element={<Laboratorio />} />
-          <Route path="b2c/campagne" element={<Campaigns />} />
+          <Route path="b2c/richiami" element={<Gruppo g="clienti"><Recalls /></Gruppo>} />
+          <Route path="b2c/prodotti" element={<Gruppo g="produzione"><Products /></Gruppo>} />
+          <Route path="b2c/listino-online" element={<Gruppo g="produzione"><ListinoOnline /></Gruppo>} />
+          <Route path="b2c/vendite" element={<Gruppo g="produzione"><Sales /></Gruppo>} />
+          <Route path="b2c/prenotazioni" element={<Gruppo g="produzione"><Prenotazioni /></Gruppo>} />
+          <Route path="b2c/laboratorio" element={<Gruppo g="produzione"><Laboratorio /></Gruppo>} />
+          <Route path="b2c/campagne" element={<Gruppo g="campagne"><Campaigns /></Gruppo>} />
           <Route path="b2c/campagne/:id" element={<CampaignDetail />} />
-          <Route path="b2c/promozioni" element={<Promotions />} />
+          <Route path="b2c/promozioni" element={<Gruppo g="campagne"><Promotions /></Gruppo>} />
           <Route path="b2c/promozioni/:id" element={<PromotionDetail />} />
-          <Route path="b2c/esposizione" element={<Exposure />} />
+          <Route path="b2c/esposizione" element={<Gruppo g="sedi"><Exposure /></Gruppo>} />
           <Route path="b2c/esposizione/:id" element={<ExposureSite />} />
-          <Route path="b2c/sedi" element={<Sites />} />
+          <Route path="b2c/sedi" element={<Gruppo g="sedi"><Sites /></Gruppo>} />
           <Route path="b2c/sedi/:id" element={<SiteDetail />} />
-          <Route path="b2c/budget" element={<Budget />} />
+          <Route path="b2c/budget" element={<Gruppo g="andamento"><Budget /></Gruppo>} />
           <Route path="intorno/:id" element={<IntornoRilevazione />} />
           {/* Sviluppo rete (v0.81.0): posizionamento, valutazione di un indirizzo, dove aprire */}
           <Route path="rete/posizionamento" element={<Posizionamento />} />
-          <Route path="rete/valuta" element={<ValutaIndirizzoPagina />} />
-          <Route path="rete/dove-aprire" element={<DoveAprire />} />
+          {/* v0.99.86 · Sviluppo: mercato intorno alle sedi e lead intorno a me; Produzione e margine: costo per test dalla distinta base di Ordini */}
+          <Route path="rete/mercato" element={<Gruppo g="sviluppo"><Mercato /></Gruppo>} />
+          <Route path="rete/lead" element={<Gruppo g="sviluppo"><LeadIntorno /></Gruppo>} />
+          <Route path="b2c/costi" element={<Gruppo g="produzione"><Costi /></Gruppo>} />
+          <Route path="rete/valuta" element={<Gruppo g="sviluppo"><ValutaIndirizzoPagina /></Gruppo>} />
+          <Route path="rete/dove-aprire" element={<Gruppo g="sviluppo"><DoveAprire /></Gruppo>} />
           {/* B2B · service e medicina del lavoro (StudioLab) */}
-          <Route path="b2b" element={<CruscottoB2B />} />
-          <Route path="b2b/clienti" element={<B2B />} />
+          <Route path="b2b" element={<Gruppo g="andamento"><CruscottoB2B /></Gruppo>} />
+          <Route path="b2b/clienti" element={<Gruppo g="clienti"><B2B /></Gruppo>} />
           <Route path="b2b/clienti/:chiave" element={<B2BCliente />} />
           <Route path="b2b/codici/:id" element={<CustomerDetail />} />
-          <Route path="b2b/produzione" element={<B2BProduzione />} />
-          <Route path="b2b/fatturato" element={<B2BFatturato />} />
+          <Route path="b2b/produzione" element={<Gruppo g="produzione"><B2BProduzione /></Gruppo>} />
+          <Route path="b2b/fatturato" element={<Gruppo g="produzione"><B2BFatturato /></Gruppo>} />
+          {/* i listini dei clienti B2B stanno nella scheda dell'account del Business Hub: qui resta la lettura, non più nel menu */}
           <Route path="b2b/listini" element={<B2BListini />} />
-          <Route path="b2b/profilo-pazienti" element={<ProfiloPazienti />} />
-          <Route path="b2b/budget" element={<B2BBudget />} />
+          <Route path="b2b/profilo-pazienti" element={<Gruppo g="clienti"><ProfiloPazienti /></Gruppo>} />
+          <Route path="b2b/budget" element={<Gruppo g="andamento"><B2BBudget /></Gruppo>} />
           {/* Dati e amministrazione */}
           <Route path="import" element={writer ? <Import /> : <Forbidden />} />
           <Route path="connettori" element={admin ? <Connectors /> : <Forbidden />} />

@@ -11,6 +11,8 @@ const ROLES = ['Site manager', 'Accettazione', 'Infermiere', 'Tecnico di radiolo
 const ASSET_KINDS = { RM: 'Risonanza magnetica', TC: 'TC', MAMMOGRAFO: 'Mammografo', ECOGRAFO: 'Ecografo', RX: 'Radiologia', MOC: 'MOC / densitometro', EMG: 'Elettromiografo', AMBULATORIO: 'Ambulatorio', BOX_PRELIEVO: 'Box prelievo', MONITOR: 'Monitor', TOTEM: 'Totem', ALTRO: 'Altro' };
 const KIND_LABEL = { DIPENDENTE: 'Dipendente', LP: 'Libero professionista', MEDICO: 'Medico', SANITARIO: 'Personale sanitario', TIROCINANTE: 'Tirocinante', ESTERNO: 'Esterno' };
 
+import PiantaSede from '../components/PiantaSede.jsx';
+import ExposureSite from './ExposureSite.jsx';
 export default function SiteDetail() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -46,7 +48,7 @@ export default function SiteDetail() {
         <Kpi label="Apertura settimanale" value={`${Math.round(weeklyHours)} h`} foot={`${hours.filter((h) => !h.closed).length} giorni su 7${site.saturday_open ? ' · sabato aperto' : ''}`} />
         <Kpi label="Struttura" value={site.surface_sqm ? `${num(site.surface_sqm)} mq` : '–'} foot={`${site.rooms || 0} ambulatori · ${site.boxes || 0} box prelievo · ${assets.filter((a) => a.active).reduce((a, x) => a + x.quantity, 0)} dotazioni`} />
       </div>
-      <div className="tabs">{[['profilo', 'Profilo'], ['persone', 'Persone'], ['orari', 'Orari'], ['dotazioni', 'Dotazioni'], ['bacino', 'Bacino e vendite'], ['intorno', 'Intorno']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="tabs">{[['profilo', 'Profilo'], ['persone', 'Persone'], ['orari', 'Orari'], ['dotazioni', 'Dotazioni'], ['pianta', 'Planimetria e allestimento'], ['vetrine', 'Vetrine e materiali'], ['bacino', 'Bacino e vendite'], ['intorno', 'Intorno']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
       {tab === 'profilo' && <div style={{ marginBottom: 16 }}><PrenotazioneOnline siteId={id} /></div>}
       {tab === 'profilo' && <div className="grid g2">
@@ -123,6 +125,8 @@ export default function SiteDetail() {
       </div>}
 
       {tab === 'intorno' && <IntornoSede siteId={id} />}
+      {tab === 'pianta' && <PiantaSede siteId={id} />}
+      {tab === 'vetrine' && <ExposureSite siteId={id} incorporata />}
 
       {staff && <Modal title={`Piano di lavoro Retail · ${staff.last_name} ${staff.first_name}`} onClose={() => setStaff(null)} footer={<><button className="btn ghost" onClick={() => setStaff(null)}>Annulla</button><button className="btn" onClick={saveStaff}>Salva</button></>}>
         <div className="alert" style={{ marginBottom: 12 }}><span>{KIND_LABEL[staff.kind] || staff.kind}{staff.job_title ? ` · ${staff.job_title}` : ''}{staff.discipline ? ` · ${staff.discipline}` : ''}. Nome, rapporto, contatti e sede si modificano nella <Link to={ADMIN_PERSON(staff.id)}>scheda persona</Link> in Amministrazione o in Gestione del personale.</span></div>

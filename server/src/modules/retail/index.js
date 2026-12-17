@@ -21,6 +21,7 @@ import connectorRoutes from './routes/connectors.js';
 import statsRoutes from './routes/stats.js';
 import budgetRoutes from './routes/budget.js';
 import structureRoutes from './routes/structure.js';
+import allestimentoRoutes from './routes/allestimento.js';
 import intornoRoutes from './routes/intorno.js';
 import reteRoutes from './routes/rete.js';
 import tuotempoRoutes from './routes/tuotempo.js';
@@ -98,6 +99,7 @@ export default function mount(app) {
   r.use('/laboratorio', laboratorioRoutes);     // B2C: Laboratorio in sede (Synclab dei punti TD, con l'impostazione synclab_privati_in_b2c)
   r.use(budgetRoutes);                // working-days, budgets, variance, market
   r.use('/structure', structureRoutes);
+  r.use(allestimentoRoutes);          // v0.99.86: allestimento sulla planimetria della sede, costo per test dalla distinta base di Ordini
   r.use(intornoRoutes);               // Intorno: luoghi intorno alle sedi e indirizzi valutati (Google Places, docs/RETAIL_INTORNO.md)
   r.use(reteRoutes);                  // Sviluppo rete: posizionamento, valutazione di un indirizzo, dove aprire (docs/RETAIL_SVILUPPO_RETE.md)
   // Errori specifici dell'app (duplicati, file troppo grandi) con i messaggi dell'app; il resto al gestore della Suite
@@ -119,6 +121,16 @@ export default function mount(app) {
     for (const c of rows) {
       const hours = c.schedule === 'HOURLY' ? 1 : 24;
       if (c.last_sync_at && Date.now() - new Date(c.last_sync_at).getTime() < hours * 3600 * 1000) continue;
+      // v0.99.86 · StudioLab arriva dalla copia Synclab della Suite (Data API) e GIPO non ha un'API: il job non li "sincronizza" più a
+      // vuoto scrivendo un errore ogni ora (in produzione lo stato di StudioLab risultava ERRORE con i dati perfettamente aggiornati).
+      if (c.kind === 'STUDIOLAB') {
+        const { q, one } = await import('./db.js');
+        const cp = await one(`SELECT max(checkpoint_at) AS alle FROM synclab.sync_scope WHERE dataset='requests'`).catch(() => null);
+        const msg = cp?.alle ? `Dati dalla copia Synclab della Suite (Data API), accettazioni aggiornate il ${new Date(cp.alle).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}` : 'Copia Synclab della Suite non ancora popolata (Amministrazione > Connettori > StudioLAB > Dati Synclab)';
+        await q(`UPDATE connectors SET last_sync_at=now(), last_status=$2, last_message=$3, updated_at=now() WHERE kind=$1`, [c.kind, cp?.alle ? 'OK' : 'ERRORE', msg]);
+        done.push({ kind: c.kind, ok: Boolean(cp?.alle), synclab: true }); continue;
+      }
+      if (c.kind === 'GIPO') { done.push({ kind: c.kind, skipped: 'senza API: import da file' }); continue; }
       try { await syncConnector(c.kind, null); done.push({ kind: c.kind, ok: true }); } catch (e) { done.push({ kind: c.kind, error: e.message }); }
     }
     return { synced: done };

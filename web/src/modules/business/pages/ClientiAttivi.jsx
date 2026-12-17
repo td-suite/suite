@@ -12,7 +12,7 @@ import { FASI, LINEE, itDate, itDateTime, eurK, num } from '../format.js';
 const SITE_KIND = { PUNTO_PRELIEVI: 'Punto prelievi', CENTRO_MEDICO: 'Centro medico', CENTRO_DIAGNOSTICO: 'Centro diagnostico', POLIAMBULATORIO: 'Poliambulatorio' };
 const TENURE = { PROPRIETA: 'Proprietà', LOCAZIONE: 'Locazione', COMODATO: 'Comodato', OSPITATA: 'Ospitata' };
 
-export default function ClientiAttivi() {
+export default function ClientiAttivi({ incorporata = false }) {
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
   const linea = ['SRV', 'PP', 'MDL'].includes(sp.get('linea')) ? sp.get('linea') : 'SRV';
@@ -53,15 +53,8 @@ export default function ClientiAttivi() {
 
   const nSenza = righe.filter((x) => !x.codice_studiolab).length;
   const visibili = senzaCodice ? righe.filter((x) => !x.codice_studiolab) : righe;
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div><h1>Clienti · {LINEE[linea].label}</h1><div className="sub">Solo i clienti attivi: fase 7 confermata dal CEO dalla scheda del cliente. {righe.length} client{righe.length === 1 ? 'e' : 'i'}. I contrattualizzati in avvio sono in Pipeline e in Clienti e prospect (fase 6). Lo stato del contratto (in vigore, firmato) è un'altra cosa dallo stato del cliente.</div></div>
-        <div className="row" style={{ gap: 8 }}>
-          <a className="btn ghost" data-testid="listini-gestionale-xlsx" href={`${API_BASE}/hub/listini-synclab.xlsx?linea=${linea}`} title="Un file con il Riepilogo (cliente, codice StudioLab, listino, righe; in fondo i listini del gestionale non associati) e un foglio unico cliente × esame">Listini del gestionale (XLSX aggregato)</a>
-          {selettore}
-        </div>
-      </div>
+  const Tabella = () => (<>
+      {incorporata && <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 8 }}><a className="btn sm ghost" data-testid="listini-gestionale-xlsx" href={`${API_BASE}/hub/listini-synclab.xlsx?linea=${linea}`}>Listini del gestionale (XLSX aggregato)</a></div>}
       {nSenza > 0 && <div className="alert warn small" style={{ marginBottom: 12 }}>{nSenza === 1 ? 'Un cliente non ha' : `${nSenza} clienti non hanno`} ancora il codice StudioLAB: inseriscilo dalla scheda del cliente o abbinalo al cliente del gestionale ("Abbina al cliente del gestionale"; l'allineamento automatico lo fa da solo quando è univoco).</div>}
       <div className="filters" style={{ marginBottom: 8 }}><label className="row small" style={{ gap: 6, alignItems: 'center' }} data-testid="filtro-senza-codice"><input type="checkbox" style={{ width: 16, height: 16, minHeight: 0 }} checked={senzaCodice} onChange={(e) => setSenzaCodice(e.target.checked)} />Solo senza codice StudioLAB ({nSenza})</label></div>
       <Card flush>{righe.length && !visibili.length ? <Empty>Tutti i clienti attivi della linea hanno il codice StudioLAB</Empty> : righe.length ? <div className="table-wrap"><table className="t">
@@ -79,6 +72,18 @@ export default function ClientiAttivi() {
           <td className="small">{x.owner_name || '–'}</td>
         </tr>)}</tbody>
       </table></div> : <Empty>Nessun cliente attivo su questa linea: il cliente diventa attivo quando il CEO lo conferma dalla scheda</Empty>}</Card>
+  </>);
+  if (incorporata) return <Tabella />;
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div><h1>Clienti · {LINEE[linea].label}</h1><div className="sub">Solo i clienti attivi: fase 7 confermata dal CEO dalla scheda del cliente. {righe.length} client{righe.length === 1 ? 'e' : 'i'}. I contrattualizzati in avvio sono in Pipeline e in Clienti e prospect (fase 6). Lo stato del contratto (in vigore, firmato) è un'altra cosa dallo stato del cliente.</div></div>
+        <div className="row" style={{ gap: 8 }}>
+          <a className="btn ghost" data-testid="listini-gestionale-xlsx" href={`${API_BASE}/hub/listini-synclab.xlsx?linea=${linea}`} title="Un file con il Riepilogo (cliente, codice StudioLab, listino, righe; in fondo i listini del gestionale non associati) e un foglio unico cliente × esame">Listini del gestionale (XLSX aggregato)</a>
+          {selettore}
+        </div>
+      </div>
+      <Tabella />
     </div>
   );
 }

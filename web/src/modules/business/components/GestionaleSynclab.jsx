@@ -78,7 +78,7 @@ export function ListinoGestionale({ a }) {
   return (
     <Card title="Listino del gestionale (Synclab)" className="mb2" actions={d.applicabile ? <a className="btn sm" data-testid="listino-synclab-xlsx" href={`${API_BASE}/hub/accounts/${a.id}/listino-synclab.xlsx`}><Icon name="download" />Scarica XLSX</a> : null}>
       <div data-testid="listino-gestionale">
-        {!d.applicabile ? <div className="small muted">{d.motivo}. Abbina la Legal entity al cliente del gestionale (riquadro del codice StudioLAB in alto).</div> : <>
+        {!d.applicabile ? <div className="small muted">{d.motivo}. Abbina la Legal entity al cliente del gestionale (scheda Panoramica, riquadro del codice StudioLAB).</div> : <>
           {d.clients.map((c) => (
             <div key={c.client_id} style={{ marginBottom: 12 }}>
               <div className="small"><span className="mono strong">{c.client_code}</span> {c.legal_name}{c.site_name ? <span className="muted"> · sede {c.site_name}</span> : null}{c.orfani?.length ? <> · <Badge tone="red">{c.orfani.length} listino non nella copia</Badge></> : null}</div>

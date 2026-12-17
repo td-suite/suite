@@ -40,7 +40,7 @@ export default function B2B() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Aziende e strutture (B2B)</h1><div className="sub">I clienti attivi e in avvio della Suite (Service di laboratorio e Medicina del lavoro): anagrafica dalla Legal entity, produzione e fatturato del mese da StudioLab, listino applicato. I codici delle vendite importate senza Legal entity si abbinano in "Da abbinare".</div></div>
+        <div><h1>Clienti B2B: produzione e fatturato</h1><div className="sub">I clienti attivi e in avvio della Suite (Service di laboratorio e Medicina del lavoro): anagrafica dalla Legal entity, produzione e fatturato del mese da StudioLab, listino applicato. I codici delle vendite importate senza Legal entity si abbinano in "Da abbinare".</div></div>
         <div className="row"><Link className="btn ghost" to="/admin/connectors/synclab">Clienti Synclab</Link></div>
       </div>
       {x && <FonteSynclab stato={x.stato} d={x} extra={x.hub?.nota || undefined} />}

@@ -7,11 +7,11 @@ import { api } from '../api.js';
 import { useApi, Card, Loading, ErrorBox, Empty, Badge, Modal, Field, useToast } from '../components/ui.jsx';
 import { itDateTime, LINEE, EMAIL_STATO, SOTTOTIPO } from '../format.js';
 
-export default function EmailDaAssegnare() {
+export default function EmailDaAssegnare({ linea: fissa = null }) {
   const toast = useToast();
   // linea fissa dalla sezione del menu (?linea=SRV|PP|MDL; senza parametro = Service): una casella per linea (CEO, 06/11/2026)
   const [sp] = useSearchParams();
-  const linea = ['SRV', 'PP', 'MDL'].includes(sp.get('linea')) ? sp.get('linea') : 'SRV';
+  const linea = fissa || (['SRV', 'PP', 'MDL'].includes(sp.get('linea')) ? sp.get('linea') : 'SRV');
   const q0 = useApi('/hub/email/da-assegnare');
   const q = { ...q0, data: q0.data ? q0.data.filter((e) => e.linea === linea) : q0.data };
   const inv = useApi(`/hub/invii?linea=${linea}`);

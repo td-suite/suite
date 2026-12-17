@@ -65,7 +65,7 @@ export default function Pipeline() {
         <div><h1>Pipeline · {LINEE[f.linea].label}</h1><div className="sub">Trascina una scheda nella fase raggiunta: la data e il passaggio finiscono nel diario dell'account. Stallo = nessun avanzamento da oltre {q.data.soglia_stallo} giorni. Importi delle colonne = FY atteso (dichiarato nelle schede); sui clienti attivi abbinati a Synclab il maturato dell'anno, il pro quota e lo scostamento (verde entro ±10%, giallo fino a −25%, rosso oltre){syn.nota ? ` · ${syn.nota}` : ''}.</div></div>
         <div className="row" style={{ gap: 6 }}>
           <StampaDB righe={righe} f={f} />
-          <Link className="btn" to={`${BASE}/clienti?linea=${f.linea}&nuovo=1`}>+ Nuovo prospect</Link>
+          <Link className="btn" to={`${BASE}/account?linea=${f.linea}&nuovo=1`}>+ Nuovo prospect</Link>
         </div>
       </div>
 

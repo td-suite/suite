@@ -360,6 +360,13 @@ export function intradayDaEseguire({ imp, stato = null, ora, adesso = new Date()
   if (stato?.at && adesso.getTime() - Date.parse(stato.at) < n * 60_000 - 30_000) return { esegui: false, motivo: `ultimo aggiornamento meno di ${n} minuti fa` };
   return { esegui: true };
 }
+/** Gli altri insiemi (clienti, documenti, listini, esami) si aggiornano di giorno ogni max(3 × N, 180) minuti. Puro. */
+export function altriDaEseguire({ imp, stato = null, adesso = new Date() }) {
+  const n = Number(imp.sync_intraday_minuti) || 0;
+  if (!imp.data_api_enabled || n <= 0) return false;
+  const ogni = Math.max(n * 3, 180) * 60_000;
+  return !stato?.altri_at || adesso.getTime() - Date.parse(stato.altri_at) >= ogni - 30_000;
+}
 export async function cicloIntraday({ adesso = new Date() } = {}) {
   const imp = await impostazioni();
   const stato = (await one(`SELECT value FROM app_settings WHERE key='synclab.intraday'`))?.value || null;
@@ -371,6 +378,17 @@ export async function cicloIntraday({ adesso = new Date() } = {}) {
     const r = await eseguiCiclo('requests', { modo: 'DELTA', origine: 'GIORNO' });
     v = { at: new Date().toISOString(), esito: r.saltato ? 'SALTATO' : r.esito, record: r.record ?? null, motivo: r.saltato || null, durata_ms: Date.now() - t0 };
   } catch (e) { v = { at: new Date().toISOString(), esito: 'ERRORE', errore: String(e.message).slice(0, 300), durata_ms: Date.now() - t0 }; }
+  // v0.99.85 (CEO, 17/12/2026: "download attivo di tutte le informazioni"): di giorno si aggiornano anche clienti, documenti, listini ed
+  // esami, non solo le accettazioni. Sono insiemi che cambiano meno: un giro ogni tre aggiornamenti delle accettazioni, almeno ogni 3 ore.
+  v.altri_at = stato?.altri_at || null; v.altri = stato?.altri || null;
+  if (altriDaEseguire({ imp, stato, adesso })) {
+    const altri = [];
+    for (const d of imp.datasets.filter((x) => x !== 'requests')) {
+      try { const r = await eseguiCiclo(d, { modo: 'DELTA', origine: 'GIORNO' }); altri.push({ dataset: d, esito: r.saltato ? 'SALTATO' : r.esito, record: r.record ?? null }); }
+      catch (e) { altri.push({ dataset: d, esito: 'ERRORE', errore: String(e.message).slice(0, 200) }); }
+    }
+    v.altri_at = new Date().toISOString(); v.altri = altri; v.durata_ms = Date.now() - t0;
+  }
   await q(`INSERT INTO app_settings (key, value) VALUES ('synclab.intraday', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [JSON.stringify(v)]);
   return v;
 }

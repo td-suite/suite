@@ -1,9 +1,11 @@
-// Business Hub · Scheda account: intestazione (Legal entity, linea, fase con avanzamento, cliente attivo riservato al CEO/Admin, owner,
-// prossima azione) e schede: Diario (con "Registra contatto"), Referenti, Contratto (il contratto della linea incorporato, prima di
-// listino e offerta: richiesta del CEO del 07/11/2026), Listino e offerta, Kit e contrattualizzazione, Criticità, Ordini, Non
-// conformità, Ticket, Circolari, Portale, Fascicoli (di cui), Documenti, Email (con "Scrivi al cliente" dalla casella della linea),
-// Pacchetto di benvenuto (components/Pacchetto.jsx), Dati economici e commerciali (con le strutture del gruppo). Le sezioni degli altri
-// widget sono in sola lettura.
+// Business Hub · Scheda account (v0.99.85, modello Salesforce): intestazione, percorso delle fasi con la guida al passo successivo e
+// sette schede al posto delle diciassette di prima, ognuna con ciò che le appartiene una volta sola:
+//   Panoramica (gestionale in sintesi, dati economici e commerciali, strutture) · Attività (diario ed email) · Persone (referenti e
+//   accessi al Portale) · Trattativa e contratto (contratto, listino e offerta, kit e contrattualizzazione, pacchetto di benvenuto;
+//   per i Punti Prelievo contratto, punto prelievi, pacchetto) · Servizio (criticità, ordini, non conformità, ticket, circolari) ·
+//   Documenti (documenti e fascicoli) · Gestionale (tutto ciò che StudioLab/Synclab sa del cliente).
+// Il flusso di costruzione del contratto non cambia: sono gli stessi componenti, nello stesso ordine, dentro "Trattativa e contratto".
+// Gli indirizzi di prima (?scheda=contratto, listino, proposta, …) aprono la scheda e il passo giusti.
 import { CompletaDalSito } from '../components/CompletaDalSito.jsx';
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -16,6 +18,7 @@ import PuntoPrelievi from '../components/PuntoPrelievi.jsx';
 import ScriviCliente from '../components/ScriviCliente.jsx';
 import ContrattoDettaglio from '../components/ContrattoDettaglio.jsx';
 import SynclabAccount from '../components/SynclabAccount.jsx';
+import Gestionale from '../components/Gestionale.jsx';
 import PosizioneCrediti from '../components/PosizioneCrediti.jsx';
 import { ClientiGestionale, ListinoGestionale } from '../components/GestionaleSynclab.jsx';
 import CercaRubrica, { SuggerimentoEmail } from '../../../components/CercaRubrica.jsx';
@@ -28,12 +31,46 @@ import {
 // tabella "Contratti" non c'è più (i contratti della Legal entity sono nella scheda Contratto). "Kit e contrattualizzazione" è la ex
 // "Proposta e contratto" (components/Proposta.jsx): kit, form online, contrattualizzazione, avvio; il riepilogo del cliente
 // contrattualizzato o attivo resta lì.
-const SCHEDE = [['diario', 'Diario'], ['referenti', 'Referenti'], ['contratto', 'Contratto'], ['listino', 'Listino e offerta'], ['proposta', 'Kit e contrattualizzazione'], ['criticita', 'Criticità'], ['ordini', 'Ordini'], ['nc', 'Non conformità'], ['ticket', 'Ticket'], ['circolari', 'Circolari'],
-  ['portale', 'Portale'], ['fascicoli', 'Fascicoli'], ['documenti', 'Documenti'], ['email', 'Email'], ['pacchetto', 'Pacchetto di benvenuto'], ['economici', 'Dati economici'], ['commerciali', 'Dati commerciali']];
-// Linea Punti Prelievo (06/11/2026): al posto di listino e kit del Service la scheda "Punto prelievi" (components/PuntoPrelievi.jsx)
-const schedeDi = (linea) => (linea === 'PP' ? [...SCHEDE.slice(0, 3), ['punto', 'Punto prelievi'], ...SCHEDE.slice(5)] : SCHEDE);
-// indirizzi salvati prima del 07/11/2026 (?scheda=contratti) aprono la scheda Contratto
-const schedaIniziale = () => { const k = new URLSearchParams(window.location.search).get('scheda') || 'diario'; return k === 'contratti' ? 'contratto' : k; };
+// Schede della pagina e loro passi interni. L'ordine dei passi della trattativa è quello voluto dal CEO il 07/11/2026: il contratto prima
+// di listino e offerta.
+const GRUPPI = (linea) => [
+  ['panoramica', 'Panoramica', []],
+  ['attivita', 'Attività', [['diario', 'Diario'], ['email', 'Email']]],
+  ['persone', 'Persone', [['referenti', 'Referenti'], ['portale', 'Accessi al Portale']]],
+  ['trattativa', 'Trattativa e contratto', linea === 'PP' ? [['contratto', 'Contratto'], ['punto', 'Punto prelievi'], ['pacchetto', 'Pacchetto di benvenuto']]
+    : [['contratto', 'Contratto'], ['listino', 'Listino e offerta'], ['proposta', 'Kit e contrattualizzazione'], ['pacchetto', 'Pacchetto di benvenuto']]],
+  ['servizio', 'Servizio', [['criticita', 'Criticità'], ['ordini', 'Ordini'], ['nc', 'Non conformità'], ['ticket', 'Ticket'], ['circolari', 'Circolari']]],
+  ['documenti', 'Documenti', [['documenti', 'Documenti'], ['fascicoli', 'Fascicoli']]],
+  ...(linea === 'PP' ? [] : [['gestionale', 'Gestionale', []]]),
+];
+// chiave di una scheda o di un passo (anche quelle di prima della 0.99.85) → [scheda, passo]
+function posizione(linea, k) {
+  const g = GRUPPI(linea);
+  if (k === 'contratti') k = 'contratto';
+  if (['economici', 'commerciali'].includes(k)) return ['panoramica', null];
+  const diretto = g.find(([x]) => x === k);
+  if (diretto) return [diretto[0], diretto[2][0]?.[0] || null];
+  const dentro = g.find(([, , passi]) => passi.some(([x]) => x === k));
+  return dentro ? [dentro[0], k] : ['panoramica', null];
+}
+// Guida della fase: il passo che fa avanzare l'account, uno solo. Dall'offerta in poi la fase la muove il contratto.
+function guida(a) {
+  const pp = a.linea === 'PP';
+  switch (Number(a.fase_corrente)) {
+    case 0: return { passo: 'Qualifica il prospect', perche: 'Completa referenti e dati commerciali, poi registra il primo contatto: l\'account entra in pipeline.', vai: 'referenti', bottone: 'Apri i referenti' };
+    case 1: return { passo: 'Fissa il primo contatto', perche: 'Registra chiamata, email o incontro dal diario e indica la prossima azione con la data.', vai: 'diario', bottone: 'Apri il diario' };
+    case 2: return pp ? { passo: 'Pianifica il sopralluogo', perche: 'Compila la scheda del punto prelievi: locali, orari, referente del partner.', vai: 'punto', bottone: 'Apri il punto prelievi' }
+      : { passo: 'Prepara listino e offerta', perche: 'Carica o scegli il listino del cliente: da lì nasce l\'offerta economica.', vai: 'listino', bottone: 'Apri listino e offerta' };
+    case 3: return pp ? { passo: 'Prepara il contratto con il partner', perche: 'All\'invio del contratto la fase passa a "Offerta inviata" da sola.', vai: 'contratto', bottone: 'Apri il contratto' }
+      : { passo: 'Invia il kit di proposta', perche: 'All\'invio la fase passa a "Offerta inviata" da sola: non va registrata a mano.', vai: 'proposta', bottone: 'Apri il kit' };
+    case 4: return { passo: 'In attesa del cliente', perche: 'Sollecita e registra la risposta nel diario. Se si tratta sul prezzo, rivedi l\'offerta dal listino.', vai: 'diario', bottone: 'Apri il diario' };
+    case 5: return { passo: 'Chiudi la trattativa', perche: 'Carica il contratto firmato: la fase passa a "Contratto firmato" da sola.', vai: pp ? 'punto' : 'proposta', bottone: pp ? 'Apri il punto prelievi' : 'Apri la contrattualizzazione' };
+    case 6: return a.cliente_attivo ? null : { passo: 'Avvia il cliente', perche: 'Accessi al Portale, pacchetto di benvenuto, codice del gestionale. L\'attivazione la conferma il CEO.', vai: 'pacchetto', bottone: 'Apri il pacchetto di benvenuto' };
+    default: return pp ? { passo: 'Cliente attivo', perche: 'Segui criticità, ordini e ticket del punto.', vai: 'criticita', bottone: 'Apri il servizio' }
+      : { passo: 'Cliente attivo', perche: 'Segui produzione, tempi di refertazione e scostamento dal gestionale.', vai: 'gestionale', bottone: 'Apri il gestionale' };
+  }
+}
+const schedaIniziale = () => new URLSearchParams(window.location.search).get('scheda') || 'panoramica';
 
 export default function Account() {
   const { id } = useParams();
@@ -42,14 +79,21 @@ export default function Account() {
   const nav = useNavigate();
   const q = useApi(`/hub/accounts/${id}`);
   const owners = useApi('/hub/utenti');
-  const [tab, setTab] = useState(schedaIniziale);
+  const [pos, setPos] = useState(null);   // [scheda, passo]; null finché non si conosce la linea dell'account
   const [modal, setModal] = useState(null);
   const a = q.data;
   if (q.error) return <div className="page"><ErrorBox error={q.error} /></div>;
   if (!a) return <div className="page"><Loading /></div>;
   const edit = a.puo_modificare;
+  const gruppi = GRUPPI(a.linea);
+  const [tab, sub] = pos || posizione(a.linea, schedaIniziale());
+  const setTab = (k) => setPos(posizione(a.linea, k));   // accetta la chiave di una scheda o di un passo (anche dai componenti: vaiA)
+  const passi = gruppi.find(([k]) => k === tab)?.[2] || [];
+  const g = guida(a);
   const act = async (fn, msg) => { try { await fn(); if (msg) toast(msg); q.reload(); } catch (e) { toast(e.message, 'err'); } };
   const conta = { proposta: a.da_verificare || 0, punto: a.da_verificare || 0, diario: a.attivita.length, referenti: a.contatti.length, criticita: a.criticita.filter((k) => !k.chiusa_at).length, contratto: contrattiDellaLinea(a).length > 1 ? contrattiDellaLinea(a).length : 0, fascicoli: a.fascicoli.length, documenti: a.documenti.length, email: a.attivita.filter((x) => x.tipo.startsWith('EMAIL')).length };
+  // sulle schede resta solo ciò che chiede attenzione: allegati da verificare e criticità aperte
+  const contaScheda = { trattativa: a.da_verificare || 0, servizio: conta.criticita, persone: conta.referenti };
   const daConfermare = !a.cliente_attivo && a.attivita.some((x) => x.esito === 'DA_CONFERMARE');
   return (
     <div className="page">
@@ -77,8 +121,7 @@ export default function Account() {
       <div className="steps hub">{FASI.slice(1).map((f) => { const d = a.phase_dates?.[f.n]; const cls = f.n < a.fase_corrente || (d && f.n <= a.fase_corrente) ? 'done' : ''; return <div key={f.n} className={`s ${cls} ${f.n === a.fase_corrente ? 'now' : ''}`}><i>{f.n}</i><span>{f.label}<small>{d ? itDate(d) : ''}</small></span></div>; })}</div>
       {a.fase_corrente === 6 && a.phase_dates?.[7] && !a.cliente_attivo && <div className="alert warn small" style={{ marginBottom: 12 }}>Il DB indica "Attivo / Starting" dal {itDate(a.phase_dates[7])}: la fase 7 vale solo quando il CEO conferma il cliente attivo.</div>}
 
-      {['SRV', 'MDL'].includes(a.linea) && <CodiceStudiolab a={a} edit={edit} onDone={q.reload} />}
-      {['SRV', 'MDL'].includes(a.linea) && <SynclabAccount a={a} />}
+      {g && <div className="guida" data-testid="guida-fase"><div><div className="passo">Prossimo passo: {g.passo}</div><div className="perche">{g.perche}</div></div><button className="btn sm" onClick={() => setTab(g.vai)}>{g.bottone}</button></div>}
 
       <div className="grid g4 hubhead">
         <div className="card kpi">
@@ -107,32 +150,38 @@ export default function Account() {
         </div>
       </div>
 
-      <div className="tabs scroll" style={{ marginTop: 16 }}>{schedeDi(a.linea).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{conta[k] ? <span className="tcount">{conta[k]}</span> : null}</button>)}</div>
+      <div className="tabs" style={{ marginTop: 16 }} data-testid="schede-account">{gruppi.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{contaScheda[k] ? <span className="tcount">{contaScheda[k]}</span> : null}</button>)}</div>
+      {passi.length > 1 && <div className="sottoschede">{passi.map(([k, l], i) => <button type="button" key={k} className={sub === k ? 'on' : ''} onClick={() => setPos([tab, k])}>{tab === 'trattativa' && <i>{i + 1}</i>}{l}{conta[k] ? ` (${conta[k]})` : ''}</button>)}</div>}
 
-      {tab === 'diario' && <Diario a={a} onChange={q.reload} />}
-      {tab === 'referenti' && <Referenti a={a} onChange={q.reload} />}
-      {tab === 'referenti' && <div style={{ marginTop: 16 }}><CompletaDalSito a={a} onChange={q.reload} /></div>}
-      {tab === 'contratto' && <SchedaContratto a={a} onChange={q.reload} />}
-      {tab === 'listino' && ['SRV', 'MDL'].includes(a.linea) && <ListinoGestionale a={a} />}
-      {tab === 'listino' && <Listino a={a} onChange={q.reload} vaiA={setTab} />}
-      {tab === 'proposta' && <Proposta a={a} onChange={q.reload} vaiA={setTab} />}
-      {tab === 'punto' && a.linea === 'PP' && <PuntoPrelievi a={a} onChange={q.reload} vaiA={setTab} />}
-      {tab === 'criticita' && <Criticita a={a} onChange={q.reload} />}
-      {tab === 'ordini' && <FeedOrdini a={a} />}
-      {tab === 'nc' && <FeedNc a={a} />}
-      {tab === 'ticket' && <FeedTicket a={a} />}
-      {tab === 'circolari' && <FeedCircolari a={a} />}
-      {tab === 'portale' && <FeedPortale a={a} />}
-      {tab === 'fascicoli' && <Fascicoli a={a} />}
-      {tab === 'documenti' && <Documenti a={a} onChange={q.reload} />}
-      {tab === 'email' && <Email a={a} onScrivi={() => setModal({ t: 'email' })} />}
-      {tab === 'pacchetto' && <Pacchetto a={a} onChange={q.reload} />}
-      {tab === 'economici' && <Economici a={a} onChange={q.reload} />}
-      {tab === 'commerciali' && <Commerciali a={a} onChange={q.reload} />}
+      {tab === 'panoramica' && <div style={{ marginTop: 14 }}>
+        {['SRV', 'MDL'].includes(a.linea) && <CodiceStudiolab a={a} edit={edit} onDone={q.reload} />}
+        {['SRV', 'MDL'].includes(a.linea) && <SynclabAccount a={a} />}
+        <Economici a={a} onChange={q.reload} />
+        <div style={{ marginTop: 16 }}><Commerciali a={a} onChange={q.reload} /></div>
+      </div>}
+      {sub === 'diario' && <Diario a={a} onChange={q.reload} />}
+      {sub === 'email' && <Email a={a} onScrivi={() => setModal({ t: 'email' })} />}
+      {sub === 'referenti' && <Referenti a={a} onChange={q.reload} />}
+      {sub === 'referenti' && <div style={{ marginTop: 16 }}><CompletaDalSito a={a} onChange={q.reload} /></div>}
+      {sub === 'portale' && <FeedPortale a={a} />}
+      {sub === 'contratto' && <SchedaContratto a={a} onChange={q.reload} />}
+      {sub === 'listino' && ['SRV', 'MDL'].includes(a.linea) && <ListinoGestionale a={a} />}
+      {sub === 'listino' && <Listino a={a} onChange={q.reload} vaiA={setTab} />}
+      {sub === 'proposta' && <Proposta a={a} onChange={q.reload} vaiA={setTab} />}
+      {sub === 'punto' && a.linea === 'PP' && <PuntoPrelievi a={a} onChange={q.reload} vaiA={setTab} />}
+      {sub === 'pacchetto' && <Pacchetto a={a} onChange={q.reload} />}
+      {sub === 'criticita' && <Criticita a={a} onChange={q.reload} />}
+      {sub === 'ordini' && <FeedOrdini a={a} />}
+      {sub === 'nc' && <FeedNc a={a} />}
+      {sub === 'ticket' && <FeedTicket a={a} />}
+      {sub === 'circolari' && <FeedCircolari a={a} />}
+      {sub === 'documenti' && <Documenti a={a} onChange={q.reload} />}
+      {sub === 'fascicoli' && <Fascicoli a={a} />}
+      {tab === 'gestionale' && <Gestionale a={a} />}
 
       {modal?.t === 'contatto' && <Composer a={a} onClose={() => setModal(null)} onDone={() => { setModal(null); q.reload(); setTab('diario'); }} />}
       {modal?.t === 'email' && <ScriviCliente a={a} onClose={() => setModal(null)} onDone={() => { setModal(null); q.reload(); setTab('email'); }} />}
-      {modal?.t === 'elimina' && <ConfirmModal danger title={`Elimina ${a.org_name} dalla pipeline`} text={`L'account ${LINEE[a.linea].label} viene eliminato con diario, referenti, listini e documenti del Business Hub. La Legal entity, i contratti e i fascicoli restano. L'operazione non si annulla.`} confirmText="Elimina" onClose={() => setModal(null)} onConfirm={async () => { try { await api.del(`/hub/accounts/${a.id}`); toast('Account eliminato'); nav(`${BASE}/clienti?linea=${a.linea}`); } catch (e) { toast(e.message, 'err'); } }} />}
+      {modal?.t === 'elimina' && <ConfirmModal danger title={`Elimina ${a.org_name} dalla pipeline`} text={`L'account ${LINEE[a.linea].label} viene eliminato con diario, referenti, listini e documenti del Business Hub. La Legal entity, i contratti e i fascicoli restano. L'operazione non si annulla.`} confirmText="Elimina" onClose={() => setModal(null)} onConfirm={async () => { try { await api.del(`/hub/accounts/${a.id}`); toast('Account eliminato'); nav(`${BASE}/account?linea=${a.linea}`); } catch (e) { toast(e.message, 'err'); } }} />}
       {modal?.t === 'attivo' && <AttivoModal a={a} onClose={() => setModal(null)} onDone={() => { setModal(null); q.reload(); }} />}
       {modal?.t === 'fase' && <Modal title="Cambia fase" onClose={() => setModal(null)} footer={<><button className="btn ghost" onClick={() => setModal(null)}>Annulla</button><button className="btn" onClick={() => act(async () => { await api.put(`/hub/accounts/${a.id}/fase`, { fase: Number(modal.fase), data: modal.data, nota: modal.nota }); setModal(null); }, 'Fase registrata')}>Registra</button></>}>
         <div className="form-grid">
@@ -140,6 +189,7 @@ export default function Account() {
           {Number(modal.fase) > 0 && <Field label="Data della fase"><input type="date" value={modal.data} onChange={(e) => setModal({ ...modal, data: e.target.value })} /></Field>}
           <Field label="Nota" className="span2"><textarea value={modal.nota} onChange={(e) => setModal({ ...modal, nota: e.target.value })} /></Field>
         </div>
+        <div className="small muted" style={{ marginTop: 8 }}>"Offerta inviata" e "Contratto firmato" si registrano da sole quando invii il kit o l'offerta e quando carichi il contratto firmato dalla scheda Trattativa e contratto. Indicale a mano solo se è avvenuto fuori dalla Suite.</div>
       </Modal>}
       {modal?.t === 'azione' && <Modal title="Prossima azione" onClose={() => setModal(null)} footer={<><button className="btn ghost" onClick={() => setModal(null)}>Annulla</button><button className="btn" onClick={() => act(async () => { await api.put(`/hub/accounts/${a.id}`, { prossima_azione: modal.prossima_azione, data_prossima_azione: modal.data_prossima_azione }); setModal(null); }, 'Prossima azione salvata')}>Salva</button></>}>
         <div className="form-grid"><Field label="Azione" className="span2"><input value={modal.prossima_azione} onChange={(e) => setModal({ ...modal, prossima_azione: e.target.value })} /></Field><Field label="Entro il"><input type="date" value={modal.data_prossima_azione} onChange={(e) => setModal({ ...modal, data_prossima_azione: e.target.value })} /></Field></div>

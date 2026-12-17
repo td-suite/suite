@@ -28,6 +28,7 @@ import processoRoutes from './routes/processo.js';
 import { mountB2b } from './routes/b2b.js';
 import { eseguiRichiamo } from './lib/richiamo.js';
 import scoutingRoutes from './routes/scouting.js';
+import crmRoutes from './routes/crm.js';
 import { registerJob } from '../../lib/jobs.js';
 import { pollCaselle } from './lib/caselle.js';
 import { inviaAvvisi } from './lib/avvisi.js';
@@ -56,7 +57,9 @@ export default function mount(app) {
       const e = await one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE linea='SRV')::int AS srv, count(*) FILTER (WHERE linea='PP')::int AS pp, count(*) FILTER (WHERE linea='MDL')::int AS mdl FROM email_in WHERE stato='DA_ASSEGNARE'`);
       const k = await one(`SELECT count(DISTINCT x.account_id)::int AS n FROM activities x JOIN accounts a ON a.id=x.account_id WHERE x.esito='DA_CONFERMARE' AND NOT a.cliente_attivo`);
       const v = await one(`SELECT count(DISTINCT account_id)::int AS n FROM documenti WHERE da_verificare AND account_id IS NOT NULL`);
-      res.json({ contratti_in_scadenza: c.n, fascicoli_aperti: f.n, email_da_assegnare: e.n, email_srv: e.srv, email_pp: e.pp, email_mdl: e.mdl, da_confermare: k.n, da_verificare: v.n });
+      // v0.99.85: la voce "Oggi" conta le prossime azioni scadute o di oggi e la posta da assegnare
+      const og = await one(`SELECT count(*)::int AS n FROM accounts WHERE data_prossima_azione IS NOT NULL AND data_prossima_azione <= CURRENT_DATE`);
+      res.json({ oggi: og.n + e.n, contratti_in_scadenza: c.n, fascicoli_aperti: f.n, email_da_assegnare: e.n, email_srv: e.srv, email_pp: e.pp, email_mdl: e.mdl, da_confermare: k.n, da_verificare: v.n });
     } catch (e) { next(e); }
   });
   r.get('/state', async (req, res, next) => {
@@ -96,6 +99,7 @@ export default function mount(app) {
   r.use(dossierFilesRouter);     // GET /dossier-files/:id
   r.use('/stats', statsRoutes);
   r.use(importRoutes);           // POST /import/pack (pacchetti dello status quo), GET /import/runs
+  r.use('/hub', crmRoutes);      // v0.99.85: Oggi, gestionale del cliente (tutti i dati Synclab), clienti del gestionale senza account
   r.use('/hub', hubRoutes);      // CRM: account, fasi, cliente attivo, diario, referenti, criticità, documenti, email, cruscotto
   r.use('/hub', opportunitaRoutes); // vista DB Opportunità con export, import del file del CEO
   r.use('/hub', pacchettoRoutes);   // Pacchetto di benvenuto: composizione, generazione del PDF unico, modelli dei testi

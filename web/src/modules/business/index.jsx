@@ -26,6 +26,10 @@ import EmailDaAssegnare from './pages/EmailDaAssegnare.jsx';
 import ClientiAttivi from './pages/ClientiAttivi.jsx';
 import PuntiPrelievo from './pages/PuntiPrelievo.jsx';
 import SediLocazione from './pages/SediLocazione.jsx';
+import Oggi from './pages/Oggi.jsx';
+import Previsioni from './pages/Previsioni.jsx';
+import LeadIntorno from './pages/LeadIntorno.jsx';
+import { ConLinea, Vai, useLinea } from './components/Hubbar.jsx';
 import './business.css';
 
 // vecchio indirizzo /business/account/:accountId/contratti/:id → scheda Contratto dell'account con quel contratto scelto
@@ -42,26 +46,29 @@ export default function Module({ moduleKey, mode, moduleUser }) {
       <AuthProvider user={user}>
         <div className="biz" data-mode={mode}>
           <Routes>
-            <Route path="" element={<HubCruscotto />} />
-            <Route path="pipeline" element={<Pipeline />} />
-            <Route path="clienti" element={<Clienti />} />
-            <Route path="ricerca-prospect" element={<Scouting />} />
-            <Route path="db-opportunita" element={<Opportunita />} />
+            {/* v0.99.85 · sette voci, una per oggetto; la linea è il filtro in testa (components/Hubbar.jsx) */}
+            <Route path="" element={<ConLinea tutte schede={[['fare', 'Da fare'], ['posta', 'Posta da assegnare']]}>{(sc) => (sc === 'posta' ? <PostaPerLinea /> : <Oggi />)}</ConLinea>} />
+            <Route path="lead" element={<ConLinea schede={[['ricerca', 'Ricerca prospect'], ['intorno', 'Intorno a una sede']]}>{(sc) => (sc === 'intorno' ? <LeadIntorno /> : <Scouting />)}</ConLinea>} />
+            <Route path="account" element={<ConLinea tutte><Clienti /></ConLinea>} />
+            <Route path="pipeline" element={<ConLinea><Pipeline /></ConLinea>} />
+            <Route path="contratti" element={<ConLinea tutte schede={[['elenco', 'Elenco'], ['panoramica', 'Panoramica']]}>{(sc) => (sc === 'panoramica' ? <Dashboard /> : <ContrattiPerLinea />)}</ConLinea>} />
+            <Route path="aperture" element={<ConLinea fissa="PP" schede={[['punti', 'Punti prelievo e centri'], ['fascicoli', 'Fascicoli di autorizzazione']]}>{(sc) => (sc === 'fascicoli' ? <Dossiers /> : <PuntiPrelievo />)}</ConLinea>} />
+            <Route path="analisi" element={<ConLinea schede={[['cruscotto', 'Cruscotto'], ['previsioni', 'Previsioni e conversione'], ['tabella', 'Tabella completa']]}>{(sc) => (sc === 'tabella' ? <Opportunita /> : sc === 'previsioni' ? <Previsioni /> : <HubCruscotto />)}</ConLinea>} />
             <Route path="account/:id" element={<Account />} />
-            {/* il contratto aperto dalla scheda account ora è la scheda "Contratto" dell'account (07/11/2026): i vecchi collegamenti ci arrivano */}
             <Route path="account/:accountId/contratti/:id" element={<ContrattoInScheda />} />
-            <Route path="email" element={<EmailDaAssegnare />} />
-            <Route path="clienti-attivi" element={<ClientiAttivi />} />
-            <Route path="contratti-panoramica" element={<Dashboard />} />
-            {/* Punti Prelievo (06/11/2026): elenco dei punti con tipo, sede, partner, fase, autorizzazione e avvio; i contratti PP a parte */}
-            <Route path="punti-prelievo" element={<PuntiPrelievo />} />
-            <Route path="contratti-pp" element={<Contracts kind="PP" />} />
-            <Route path="service" element={<Contracts kind="SRV" />} />
-            <Route path="medicina-del-lavoro" element={<Contracts kind="MDL" />} />
-            {/* A3 (08/11/2026): vista in sola lettura delle sedi in locazione dall'anagrafica Sedi e da Finance Management (niente più contratti SEDE) */}
+            {/* indirizzi di prima della 0.99.85: portano alla pagina nuova con gli stessi parametri */}
+            <Route path="clienti" element={<Vai a={`${BASE}/account`} />} />
+            <Route path="clienti-attivi" element={<Vai a={`${BASE}/account`} con={{ vista: 'attivi' }} />} />
+            <Route path="ricerca-prospect" element={<Vai a={`${BASE}/lead`} />} />
+            <Route path="email" element={<Vai a={BASE} con={{ scheda: 'posta' }} />} />
+            <Route path="contratti-panoramica" element={<Vai a={`${BASE}/contratti`} con={{ scheda: 'panoramica' }} />} />
+            <Route path="punti-prelievo" element={<Vai a={`${BASE}/aperture`} />} />
+            <Route path="fascicoli" element={<Vai a={`${BASE}/aperture`} con={{ scheda: 'fascicoli' }} />} />
+            <Route path="db-opportunita" element={<Vai a={`${BASE}/analisi`} con={{ scheda: 'tabella' }} />} />
+            <Route path="contratti-pp" element={<Vai a={`${BASE}/contratti`} con={{ linea: 'PP' }} />} />
+            <Route path="service" element={<Vai a={`${BASE}/contratti`} con={{ linea: 'SRV' }} />} />
+            <Route path="medicina-del-lavoro" element={<Vai a={`${BASE}/contratti`} con={{ linea: 'MDL' }} />} />
             <Route path="sedi" element={<SediLocazione />} />
-            <Route path="fascicoli" element={<Dossiers />} />
-            <Route path="contratti" element={<Contracts />} />
             <Route path="contratti/nuovo/:kind" element={isManager(user) ? <ContractForm /> : <Forbidden />} />
             <Route path="contratti/:id/modifica" element={isManager(user) ? <ContractForm /> : <Forbidden />} />
             <Route path="contratti/:id" element={<ContractDetail />} />
@@ -78,6 +85,17 @@ export default function Module({ moduleKey, mode, moduleUser }) {
       </AuthProvider>
     </ToastProvider>
   );
+}
+
+// Contratti: un elenco solo, filtrato dalla linea scelta in testa (tutte le linee = tutti i contratti)
+function ContrattiPerLinea() {
+  const linea = useLinea();
+  return <Contracts key={linea || 'tutte'} kind={linea || undefined} />;
+}
+// Posta da assegnare: con "Tutte le linee" una casella sotto l'altra, altrimenti quella della linea
+function PostaPerLinea() {
+  const linea = useLinea();
+  return linea ? <EmailDaAssegnare /> : <>{['SRV', 'PP', 'MDL'].map((k) => <EmailDaAssegnare key={k} linea={k} />)}</>;
 }
 
 // Vecchio percorso del fascicolo (per contratto): porta alla scheda del fascicolo, che ora ha un id proprio
