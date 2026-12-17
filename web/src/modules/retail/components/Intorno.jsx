@@ -3,7 +3,7 @@
 // (solo con la chiave browser: senza resta la tabella), tabella filtrabile con export XLSX, storico delle rilevazioni.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, Empty, Badge, Kpi, Icon } from './ui.jsx';
-import { apiBase } from '../api.js';
+import { api, apiBase } from '../api.js';
 import { num, itDate, itDateTime } from '../format.js';
 
 export const STATO_ATTIVITA = { OPERATIONAL: null, CLOSED_TEMPORARILY: { label: 'chiuso temporaneamente', tone: 'mauve' }, CLOSED_PERMANENTLY: { label: 'chiuso definitivamente', tone: 'red' } };
@@ -79,11 +79,11 @@ function MappaIntorno({ chiave, centro, luoghi, cerchi, raggio, categorie, sotto
       for (const l of luoghi) {
         if (l.lat == null || l.lng == null) continue;
         const colore = categorie[l.categoria]?.colore || '#666';
-        const m = new gm.Marker({ map, position: { lat: l.lat, lng: l.lng }, title: l.nome,
+        const m = new gm.Marker({ map, position: { lat: l.lat, lng: l.lng }, title: l.nome || '',
           icon: { path: gm.SymbolPath.CIRCLE, scale: 6, fillColor: colore, fillOpacity: l.presente ? 0.95 : 0.25, strokeColor: '#ffffff', strokeWeight: 1.5 } });
         m.addListener('click', () => {
           const oggi = orariOggi(l.orari);
-          info.setContent(`<div style="font:13px/1.4 system-ui,sans-serif;max-width:260px"><b>${escapeHtml(l.nome)}</b><br><span style="color:#5B6F75">${escapeHtml(sotto[l.sottocategoria] || l.sottocategoria)} · ${escapeHtml(metri(l.distanza_m))}</span>`
+          info.setContent(`<div style="font:13px/1.4 system-ui,sans-serif;max-width:260px"><b>${escapeHtml(l.nome || 'Dettagli da leggere')}</b><br><span style="color:#5B6F75">${escapeHtml(sotto[l.sottocategoria] || l.sottocategoria)} · ${escapeHtml(metri(l.distanza_m))}</span>`
             + `${l.indirizzo ? `<br>${escapeHtml(l.indirizzo)}` : ''}${l.rating != null ? `<br>★ ${escapeHtml(String(l.rating).replace('.', ','))} (${escapeHtml(l.n_recensioni ?? 0)} recensioni)` : ''}`
             + `${oggi ? `<br>Oggi: ${escapeHtml(oggi)}` : ''}${l.telefono ? `<br>${escapeHtml(l.telefono)}` : ''}${l.sito && /^https?:\/\//.test(l.sito) ? `<br><a href="${escapeHtml(l.sito)}" target="_blank" rel="noopener noreferrer">Sito</a>` : ''}`
             + `${l.novita ? `<br><b>${escapeHtml(NOVITA[l.novita]?.label || '')}</b> rispetto alla rilevazione precedente` : ''}</div>`);
@@ -111,7 +111,14 @@ function MappaIntorno({ chiave, centro, luoghi, cerchi, raggio, categorie, sotto
  * @param azioni pulsanti (Rileva adesso, …)
  * @param onApri apre una rilevazione dello storico
  */
-export default function Intorno({ rilevazione, storico = [], config, azioni, onApri, vuoto, extra }) {
+export default function Intorno({ rilevazione: ricevuta, storico = [], config, azioni, onApri, vuoto, extra }) {
+  // v0.99.87: i dettagli di Google non sono in archivio; si leggono dal vivo su richiesta e restano in pagina
+  const [viva, setViva] = useState(null);
+  const [leggo, setLeggo] = useState(false);
+  const [errDett, setErrDett] = useState(null);
+  const rilevazione = viva && ricevuta && viva.id === ricevuta.id ? viva : ricevuta;
+  const dett = rilevazione?.dettagli;
+  const leggiDettagli = async () => { setLeggo(true); setErrDett(null); try { setViva(await api.post(`/intorno/rilevazioni/${rilevazione.id}/dettagli`, {})); } catch (e) { setErrDett(e.message); } finally { setLeggo(false); } };
   const [cat, setCat] = useState('');
   const [sc, setSc] = useState('');
   const [entro, setEntro] = useState('');
@@ -137,14 +144,19 @@ export default function Intorno({ rilevazione, storico = [], config, azioni, onA
       </div>
       <Card title={`Intorno entro ${metri(rilevazione.raggio_m)}`} actions={<>
         <span className="small muted">Rilevazione del {itDate(rilevazione.data)} ({ORIGINE[rilevazione.origine] || rilevazione.origine}{rilevazione.creata_da_nome ? `, ${rilevazione.creata_da_nome}` : ''}) · {num(rilevazione.n_chiamate)} chiamate</span>
-        <a className="btn sm ghost" href={`${apiBase}/intorno/rilevazioni/${rilevazione.id}/export.xlsx`}><Icon name="download" />XLSX</a>
+        {dett?.con_dettagli > 0 && <a className="btn sm ghost" href={`${apiBase}/intorno/rilevazioni/${rilevazione.id}/export.xlsx`}><Icon name="download" />XLSX</a>}
         {azioni}
       </>}>
         {rilevazione.stato === 'PARZIALE' && rilevazione.errori && <div className="alert" style={{ marginBottom: 10 }}>Alcune categorie non sono state lette: {Object.entries(rilevazione.errori).map(([k, v]) => `${sotto[k] || k} (${v})`).join('; ')}</div>}
         {conf?.confrontabile ? <p className="small" style={{ marginTop: 0 }}>Rispetto alla rilevazione del {itDate(conf.precedente_data)}: <Badge tone="green">{num(conf.nuovi)} {conf.nuovi === 1 ? 'nuovo' : 'nuovi'}</Badge> <Badge tone="red">{num(conf.scomparsi)} {conf.scomparsi === 1 ? 'scomparso' : 'scomparsi'}</Badge> <Badge tone="blue">{num(conf.cambiati)} {conf.cambiati === 1 ? 'cambiato' : 'cambiati'}</Badge></p>
           : <p className="small muted" style={{ marginTop: 0 }}>Prima rilevazione di questo punto: il confronto (nuovi, scomparsi, cambiati) parte dalla prossima.</p>}
+        {dett && !dett.completa && dett.luoghi > 0 && <div className="alert info" data-testid="intorno-dettagli" style={{ marginBottom: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ flex: 1, minWidth: 260 }}>In archivio restano l'identificativo dei luoghi, la categoria, la distanza e i conteggi. Nomi, indirizzi, voti, orari e contatti sono di Google: si leggono al momento e non si conservano{dett.con_dettagli ? ` (letti ${num(dett.con_dettagli)} su ${num(dett.luoghi)})` : ''}.</span>
+          <button className="btn sm" disabled={leggo} onClick={leggiDettagli}>{leggo ? 'Leggo da Google…' : `Leggi i dettagli da Google (circa ${num(rilevazione.n_chiamate || 0)} chiamate)`}</button>
+          {errDett && <span className="small" style={{ color: 'var(--red, #b42318)' }}>{errDett}</span>}
+        </div>}
         {config?.chiave_browser && centro
-          ? <MappaIntorno chiave={config.chiave_browser} centro={centro} luoghi={filtrati} cerchi={config.cerchi || [500, 1000, 3000]} raggio={rilevazione.raggio_m} categorie={categorie} sotto={sotto} etichetta={rilevazione.etichetta || rilevazione.site_name || ''} extra={extra || VUOTO} />
+          ? <MappaIntorno chiave={config.chiave_browser} centro={centro} luoghi={filtrati.filter((l) => l.lat != null && l.lng != null)} cerchi={config.cerchi || [500, 1000, 3000]} raggio={rilevazione.raggio_m} categorie={categorie} sotto={sotto} etichetta={rilevazione.etichetta || rilevazione.site_name || ''} extra={extra || VUOTO} />
           : <p className="small muted">Mappa non disponibile: manca la chiave delle mappe nel browser (GOOGLE_MAPS_BROWSER_KEY). Tutti i dati sono nella tabella.</p>}
         <div className="row" style={{ gap: 8, margin: '12px 0', flexWrap: 'wrap', alignItems: 'center' }}>
           {Object.entries(categorie).map(([k, c]) => <span key={k} className="small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 10, background: c.colore, display: 'inline-block' }} />{c.etichetta}</span>)}
@@ -160,14 +172,14 @@ export default function Intorno({ rilevazione, storico = [], config, azioni, onA
             const st = STATO_ATTIVITA[l.stato_attivita];
             return (
               <tr key={l.place_id} className={l.presente ? '' : 'muted'}>
-                <td><div className="strong">{l.nome}</div><div className="small muted">{l.indirizzo || ''}</div></td>
+                <td><div className="strong">{l.nome || <span className="muted" style={{ fontWeight: 400 }}>{sotto[l.sottocategoria] || l.sottocategoria} · dettagli da leggere</span>}</div><div className="small muted">{l.indirizzo || ''}</div></td>
                 <td className="small"><i style={{ width: 8, height: 8, borderRadius: 8, background: categorie[l.categoria]?.colore, display: 'inline-block', marginRight: 5 }} />{sotto[l.sottocategoria] || l.sottocategoria}</td>
                 <td className="num">{metri(l.distanza_m)}</td>
                 <td className="num">{l.rating != null ? String(l.rating).replace('.', ',') : '–'}</td>
                 <td className="num">{l.n_recensioni != null ? num(l.n_recensioni) : '–'}</td>
                 <td className="small">{orariOggi(l.orari) || <span className="muted">–</span>}</td>
                 <td className="small">{l.telefono && <div>{l.telefono}</div>}{l.sito && /^https?:\/\//.test(l.sito) && <a href={l.sito} target="_blank" rel="noopener noreferrer">Sito</a>}</td>
-                <td className="small">{l.novita && <Badge tone={NOVITA[l.novita].tone}>{NOVITA[l.novita].label}</Badge>} {st && <Badge tone={st.tone}>{st.label}</Badge>}
+                <td className="small">{l.novita && NOVITA[l.novita] && <Badge tone={NOVITA[l.novita].tone}>{NOVITA[l.novita].label}</Badge>} {st ? <Badge tone={st.tone}>{st.label}</Badge> : l.attivo === false ? <Badge tone="grey">non attivo</Badge> : null}
                   {l.cambiamenti?.length > 0 && <div className="muted">{l.cambiamenti.map((c) => c.etichetta).join(', ')}</div>}
                   {!l.presente && l.chiuso_at && <div className="muted">dal {itDate(l.chiuso_at)}</div>}
                   {l.presente && l.prima_vista && l.prima_vista !== rilevazione.data && <div className="muted">visto dal {itDate(l.prima_vista)}</div>}</td>

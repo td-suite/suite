@@ -31,7 +31,7 @@ test('normalizzazione di un luogo: campi della field mask, rating a un decimale,
   assert.deepEqual(l, { place_id: 'p1', nome: 'Luogo p1', indirizzo: 'Via Finta p1, Comune di Prova', lat: aNord(250).lat, lng: CENTRO.lng, distanza_m: 250,
     tipi: ['pharmacy', 'health', 'point_of_interest'], tipo_principale: 'pharmacy', rating: 4.7, n_recensioni: 38,
     orari: { weekdayDescriptions: ['lunedì: 08:30–19:30', 'domenica: Chiuso'], periods: [{ open: { day: 1, hour: 8, minute: 30 } }] },
-    sito: 'https://farmacia.example/', telefono: '055 000 0000', stato_attivita: 'OPERATIONAL' });
+    sito: 'https://farmacia.example/', telefono: '055 000 0000', stato_attivita: 'OPERATIONAL', attivo: true });
   const minimo = normalizzaLuogo({ id: 'p2', location: { latitude: CENTRO.lat, longitude: CENTRO.lng } }, CENTRO);
   assert.equal(minimo.nome, 'Senza nome'); assert.equal(minimo.rating, null); assert.equal(minimo.orari, null); assert.deepEqual(minimo.tipi, []);
   assert.equal(normalizzaLuogo({ displayName: { text: 'senza id' }, location: { latitude: 1, longitude: 1 } }, CENTRO), null);
@@ -62,12 +62,12 @@ test('unione tra sottocategorie: un luogo una volta sola, nella sottocategoria d
 const riga = (id, sottocategoria, distanza_m, extra = {}) => ({ place_id: id, sottocategoria, categoria: SOTTO[sottocategoria].categoria, nome: `Luogo ${id}`, indirizzo: 'Via Finta', distanza_m, stato_attivita: 'OPERATIONAL', presente: true, ...extra });
 
 test('confronto tra rilevazioni: nuovi, scomparsi entro il raggio, cambiati; solo sulle sottocategorie lette in entrambe', () => {
-  const prec = [riga('a', 'farmacia', 200), riga('b', 'farmacia', 900), riga('c', 'farmacia', 4000), riga('d', 'banca', 300), riga('e', 'medico', 100, { telefono: '1' }), riga('z', 'farmacia', 50, { presente: false })];
-  const att = [riga('a', 'farmacia', 200), riga('n', 'farmacia', 400), riga('e', 'medico', 100, { telefono: '2', stato_attivita: 'CLOSED_PERMANENTLY' }), riga('m', 'scuola', 600)];
+  const prec = [riga('a', 'farmacia', 200), riga('b', 'farmacia', 900), riga('c', 'farmacia', 4000), riga('d', 'banca', 300), riga('e', 'medico', 100, { telefono: '1', attivo: true }), riga('z', 'farmacia', 50, { presente: false })];
+  const att = [riga('a', 'farmacia', 200), riga('n', 'farmacia', 400), riga('e', 'medico', 100, { telefono: '2', stato_attivita: 'CLOSED_PERMANENTLY', attivo: false }), riga('m', 'scuola', 600)];
   const c = confronta(prec, att, { raggio: 3000, sottocategorieAttuali: ['farmacia', 'medico', 'scuola'], sottocategoriePrecedenti: ['farmacia', 'medico', 'banca'] });
   assert.deepEqual([...c.nuovi], ['n']);   // 'm' (scuola) non era letta prima: non è "nuovo"
   assert.deepEqual(c.scomparsi.map((l) => l.place_id), ['b']);   // 'c' oltre il raggio attuale, 'd' banca non letta ora, 'z' già scomparso
-  assert.deepEqual(c.cambiati.get('e').map((x) => x.campo), ['stato_attivita', 'telefono']);
+  assert.deepEqual(c.cambiati.get('e').map((x) => x.campo), ['attivo']);   // v0.99.87: si confronta solo ciò che si conserva (aperto/chiuso), non i dati di Google
   assert.deepEqual(c.riepilogo, { nuovi: 1, scomparsi: 1, cambiati: 1, confrontabile: true });
   const primo = confronta(null, att, { raggio: 3000, sottocategorieAttuali: ['farmacia'], sottocategoriePrecedenti: [] });
   assert.equal(primo.riepilogo.confrontabile, false); assert.equal(primo.nuovi.size, 0);

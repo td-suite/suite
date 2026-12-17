@@ -44,6 +44,7 @@ export default function CruscottoB2C() {
           <div className="small muted" data-testid="fonte-b2c">Fonte: GIPO (vendite importate) · {d?.data_range?.min ? `dati dal ${itDate(d.data_range.min)} al ${itDate(d.data_range.max)}` : 'nessuna vendita caricata'}{d?.last_import ? ` · ultimo import ${itDateTime(d.last_import.created_at)} (${d.last_import.source})` : ' · nessun import'}</div>
         </div>
       </div>
+      {d && !d.data_range?.min && <div className="card" data-testid="b2c-da-cash" style={{ marginBottom: 12, padding: 12 }}>Nessuna vendita del gestionale caricata: clienti, prestazioni e margini qui sotto restano vuoti. Il consuntivo B2C per sede è in <Link className="strong" to={`${base}/b2c/incassi`}>Incassi B2C</Link> (rendiconti di cassa chiusi, da Cash Management).</div>}
       <PeriodFilter value={p} onChange={setP}>
         <SiteSelect value={site} onChange={setSite} />
         <KindSelect value={kind} onChange={setKind} />

@@ -111,6 +111,7 @@ function Variance({ year }) {
       </div>
       <ErrorBox error={d.error} />
       {!v ? <Loading /> : <>
+        {v.fonte_consuntivo?.fonte === 'CASH' && <div className="card small" data-testid="consuntivo-da-cash" style={{ marginBottom: 12, padding: 12 }}>{v.fonte_consuntivo.nota}</div>}
         <div className="grid g4" style={{ marginBottom: 16 }}>
           <Kpi accent label={`${v.focus?.label || 'Network'} · ${MONTHS[month - 1]} ${year}`} value={eur0(v.focus?.actual)} foot={pr ? `budget pro rata ${eur0(v.focus?.budget_prorata)} (mese ${eur0(v.focus?.budget)})` : `budget ${eur0(v.focus?.budget)}`} />
           <Kpi label={pr ? 'Scostamento sul pro rata' : 'Scostamento'} value={`${v.focus?.variance_prorata >= 0 ? '+' : ''}${eur0(v.focus?.variance_prorata)}`} foot={<Delta value={v.focus?.variance_prorata_pct} />} />

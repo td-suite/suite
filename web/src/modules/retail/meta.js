@@ -13,7 +13,7 @@ export default {
   kicker: 'Retail and Flow',
   area: 'RETAIL_FLOW',
   nav: [
-    { to: '', icon: 'home', label: 'Andamento', end: true, match: ['b2c', 'b2b', 'b2c/budget', 'b2b/budget'], exact: true },
+    { to: '', icon: 'home', label: 'Andamento', end: true, match: ['b2c', 'b2b', 'b2c/incassi', 'b2c/budget', 'b2b/budget'], exact: true },
     { group: 'Sviluppo · pianificare e progettare' },
     { to: 'rete/mercato', icon: 'pin', label: 'Mercato e nuove aperture', match: ['rete/lead', 'rete/valuta', 'rete/dove-aprire', 'intorno'] },
     { group: 'Gestione · analizzare e governare' },

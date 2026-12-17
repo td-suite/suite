@@ -77,6 +77,7 @@ function SedePosizione({ s, scrive, ricarica }) {
           {s.nuovi.length > 0 && <span><Badge tone="red">nuovi</Badge> {s.nuovi.map((x) => `${x.nome} (${metri(x.distanza_m)})`).join(', ')}. </span>}
           {s.scomparsi.length > 0 && <span><Badge tone="green">scomparsi</Badge> {s.scomparsi.map((x) => x.nome).join(', ')}.</span>}
         </div>}
+        {aperta && s.numeri_alla_rilevazione && <div className="small muted" style={{ marginTop: 10 }}>I numeri sono quelli calcolati alla rilevazione. Nomi, voti e orari dei singoli concorrenti sono di Google e non si conservano: <Link to={`${base}/intorno/${s.rilevazione.id}`}>apri la rilevazione</Link> e premi "Leggi i dettagli da Google"; per mezz'ora compaiono anche qui.</div>}
         {aperta && <div className="table-wrap" style={{ marginTop: 12 }}><table className="t"><thead><tr><th>Concorrente</th><th>Tipo</th><th className="num">Distanza</th><th>Voto</th><th>Sabato</th><th></th></tr></thead>
           <tbody>{s.td && <tr style={{ background: 'var(--soft, #eef5f6)' }}><td className="strong">{s.td.nome} <Badge tone="teal">noi</Badge></td><td className="small">Toscana Diagnostica</td><td className="num">–</td><td><Stelle rating={s.td.rating} n={s.td.n_recensioni} /></td><td><Sabato v={s.td.sabato} /></td><td></td></tr>}
             {s.elenco.map((l) => <tr key={l.place_id}><td><div className="strong">{l.nome}{l.novita === 'NUOVO' && <> <Badge tone="red">nuovo</Badge></>}</div><div className="small muted">{l.indirizzo}</div></td>

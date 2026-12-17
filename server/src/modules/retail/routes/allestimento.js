@@ -10,6 +10,8 @@ import { ah, notFound, audit, parse, forbidden, bad } from '../lib/util.js';
 import { canEditSite, requireWrite } from '../lib/access.js';
 import { currentPlan, planFile } from '../../../lib/roomPlan.js';
 import { readBuffer } from '../../../lib/moduleStorage.js';
+import { produzionePerEsame } from '../../../lib/synclab/letture.js';
+import { privatiInB2c } from '../lib/b2b.js';
 
 const r = Router();
 
@@ -63,6 +65,38 @@ export function costoMateriali(correlazioni) {
   return { costo: correlazioni.length && senzaPrezzo < correlazioni.length ? Math.round(tot * 10000) / 10000 : null, materiali: correlazioni.length, senza_prezzo: senzaPrezzo, completo: correlazioni.length > 0 && senzaPrezzo === 0 };
 }
 
+const r4 = (x) => Math.round(x * 10000) / 10000; const r2 = (x) => Math.round(x * 100) / 100;
+/** Pura: unisce la produzione per esame e la distinta base. produzione = [{codice, descrizione, quantita, valore, ...}], perCodice = Map codice -> correlazioni. */
+export function margineEsami(produzione, perCodice) {
+  const codici = new Set([...produzione.map((x) => x.codice), ...perCodice.keys()]);
+  const prod = new Map(produzione.map((x) => [x.codice, x]));
+  const righe = [...codici].map((codice) => {
+    const p = prod.get(codice); const corr = perCodice.get(codice) || []; const m = costoMateriali(corr);
+    const q = Number(p?.quantita || 0), valore = Number(p?.valore || 0); const prezzo = q && valore ? r4(valore / q) : null;
+    const costoTot = m.costo != null && q ? r2(m.costo * q) : null;
+    return { codice, descrizione: p?.descrizione || null, quantita: q, valore: r2(valore), valore_b2b: r2(Number(p?.valore_b2b || 0)), clienti: p?.clienti || 0, prezzo_medio: prezzo,
+      costo: m.costo, materiali: m.materiali, materiali_senza_prezzo: m.senza_prezzo, completo: m.completo, costo_totale: costoTot,
+      margine: prezzo != null && m.costo != null ? r4(prezzo - m.costo) : null, margine_pct: prezzo && m.costo != null ? Math.round(((prezzo - m.costo) / prezzo) * 1000) / 10 : null,
+      margine_totale: costoTot != null && valore ? r2(valore - costoTot) : null,
+      dettaglio: corr.map((c) => ({ articolo: c.articolo, nome: c.articolo_nome, quantita: c.qty_per_exam, costo: costoPezzo(c) == null ? null : r4(costoPezzo(c) * c.qty_per_exam) })) };
+  }).sort((x, y) => y.valore - x.valore || y.quantita - x.quantita || x.codice.localeCompare(y.codice));
+  const prodotti = righe.filter((x) => x.quantita > 0); const coperti = prodotti.filter((x) => x.costo != null);
+  const valore = prodotti.reduce((t, x) => t + x.valore, 0), valoreCoperto = coperti.reduce((t, x) => t + x.valore, 0), costo = coperti.reduce((t, x) => t + (x.costo_totale || 0), 0);
+  return { righe, sintesi: { esami_prodotti: prodotti.length, con_distinta: coperti.length, valore: r2(valore), valore_coperto: r2(valoreCoperto), copertura_pct: valore ? Math.round((valoreCoperto / valore) * 1000) / 10 : null,
+    costo_materiali: r2(costo), margine: r2(valoreCoperto - costo), margine_pct: valoreCoperto ? Math.round(((valoreCoperto - costo) / valoreCoperto) * 1000) / 10 : null,
+    sotto_costo: prodotti.filter((x) => x.margine != null && x.margine < 0).length, distinta_senza_produzione: righe.filter((x) => !x.quantita && x.materiali).length,
+    senza_distinta: prodotti.length - coperti.length, valore_senza_distinta: r2(valore - valoreCoperto) } };
+}
+async function esamiLaboratorio(perCodice) {
+  const oggi = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+  const da = new Date(Date.parse(`${oggi}T12:00:00Z`) - 364 * 86400000).toISOString().slice(0, 10);
+  let produzione = []; let nota = null; let stati = null;
+  try { const p = await produzionePerEsame({ da, a: oggi, privatiInB2c: await privatiInB2c() }); produzione = p.righe.filter((x) => x.codice !== '?'); stati = p.stati; }
+  catch (e) { nota = `Produzione del laboratorio non disponibile (${e.message})`; }
+  const m = margineEsami(produzione, perCodice);
+  return { righe: m.righe, sintesi: { ...m.sintesi, periodo: { da, a: oggi }, stati, nota } };
+}
+
 export async function costiPerTest() {
   const ordini = await one(`SELECT to_regclass('orders.exam_mappings') IS NOT NULL AS ok`);
   const prodotti = await many(`SELECT pr.id, pr.code, pr.description, pl.name AS linea, pr.price, pr.price_service, nullif(pr.cost, 0) AS cost, pr.cost_service, pr.cost_source, pr.cost_updated_at,
@@ -87,8 +121,12 @@ export async function costiPerTest() {
       margine: prezzo != null && riferimento != null ? Math.round((prezzo - riferimento) * 100) / 100 : null,
       margine_pct: prezzo && riferimento != null ? Math.round(((prezzo - riferimento) / prezzo) * 1000) / 10 : null };
   });
+  // v0.99.87 · Esami del laboratorio: in produzione il catalogo di Retail arriva da TuoTempo (codici delle prestazioni prenotabili) e non
+  // incontra mai i codici esame di Ordini. La distinta base si legge quindi sugli esami che il laboratorio produce davvero (copia Synclab,
+  // ultimi 12 mesi): quantità, valore, prezzo medio applicato, costo dei materiali, margine per esame e complessivo.
+  const esami = await esamiLaboratorio(perCodice);
   const conCosto = righe.filter((x) => x.cost != null).length; const conOrdini = righe.filter((x) => x.costo_ordini != null).length;
-  return { ordini_attivo: ordini.ok, righe, sintesi: { prestazioni: righe.length, con_costo: conCosto, con_costo_ordini: conOrdini, senza_alcun_costo: righe.filter((x) => x.cost == null && x.costo_ordini == null).length,
+  return { ordini_attivo: ordini.ok, righe, esami: esami.righe, laboratorio: esami.sintesi, sintesi: { prestazioni: righe.length, con_costo: conCosto, con_costo_ordini: conOrdini, senza_alcun_costo: righe.filter((x) => x.cost == null && x.costo_ordini == null).length,
     solo_ordini: righe.filter((x) => x.cost == null && x.costo_ordini != null).length, correlazioni: [...perCodice.values()].reduce((t, l) => t + l.length, 0), esami_correlati: perCodice.size,
     sotto_costo: righe.filter((x) => x.margine != null && x.margine < 0).length } };
 }

@@ -43,6 +43,7 @@ import Connectors from './pages/Connectors.jsx';
 import Settings from './pages/Settings.jsx';
 import Audit from './pages/Audit.jsx';
 import Gruppo from './components/Gruppo.jsx';
+import Incassi from './pages/Incassi.jsx';
 import Mercato from './pages/Mercato.jsx';
 import LeadIntorno from './pages/LeadIntorno.jsx';
 import Costi from './pages/Costi.jsx';
@@ -88,6 +89,7 @@ export default function Module({ moduleUser }) {
           <Route path="b2c/esposizione/:id" element={<ExposureSite />} />
           <Route path="b2c/sedi" element={<Gruppo g="sedi"><Sites /></Gruppo>} />
           <Route path="b2c/sedi/:id" element={<SiteDetail />} />
+          <Route path="b2c/incassi" element={<Gruppo g="andamento"><Incassi /></Gruppo>} />
           <Route path="b2c/budget" element={<Gruppo g="andamento"><Budget /></Gruppo>} />
           <Route path="intorno/:id" element={<IntornoRilevazione />} />
           {/* Sviluppo rete (v0.81.0): posizionamento, valutazione di un indirizzo, dove aprire */}

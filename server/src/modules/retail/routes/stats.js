@@ -6,6 +6,7 @@ import { getSettings } from './admin.js';
 import { periodoProfilo, annoPrima, quadroLaboratorio, profiloPazienti, statoCopia, fonteProduzione, aggiornatoAlle } from '../../../lib/synclab/letture.js';
 import { privatiInB2c } from '../lib/b2b.js';
 import { getConnector } from '../../../lib/connectors.js';
+import { incassiPerGiorno, totale as totaleIncassi, varPct as varIncassi } from '../lib/incassi.js';
 
 const r = Router();
 
@@ -205,6 +206,10 @@ r.get('/rete', ah(async (req, res) => {
   const sl = await getConnector('STUDIOLAB').catch(() => null);
   const dataApi = sl?.settings?.data_api_enabled === true || sl?.settings?.data_api_enabled === 'true';
 
+  // ---- B2C · Cash Management (v0.99.87): incassi dei rendiconti chiusi, consuntivo B2C finché le vendite del gestionale non arrivano
+  const cashCur = await incassiPerGiorno({ da: per.da, a: per.a }), cashPrec = await incassiPerGiorno({ da: per.prec.da, a: per.prec.a });
+  const ck = totaleIncassi(cashCur.rows), ckp = totaleIncassi(cashPrec.rows);
+  const cashUltimo = cashCur.rows.length ? cashCur.rows[cashCur.rows.length - 1].giorno : null;
   const varPct = (c, p) => (p == null || Number(p) === 0 || c == null ? null : Math.round(((Number(c) - Number(p)) / Number(p)) * 1000) / 10);
   const piu = (...d) => d.filter(Boolean).map((x) => new Date(x).toISOString()).sort().pop() || null;
   res.json({
@@ -213,6 +218,8 @@ r.get('/rete', ah(async (req, res) => {
       gipo: { ...g, vendite: Number(g.vendite), anno_prima: { ...gp, vendite: Number(gp.vendite) }, var_accettazioni: varPct(g.accettazioni, gp.accettazioni), var_vendite: varPct(g.vendite, gp.vendite),
         fuori_area: { quota: gfa.valutabili ? Math.round((gfa.fuori / gfa.valutabili) * 1000) / 10 : null, fuori: gfa.fuori, valutabili: gfa.valutabili, regola: 'clienti GIPO: comune di residenza diverso da quello della sede e provincia diversa' },
         fonte: 'GIPO (vendite importate)', ultima_vendita: gmax?.ultima || null },
+      cash: { disponibile: cashCur.ok, nota: cashCur.nota, ...ck, sedi: new Set(cashCur.rows.map((x) => x.site_id)).size, ultimo_giorno: cashUltimo,
+        anno_prima: { netto: ckp.netto, rendiconti: ckp.rendiconti }, var_netto: varIncassi(ck.netto, ckp.netto), fonte: 'Cash Management (rendiconti chiusi, netto bolli)' },
       tuotempo: { prenotazioni: null, nota_prenotazioni: 'Prenotazioni online non ancora disponibili: Docplanner non ha aperto le API (Fase 2)', ultimo_giorno: tt?.d || null,
         attesa_mediana: r1(ttRete?.mediana), attesa_settimana_prima: r1(ttPrima?.mediana), prestazioni: ttRete?.prestazioni || 0, aree: ttAree.aree, aree_abbinate: ttAree.abbinate, fonte: 'TuoTempo (Key Entities)' },
       laboratorio: privati ? (lab ? { ...lab.LAB_SEDE, fuori_area: fuoriLab.LAB_SEDE } : null) : { spento: true, nota: 'Impostazione spenta: le accettazioni Synclab dei punti TD sono nel B2B' },
@@ -224,6 +231,8 @@ r.get('/rete', ah(async (req, res) => {
       { chiave: 'GIPO', nome: 'GIPO', ruolo: 'B2C: accettazioni e vendite dei centri medici e punti prelievo', attivo: Boolean(gconn?.enabled) || Boolean(gimp),
         ultimo_aggiornamento: piu(gconn?.last_sync_at, gimp?.created_at), dettaglio: gimp ? `ultimo import ${gimp.filename} (${gimp.rows_ok} righe)` : gconn?.last_sync_at ? `ultima sincronizzazione: ${gconn.last_status || ''}` : 'nessun import',
         link: '/retail/import' },
+      { chiave: 'CASH', nome: 'Cash Management', ruolo: 'B2C: incassi per sede e giorno (consuntivo finché GIPO non è collegato)', attivo: cashCur.ok,
+        ultimo_aggiornamento: cashUltimo ? `${cashUltimo}T12:00:00Z` : null, dettaglio: cashCur.ok ? `${ck.rendiconti} rendiconti chiusi nel periodo` : cashCur.nota, link: '/retail/b2c/incassi' },
       { chiave: 'TUOTEMPO', nome: 'TuoTempo', ruolo: 'B2C: prestazioni online, prima disponibilità, medici', attivo: Boolean((await getConnector('TUOTEMPO').catch(() => null))?.active),
         ultimo_aggiornamento: ttConn?.last_sync_at || null, dettaglio: ttConn?.last_status ? `esito ${ttConn.last_status}` : 'mai allineato', link: '/retail/connettori' },
       { chiave: 'SYNCLAB', nome: 'StudioLAB / Synclab', ruolo: 'B2B (e Laboratorio in sede): accettazioni, produzione, documenti, listini', attivo: dataApi,

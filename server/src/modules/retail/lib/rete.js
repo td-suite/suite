@@ -6,6 +6,7 @@
 // fatta di posizioni relative (percentili) con pesi dichiarati. Dove un dato manca lo si dice, non lo si stima.
 // La prima parte è fatta di funzioni pure (testabili senza rete né database), la seconda legge e scrive lo schema retail.
 import { readFileSync } from 'node:fs';
+import { idrata, copertura } from './intornoVivo.js';
 import { one, many, q } from '../db.js';
 import { HttpError, todayRome } from './util.js';
 import { senzaChiave } from '../../../lib/googleMaps.js';
@@ -194,7 +195,21 @@ export async function seminaComuni() {
   seminati = true;
 }
 
-const luoghiDi = (rilId) => many('SELECT * FROM intorno_luoghi WHERE rilevazione_id=$1', [rilId]);
+const luoghiDi = async (rilId) => idrata(await many('SELECT * FROM intorno_luoghi WHERE rilevazione_id=$1', [rilId]));
+const nomeDi = (l, i = null) => l?.nome || (l ? `Luogo ${i != null ? i + 1 : ''} a ${l.distanza_m ?? '?'} m` : null);
+
+/**
+ * v0.99.87 · Numeri del posizionamento di una sede calcolati alla rilevazione, con i dati di Google ancora in mano, e conservati come misure
+ * nostre senza nomi: quanti concorrenti, media dei voti, mediana delle recensioni, il nostro posto. I nomi si leggono dal vivo.
+ */
+export async function posizioneNumeri(siteId, luoghi, raggio) {
+  const g = await one('SELECT place_id FROM rete_sedi_google WHERE site_id=$1', [siteId]).catch(() => null);
+  const td = schedaTd(luoghi, { placeId: g?.place_id || null });
+  const p = posizioneSede(luoghi, td, { raggio });
+  const senzaNome = (x) => (x ? { ...x, nome: undefined, indirizzo: undefined, sito: undefined } : x);
+  return { ...p, td: p.td ? { ...p.td, nome: undefined } : null, td_place_id: td?.place_id || null, migliore: senzaNome(p.migliore), piu_recensito: senzaNome(p.piu_recensito),
+    nuovi: (p.nuovi || []).map(senzaNome), scomparsi: (p.scomparsi || []).map(senzaNome), elenco: undefined, calcolata_il: new Date().toISOString() };
+}
 const ultimaSede = (siteId) => one(`SELECT * FROM intorno_rilevazioni WHERE chiave=$1 AND stato IN ('COMPLETATA','PARZIALE') ORDER BY eseguita_at DESC, id DESC LIMIT 1`, [`sede:${siteId}`]);
 
 /** Sedi attive del network con coordinate, ultima rilevazione e scheda Google scelta */
@@ -241,11 +256,18 @@ export async function posizionamento() {
     const base = { site_id: s.id, code: s.code, name: s.name, city: s.city, kind: s.kind, ha_coordinate: s.lat != null && s.lng != null, prezzi: prezzi.filter((p) => p.site_id === s.id) };
     if (!ril) { out.push({ ...base, rilevazione: null }); continue; }
     const luoghi = await luoghiDi(ril.id);
-    const td = schedaTd(luoghi, { placeId: s.scheda_place_id });
+    const cop = copertura(luoghi);
+    const td = schedaTd(luoghi, { placeId: s.scheda_place_id || (cop.completa ? null : ril.posizione?.td_place_id) || null });
     // candidate a essere la nostra scheda: i luoghi entro 150 m (per sceglierla a mano se il nome non la rivela)
     const candidate = luoghi.filter((l) => l.presente !== false && l.distanza_m != null && l.distanza_m <= 150 && ['CONCORRENTE', 'PRESCRITTORE'].includes(l.categoria))
-      .map((l) => ({ place_id: l.place_id, nome: l.nome, distanza_m: l.distanza_m }));
-    out.push({ ...base, rilevazione: { id: ril.id, data: ril.data, stato: ril.stato, prova: ril.prova }, scheda_scelta: Boolean(s.scheda_place_id), candidate, ...posizioneSede(luoghi, td, { raggio: ril.raggio_m }) });
+      .map((l, i) => ({ place_id: l.place_id, nome: nomeDi(l, i), distanza_m: l.distanza_m }));
+    // con i dettagli dal vivo si ricalcola tutto; senza, valgono i numeri calcolati alla rilevazione e l'elenco resta senza nomi
+    const viva = posizioneSede(luoghi, td, { raggio: ril.raggio_m });
+    const pos = cop.completa || !ril.posizione ? viva : { ...viva, ...ril.posizione, elenco: viva.elenco.map((l, i) => ({ ...l, nome: nomeDi(l, i) })),
+      td: ril.posizione.td ? { ...ril.posizione.td, nome: 'La nostra scheda' } : viva.td, migliore: ril.posizione.migliore ? { ...ril.posizione.migliore, nome: 'il concorrente con il voto più alto' } : null,
+      piu_recensito: ril.posizione.piu_recensito ? { ...ril.posizione.piu_recensito, nome: 'il più recensito' } : null,
+      nuovi: (ril.posizione.nuovi || []).map((x) => ({ ...x, nome: `un concorrente a ${x.distanza_m ?? '?'} m` })), scomparsi: (ril.posizione.scomparsi || []).map((x) => ({ ...x, nome: `un concorrente a ${x.distanza_m ?? '?'} m` })) };
+    out.push({ ...base, rilevazione: { id: ril.id, data: ril.data, stato: ril.stato, prova: ril.prova }, scheda_scelta: Boolean(s.scheda_place_id), candidate, dettagli: cop, numeri_alla_rilevazione: !cop.completa && Boolean(ril.posizione), ...pos });
   }
   return out;
 }
@@ -253,11 +275,11 @@ export async function posizionamento() {
 export async function impostaSchedaGoogle(siteId, placeId, userId) {
   if (!placeId) { await q('DELETE FROM rete_sedi_google WHERE site_id=$1', [siteId]); return null; }
   const ril = await ultimaSede(siteId);
-  const l = ril ? await one('SELECT nome FROM intorno_luoghi WHERE rilevazione_id=$1 AND place_id=$2', [ril.id, placeId]) : null;
+  const l = ril ? await one('SELECT place_id FROM intorno_luoghi WHERE rilevazione_id=$1 AND place_id=$2', [ril.id, placeId]) : null;
   if (!l) throw new HttpError(400, 'Il luogo scelto non è nell\'ultima rilevazione della sede');
   await q(`INSERT INTO rete_sedi_google (site_id, place_id, nome, impostata_da) VALUES ($1,$2,$3,$4)
-    ON CONFLICT (site_id) DO UPDATE SET place_id=EXCLUDED.place_id, nome=EXCLUDED.nome, impostata_da=EXCLUDED.impostata_da, updated_at=now()`, [siteId, placeId, l.nome, userId]);
-  return { place_id: placeId, nome: l.nome };
+    ON CONFLICT (site_id) DO UPDATE SET place_id=EXCLUDED.place_id, nome=EXCLUDED.nome, impostata_da=EXCLUDED.impostata_da, updated_at=now()`, [siteId, placeId, null, userId]);
+  return { place_id: placeId };
 }
 
 // ---------------------------------------------------------------- 2. Valutazione di un indirizzo: resa, B2B, rete
@@ -306,7 +328,7 @@ export async function valutazione(rilevazioneId) {
   return {
     rilevazione_id: ril.id, raggio_m: ril.raggio_m, caratteristiche: car,
     comune: comune && { istat: comune.istat, nome: comune.nome, provincia: comune.provincia, popolazione: comune.popolazione, popolazione_anno: comune.popolazione_anno },
-    centri_commerciali: luoghi.filter((l) => l.sottocategoria === 'centro_commerciale' && aperto(l)).sort((a, b) => a.distanza_m - b.distanza_m).map((l) => ({ nome: l.nome, distanza_m: l.distanza_m })),
+    centri_commerciali: luoghi.filter((l) => l.sottocategoria === 'centro_commerciale' && aperto(l)).sort((a, b) => a.distanza_m - b.distanza_m).map((l) => ({ nome: l.nome || 'Centro commerciale', distanza_m: l.distanza_m })),
     centri_commerciali_rilevati: (ril.sottocategorie_ok || []).includes('centro_commerciale'),
     rete: { piu_vicina: conCoord[0] || null, entro_5_km: conCoord.filter((s) => s.km <= 5) },
     resa: { stima: resa, simili: simili.map((s) => ({ site_id: s.site_id, name: s.name, kind: s.kind, city: s.city, scarto: s.scarto, car: s.car, popolazione: s.popolazione, mesi: s.mesi,

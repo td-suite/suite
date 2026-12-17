@@ -18,8 +18,8 @@ describe('Guida alla Suite: contenuti', () => {
     assert.equal(files.length, Object.keys(MAPPA).length + 1);
     for (const f of files.slice(1)) {
       const t = fs.readFileSync(path.join(MOD, 'content', f), 'utf8');
-      assert.equal((t.match(/^=== sezione$/gm) || []).length, 4, f);
-      assert.equal((t.match(/^stato: VALIDATA$/gm) || []).length, 4, f);
+      const nSez = (t.match(/^=== sezione$/gm) || []).length; assert.ok(nSez >= 4, f);   // v0.99.87: i capitoli più ricchi hanno sezioni operative in più
+      assert.equal((t.match(/^stato: VALIDATA$/gm) || []).length, nSez, f);
       assert.ok(!/GIPO come|GipoNext come/.test(t));
     }
   });

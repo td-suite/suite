@@ -29,6 +29,7 @@ import profiloPazientiRoutes from './routes/profiloPazienti.js';
 import b2bRoutes from './routes/b2b.js';
 import prenotazioniRoutes from './routes/prenotazioni.js';
 import laboratorioRoutes from './routes/laboratorio.js';
+import incassiRoutes from './routes/incassi.js';
 import { rilevazioneMensile, mockAttivo as intornoMock } from './lib/intorno.js';
 import { scansioneComuni } from './lib/rete.js';
 import { usaChiaveDelConnettore } from '../../lib/googleMaps.js';
@@ -93,6 +94,7 @@ export default function mount(app) {
   r.use('/connectors', connectorRoutes);
   r.use('/tuotempo', tuotempoRoutes);   // TuoTempo Fase 1: aree ↔ sedi, risorse ↔ persone, prenotazione online, listino (docs/RETAIL_TUOTEMPO.md)
   r.use('/profilo-pazienti', profiloPazientiRoutes);   // Profilo dei pazienti del laboratorio (Synclab, proiezione standard: docs/RETAIL_PROFILO_PAZIENTI.md)
+  r.use('/incassi', incassiRoutes);       // v0.99.87: consuntivo B2C per sede dagli incassi di Cash Management
   r.use('/stats', statsRoutes);           // anche /stats/rete: cruscotto complessivo B2C + B2B (riordino del 09/11/2026, docs/RETAIL.md)
   r.use('/b2b', b2bRoutes);               // sezione B2B: tutto da StudioLab (Synclab): cruscotto, clienti, scheda, produzione, fatturato, listini, budget
   r.use('/prenotazioni', prenotazioniRoutes);   // B2C: prenotazioni online e prima disponibilità (TuoTempo)
@@ -118,6 +120,8 @@ export default function mount(app) {
     // TuoTempo ha il suo job notturno (retail:tuotempo): qui solo gli altri connettori con una pianificazione
     const rows = await many("SELECT kind, schedule, last_sync_at FROM connectors WHERE enabled AND schedule<>'MANUALE' AND kind<>'TUOTEMPO'");
     const done = [];
+    // v0.99.87: coordinate dei luoghi di Google tenute al massimo 30 giorni
+    try { const { scadenzaCoordinate } = await import('./lib/intorno.js'); const sc = await scadenzaCoordinate(); if (sc.righe) done.push({ kind: 'INTORNO', coordinate_tolte: sc.righe }); } catch { /* tabella assente negli ambienti senza Intorno */ }
     for (const c of rows) {
       const hours = c.schedule === 'HOURLY' ? 1 : 24;
       if (c.last_sync_at && Date.now() - new Date(c.last_sync_at).getTime() < hours * 3600 * 1000) continue;

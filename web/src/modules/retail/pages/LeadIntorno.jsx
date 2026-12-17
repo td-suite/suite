@@ -4,7 +4,7 @@
 // lead diventa account: qui c'è il collegamento con la sede già scelta. Nessun elenco di aziende viene duplicato in Retail.
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { base } from '../api.js';
+import { api, base } from '../api.js';
 import { useApi, Loading, ErrorBox, Card, Badge, Empty, Kpi, Field } from '../components/ui.jsx';
 import { itDate, num } from '../format.js';
 
@@ -17,7 +17,10 @@ export default function LeadIntorno() {
   const d = useApi(sid ? `/sedi/${sid}/intorno` : null, [sid]);
   if (sedi.error) return <div className="page"><ErrorBox error={sedi.error} /></div>;
   if (!sedi.data) return <div className="page"><Loading /></div>;
-  const u = d.data?.ultima || null;
+  const [viva, setViva] = useState(null); const [leggo, setLeggo] = useState(false); const [errDett, setErrDett] = useState(null);
+  const ultima = d.data?.ultima || null;
+  const u = viva && ultima && viva.id === ultima.id ? viva : ultima;
+  const leggi = async () => { setLeggo(true); setErrDett(null); try { setViva(await api.post(`/intorno/rilevazioni/${ultima.id}/dettagli`, {})); } catch (e) { setErrDett(e.message); } finally { setLeggo(false); } };
   const luoghi = (u?.luoghi || []).filter((l) => l.presente !== false);
   const entro = (c, m) => luoghi.filter((l) => l.categoria === c && l.distanza_m != null && l.distanza_m <= m).length;
   const letta = (c) => (u?.sottocategorie_ok || []).some((k) => (d.data.config.sottocategorie || []).find((s) => s.chiave === k)?.categoria === c);
@@ -46,12 +49,16 @@ export default function LeadIntorno() {
           <Kpi label="Attrattori" value={num(entro('ATTRATTORE', 1000))} foot={`entro 1 km · ${entro('ATTRATTORE', 3000)} entro 3 km`} />
           <Kpi label="Concorrenti" value={num(entro('CONCORRENTE', 1000))} foot={`entro 1 km · ${entro('CONCORRENTE', 3000)} entro 3 km`} />
         </div>
+        {u.dettagli && !u.dettagli.completa && u.dettagli.luoghi > 0 && <div className="alert info" style={{ marginBottom: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ flex: 1, minWidth: 260 }}>Conteggi e distanze sono in archivio. Nomi e contatti sono di Google: si leggono al momento e non si conservano.</span>
+          <button className="btn sm" disabled={leggo} onClick={leggi}>{leggo ? 'Leggo da Google…' : `Leggi nomi e contatti da Google (circa ${num(u.n_chiamate || 0)} chiamate)`}</button>{errDett && <span className="small">{errDett}</span>}
+        </div>}
         <div className="grid g2" style={{ alignItems: 'start' }}>
           {B2C.map(([c, titolo, sotto]) => { const l = luoghi.filter((x) => x.categoria === c).slice(0, 40); return (
             <Card key={c} title={`${titolo} (${luoghi.filter((x) => x.categoria === c).length})`} flush>
               {!l.length ? <Empty>{letta(c) ? 'Nessuno nel raggio' : 'Categoria non letta nell\'ultima rilevazione'}</Empty> : <div className="table-wrap" style={{ maxHeight: 460 }}><table className="t">
                 <thead><tr><th>Nome</th><th className="num">Distanza</th><th>Contatti</th></tr></thead>
-                <tbody>{l.map((x) => <tr key={x.id}><td><div className="strong">{x.nome}</div><div className="small muted">{x.indirizzo}</div></td><td className="num">{km(x.distanza_m)}</td>
+                <tbody>{l.map((x) => <tr key={x.id}><td><div className="strong">{x.nome || <span className="muted" style={{ fontWeight: 400 }}>{String(x.sottocategoria).replace(/_/g, ' ')} · da leggere</span>}</div><div className="small muted">{x.indirizzo}</div></td><td className="num">{km(x.distanza_m)}</td>
                   <td className="small">{x.telefono && <div>{x.telefono}</div>}{x.sito && <div><a href={x.sito} target="_blank" rel="noreferrer">sito</a></div>}{x.novita === 'NUOVO' && <Badge tone="green">nuovo</Badge>}</td></tr>)}</tbody>
               </table></div>}
               <div className="small muted" style={{ padding: '8px 12px' }}>{sotto}.</div>

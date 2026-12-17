@@ -173,7 +173,7 @@ describe('Riordino di Retail con database e dati Synclab sintetici', { skip: SAL
     assert.equal(rete.b2c.laboratorio.accettazioni, 4); assert.equal(rete.b2b.synclab.accettazioni, 2); assert.equal(rete.b2b.synclab.documenti.fatturato, 80);
     assert.equal(rete.b2b.synclab.fuori_area.fuori, 1, 'Pisa (PI) per la sede SERVICE di Lucca (LU); Lucca è lo stesso comune');
     assert.equal(rete.b2c.tuotempo.prenotazioni, null, 'prenotazioni non disponibili: nessun numero inventato');
-    assert.deepEqual(rete.connettori.map((c) => c.chiave), ['GIPO', 'TUOTEMPO', 'SYNCLAB']);
+    assert.deepEqual(rete.connettori.map((c) => c.chiave), ['GIPO', 'CASH', 'TUOTEMPO', 'SYNCLAB']);
   });
 
   test('cruscotto B2B: clienti del mese, top 10, in calo oltre il 20%, fermi da 60 giorni, non abbinati', async () => {

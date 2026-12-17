@@ -5,6 +5,7 @@
 import { many, one } from '../db.js';
 import { getModuleState, moduleDb } from '../../../lib/modules.js';
 import { getLaboratorio } from '../../../lib/company.js';
+import { STATI_INCASSO_SQL, IMPORTO_INCASSO_SQL } from '../../../lib/incassiCash.js';
 import { getSettings } from './rules.js';
 import { contractEnd, parseDate, UTILITY_LABEL } from './schedule.js';
 import { todayRome } from './util.js';
@@ -239,9 +240,9 @@ export async function movimentiConto(p, imp, sedi) {
   fonti.proiezione_fy = { disponibile: true, nota: `Fatturato FY atteso pieno dei ${service.proiezione?.clienti ?? 0} clienti Service attivi (schede account del Business Hub): proiezione dell'anno ${service.proiezione?.anno ?? p.anno + 1}, mai sommata` };
 
   // CONTROLLO · Cash: incassi dei rendiconti da CLOSED in poi (contanti netti, POS, bonifici), non sommati ai ricavi
-  const cash = await leggi('cash', `SELECT site_id, to_char(report_date, '${fmt}') AS d, to_char(report_date, 'YYYY-MM') AS mk, count(*)::int AS n, sum(pos_total + cash_to_deposit + transfer_total) AS tot,
+  const cash = await leggi('cash', `SELECT site_id, to_char(report_date, '${fmt}') AS d, to_char(report_date, 'YYYY-MM') AS mk, count(*)::int AS n, sum(${IMPORTO_INCASSO_SQL}) AS tot,
         coalesce(sum(stamps_total), 0) AS bolli, count(*) FILTER (WHERE stamps_total IS NULL)::int AS senza_bolli
-      FROM cash_reports WHERE report_date BETWEEN $1::date AND $2::date AND status IN ('CLOSED','PROCESSED','PICKED_UP','VERIFIED','DEPOSITED') GROUP BY 1, 2, 3 ORDER BY 2`, [p.da, p.a]);
+      FROM cash_reports WHERE report_date BETWEEN $1::date AND $2::date AND status IN ${STATI_INCASSO_SQL} GROUP BY 1, 2, 3 ORDER BY 2`, [p.da, p.a]);
   fonti.incassi_cash = { disponibile: cash.ok, nota: cash.nota || 'Rendiconti di cassa chiusi (contanti da versare + POS + bonifici): riga di controllo, la differenza con Retail misura gli incassi non registrati come produzione o viceversa' };
   for (const r of cash.rows) mov.push({ riga: 'incassi_cash', site_id: r.site_id, importo: CE.r2(r.tot), modulo: 'Cash Management', data: r.d, descrizione: `${r.n} rendiconti`, link: '/cash' });
 

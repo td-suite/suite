@@ -17,9 +17,14 @@ export default function Cruscotto() {
   const [p, setP] = useState(periodoIniziale(oggi, 'mese'));
   const q = useApi(`/stats/rete${qs({ periodo: periodoQuery(p) })}`, [p.tipo, p.mese, p.trimestre, p.anno]);
   const d = q.data;
+  const ck = d?.b2c.cash;
   const g = d?.b2c.gipo, tt = d?.b2c.tuotempo, lab = d?.b2c.laboratorio, b2b = d?.b2b.synclab;
   // righe della tabella: [sezione, voce, valore, anno prima, variazione, fonte]
   const righe = d ? [
+    ...(ck?.disponibile ? [
+      ['B2C', 'Incassi di cassa (netto bolli)', eur0(ck.netto), ck.anno_prima.rendiconti ? eur0(ck.anno_prima.netto) : '–', ck.var_netto, 'Cash Management'],
+      ['B2C', 'Giorni con incasso · media per giorno', `${num(ck.giorni)} · ${ck.media_giorno == null ? '–' : eur0(ck.media_giorno)}`, '–', null, 'Cash Management'],
+    ] : []),
     ['B2C', 'Accettazioni GIPO', num(g.accettazioni), num(g.anno_prima.accettazioni), g.var_accettazioni, 'GIPO'],
     ['B2C', 'Vendite GIPO (netto)', eur0(g.vendite), eur0(g.anno_prima.vendite), g.var_vendite, 'GIPO'],
     ['B2C', 'Prestazioni vendute GIPO', num(g.prestazioni), num(g.anno_prima.prestazioni), g.anno_prima.prestazioni ? Math.round(((g.prestazioni - g.anno_prima.prestazioni) / g.anno_prima.prestazioni) * 1000) / 10 : null, 'GIPO'],
@@ -41,14 +46,16 @@ export default function Cruscotto() {
   return (
     <div className="page">
       <div className="page-head">
-        <div><h1>Cruscotto di rete</h1><div className="sub">B2C (centri medici e punti prelievo: GIPO e TuoTempo{d?.privati_in_b2c ? ', più il laboratorio in sede' : ''}) e B2B (service e medicina del lavoro: tutto da StudioLab), nello stesso periodo e con lo stesso periodo dell'anno prima.</div></div>
+        <div><h1>Cruscotto di rete</h1><div className="sub">B2C (centri medici e punti prelievo: incassi di Cash Management, GIPO e TuoTempo{d?.privati_in_b2c ? ', più il laboratorio in sede' : ''}) e B2B (service e medicina del lavoro: tutto da StudioLab), nello stesso periodo e con lo stesso periodo dell'anno prima.</div></div>
         <div className="row"><Link className="btn ghost" to={`${base}/b2c`}>Sezione B2C</Link><Link className="btn ghost" to={`${base}/b2b`}>Sezione B2B</Link></div>
       </div>
       <div className="filters"><PeriodoSelect value={p} onChange={setP} oggi={oggi} /><div className="spacer" />{d && <div className="small muted" style={{ alignSelf: 'center' }}>{intervallo(d.periodo)}{d.periodo.troncato ? ' (fino a oggi)' : ''} · anno prima {intervallo(d.periodo.prec)}</div>}</div>
       <ErrorBox error={q.error} />
       {!d ? <Loading /> : <>
         <div className="grid g4" style={{ marginBottom: 16 }}>
-          <div className="card kpi accent"><div className="lbl">B2C · accettazioni GIPO</div><div className="val">{num(g.accettazioni)}</div><div className="delta"><VarPct v={g.var_accettazioni} /> <span className="muted">vs anno prima · {eur0(g.vendite)}</span></div></div>
+          {ck?.disponibile && !Number(g.vendite)
+            ? <div className="card kpi accent" data-testid="kpi-b2c-incassi"><div className="lbl">B2C · incassi di cassa</div><div className="val">{eur0(ck.netto)}</div><div className="delta"><span className="muted">{num(ck.sedi)} sedi · {num(ck.rendiconti)} rendiconti · <Link to={`${base}/b2c/incassi`}>per sede</Link></span></div></div>
+            : <div className="card kpi accent"><div className="lbl">B2C · accettazioni GIPO</div><div className="val">{num(g.accettazioni)}</div><div className="delta"><VarPct v={g.var_accettazioni} /> <span className="muted">vs anno prima · {eur0(g.vendite)}</span></div></div>}
           <div className="card kpi"><div className="lbl">B2C · prima disponibilità</div><div className="val">{tt.attesa_mediana == null ? '–' : `${d1(tt.attesa_mediana)} gg`}</div><div className="delta"><span className="muted">{tt.ultimo_giorno ? `mediana di rete al ${itDate(tt.ultimo_giorno)} · ${num(tt.prestazioni)} prestazioni` : 'nessuno storico TuoTempo'}</span></div></div>
           <div className="card kpi" data-testid="kpi-b2b-produzione"><div className="lbl">B2B · produzione accettata</div><div className="val">{b2b ? eur0(b2b.valore) : '–'}</div><div className="delta">{b2b ? <><VarPct v={b2b.var_valore} /> <span className="muted">vs anno prima · {num(b2b.clienti)} clienti</span></> : <span className="muted">{d.b2b.nota}</span>}</div></div>
           <div className="card kpi"><div className="lbl">B2B · accettazioni</div><div className="val">{b2b ? num(b2b.accettazioni) : '–'}</div><div className="delta"><span className="muted">{b2b ? `${num(b2b.esami)} esami · documenti emessi ${eur0(b2b.documenti.fatturato)} (secondario)` : 'nessuna accettazione'}</span></div></div>

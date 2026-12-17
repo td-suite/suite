@@ -9,6 +9,7 @@ import { plannedDays } from '../lib/calendar.js';
 import { parseFile, toNum } from '../lib/importer.js';
 import { toXlsx } from '../lib/exports.js';
 import { collectSignals, narrative } from '../lib/variance.js';
+import { nettoPerSedeMese } from '../lib/incassi.js';
 import { METRIC_LABEL } from '../lib/marketSeed.js';
 
 const r = Router();
@@ -117,8 +118,15 @@ r.get('/variance', ah(async (req, res) => {
   const siteId = req.query.site_id ? Number(req.query.site_id) : null;
   const lineId = req.query.line_id ? Number(req.query.line_id) : null;
   const withAi = req.query.ai === '1';
-  const actualRows = await many(ACTUAL, [year]);
-  const prevRows = await many(ACTUAL, [year - 1]);
+  let actualRows = await many(ACTUAL, [year]);
+  let prevRows = await many(ACTUAL, [year - 1]);
+  // v0.99.87: mese senza vendite del gestionale -> il consuntivo di sede sono gli incassi di Cash Management al netto dei bolli (senza linea)
+  let fonteConsuntivo = { fonte: 'VENDITE', nota: null }; let giorniCash = null;
+  const daCash = async (rows, anno) => { if (rows.some((x) => x.month === month && Number(x.amount))) return null; const c = await nettoPerSedeMese(anno); if (!c.ok || ![...c.importi.keys()].some((k) => k.endsWith(`|${month}`))) return null;
+    return { rows: [...rows.filter((x) => x.month !== month), ...[...c.importi].filter(([k]) => k.endsWith(`|${month}`)).map(([k, v]) => ({ month, line_id: null, site_id: Number(k.split('|')[0]), amount: v, tickets: 0 }))], giorni: c.giorni.get(month) || 0 }; };
+  const ca = await daCash(actualRows, year);
+  if (ca) { actualRows = ca.rows; giorniCash = ca.giorni; fonteConsuntivo = { fonte: 'CASH', nota: 'Nel mese non ci sono vendite del gestionale: il consuntivo per sede sono gli incassi dei rendiconti di cassa chiusi (Cash Management), al netto dei bolli. Sono incassi, non produzione, e non hanno la linea: la tabella per linea resta senza consuntivo.' }; }
+  const cp = await daCash(prevRows, year - 1); if (cp) prevRows = cp.rows;
   const budgets = await many('SELECT * FROM budgets WHERE year=$1 AND month=$2', [year, month]);
   const lines = await many('SELECT id, code, name FROM product_lines ORDER BY sort_order');
   const sites = await many('SELECT id, code, name, kind, city FROM sites_v WHERE active AND in_network ORDER BY sort_order, name');
@@ -129,6 +137,7 @@ r.get('/variance', ah(async (req, res) => {
   const total = mk('Network', byLine.reduce((a, x) => a + x.budget, 0), sum(actualRows, (x) => (!siteId || x.site_id === siteId) && (!lineId || x.line_id === lineId)), sum(prevRows, (x) => (!siteId || x.site_id === siteId) && (!lineId || x.line_id === lineId)));
   const focus = siteId ? bySite.find((x) => x.site_id === siteId) : lineId ? byLine.find((x) => x.line_id === lineId) : total;
   const { signals, days, market } = await collectSignals({ year, month, siteId, lineId });
+  if (giorniCash != null && !days.actual) days.actual = giorniCash;
   // Mese in corso: budget pro rata sui giorni lavorati
   const ratio = days.in_progress && days.planned ? Math.min(1, (days.actual || 0) / days.planned) : 1;
   const prorata = (x) => { const b = Math.round(x.budget * ratio); return { ...x, budget_prorata: b, variance_prorata: x.actual - b, variance_prorata_pct: b ? Math.round(((x.actual - b) / b) * 1000) / 10 : null }; };
@@ -136,7 +145,7 @@ r.get('/variance', ah(async (req, res) => {
   const notes = await many('SELECT n.*, u.full_name AS author FROM variance_notes n LEFT JOIN users u ON u.id=n.author_id WHERE n.year=$1 AND n.month=$2 AND coalesce(n.site_id,0)=$3 AND coalesce(n.line_id,0)=$4 ORDER BY n.created_at DESC', [year, month, siteId || 0, lineId || 0]);
   let text = null;
   if (withAi && out.focus) text = await narrative({ year, month, label: out.focus.label, budget: out.focus.budget_prorata, actual: out.focus.actual, variancePct: out.focus.variance_prorata_pct, signals, notes }).catch(() => null);
-  res.json({ year, month, site_id: siteId, line_id: lineId, ...out, signals, days, market: market.map((m) => ({ ...m, metric_label: METRIC_LABEL[m.metric] || m.metric })), notes, narrative: text, ai_enabled: Boolean(config.anthropicKey) });
+  res.json({ year, month, site_id: siteId, line_id: lineId, ...out, fonte_consuntivo: fonteConsuntivo, signals, days, market: market.map((m) => ({ ...m, metric_label: METRIC_LABEL[m.metric] || m.metric })), notes, narrative: text, ai_enabled: Boolean(config.anthropicKey) });
 }));
 
 r.post('/variance/notes', requireWrite, ah(async (req, res) => {

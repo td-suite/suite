@@ -12,7 +12,7 @@ import { runJob } from '../../../lib/jobs.js';
 import { saveSite } from '../../../lib/sites.js';
 import {
   leggiImpostazioni, salvaImpostazioni, statoContatore, configPubblica, sedeIntorno, rilevaSede, rileva, dettaglio, storico, ultimaCompletata,
-  confrontoSedi, valutazioni, geocodifica, provaChiave, chiaveIndirizzo, SOTTO, CATEGORIE, PREDEFINITI,
+  confrontoSedi, valutazioni, geocodifica, provaChiave, chiaveIndirizzo, SOTTO, CATEGORIE, PREDEFINITI, leggiDettagli,
 } from '../lib/intorno.js';
 
 const r = Router();
@@ -98,13 +98,21 @@ r.get('/intorno/rilevazioni/:id', ah(async (req, res) => {
   if (!d) throw notFound('Rilevazione non trovata');
   res.json({ ...d, storico: await storico(d.chiave), config: configPubblica(await leggiImpostazioni()) });
 }));
+// v0.99.87: nomi, indirizzi, voti, orari e contatti dei luoghi si leggono da Google al momento (nulla si conserva); costa le chiamate della rilevazione
+r.post('/intorno/rilevazioni/:id/dettagli', requireWrite, ah(async (req, res) => {
+  const d = await leggiDettagli(id(req.params.id));
+  if (!d) throw notFound('Rilevazione non trovata');
+  await audit(req, 'INTORNO_DETTAGLI', 'intorno', d.id, { n_chiamate: d.n_chiamate_dettagli, luoghi: d.dettagli.luoghi, con_dettagli: d.dettagli.con_dettagli });
+  res.json({ ...d, storico: await storico(d.chiave), config: configPubblica(await leggiImpostazioni()) });
+}));
 const NOVITA = { NUOVO: 'nuovo', SCOMPARSO: 'scomparso', CAMBIATO: 'cambiato' };
 const STATO = { OPERATIONAL: 'aperto', CLOSED_TEMPORARILY: 'chiuso temporaneamente', CLOSED_PERMANENTLY: 'chiuso definitivamente' };
 r.get('/intorno/rilevazioni/:id/export.xlsx', ah(async (req, res) => {
   const d = await dettaglio(id(req.params.id));
   if (!d) throw notFound('Rilevazione non trovata');
+  if (!d.dettagli.con_dettagli) throw Object.assign(new Error('I dettagli dei luoghi non si conservano: premi prima "Leggi i dettagli da Google" nella pagina della rilevazione, poi estrai.'), { status: 409 });
   const righe = d.luoghi.map((l) => ({ ...l, categoria: CATEGORIE[l.categoria]?.etichetta || l.categoria, sottocategoria: SOTTO[l.sottocategoria]?.etichetta || l.sottocategoria,
-    novita: NOVITA[l.novita] || '', stato_attivita: STATO[l.stato_attivita] || l.stato_attivita || '', orari: (l.orari?.weekdayDescriptions || []).join(' · '), tipi: (l.tipi || []).join(', '),
+    novita: NOVITA[l.novita] || '', stato_attivita: STATO[l.stato_attivita] || l.stato_attivita || (l.attivo === false ? 'non attivo' : ''), orari: (l.orari?.weekdayDescriptions || []).join(' · '), tipi: (l.tipi || []).join(', '),
     cambiamenti: (l.cambiamenti || []).map((c) => `${c.etichetta}: ${c.prima ?? '–'} → ${c.dopo ?? '–'}`).join('; ') }));
   const pun = d.punteggio || { componenti: [] };
   const buf = await toXlsx([

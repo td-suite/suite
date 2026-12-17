@@ -906,6 +906,19 @@ export async function produzioneErogata({ da, a, per = null, privatiInB2c = true
   return out;
 }
 
+/**
+ * Produzione accettata per esame nel periodo (v0.99.87, Retail > Costo per test): per codice esame le righe erogate, la quantità, il valore
+ * (stessa regola della produzione: stati e sconto di testata dalle impostazioni) e la parte B2B. È ciò che i clienti comprano davvero.
+ */
+export async function produzionePerEsame({ da, a, privatiInB2c = true, stati = null, sconto = null } = {}) {
+  const st = stati ? normalizzaStati(stati) : await statiErogati();
+  const righe = await conLab({ da, a, privatiInB2c, stati: st, sconto }, `SELECT codice, max(descr_riga) AS descrizione, count(*) FILTER (WHERE erogata)::int AS esami,
+      coalesce(sum(coalesce(quantita, 1)) FILTER (WHERE erogata), 0)::float AS quantita, coalesce(sum(valore_riga) FILTER (WHERE erogata), 0)::float AS valore,
+      coalesce(sum(valore_riga) FILTER (WHERE erogata AND ripartizione = 'B2B'), 0)::float AS valore_b2b, count(DISTINCT chiave) FILTER (WHERE erogata)::int AS clienti
+    FROM it GROUP BY 1 HAVING count(*) FILTER (WHERE erogata) > 0`);
+  return { periodo: { da, a }, stati: st, righe };
+}
+
 /** Produzione erogata giorno per giorno nel periodo (tutti i giorni, anche a zero): { giorni: [{ giorno, ...totale }], totale, stati }. */
 export async function produzioneGiornaliera(opz) {
   const p = await produzioneErogata({ ...opz, per: 'giorno' });

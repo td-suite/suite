@@ -9,6 +9,7 @@
 // La prima parte del file è fatta di funzioni pure (testabili senza rete né database), la seconda legge e scrive lo schema retail.
 import { one, many, q, tx } from '../db.js';
 import { HttpError, todayRome } from './util.js';
+import { ricorda, idrata, spoglia, copertura } from './intornoVivo.js';
 import { chiaveServer, usaChiaveDelConnettore, chiaveBrowser, mascheraChiave, senzaChiave, normalizzaGeocodifica, GEOCODING_URL } from '../../../lib/googleMaps.js';
 
 export const NEARBY_URL = 'https://places.googleapis.com/v1/places:searchNearby';
@@ -127,6 +128,7 @@ export function normalizzaLuogo(p, centro) {
     sito: testo(p.websiteUri),
     telefono: testo(p.nationalPhoneNumber),
     stato_attivita: testo(p.businessStatus),
+    attivo: !['CLOSED_PERMANENTLY', 'CLOSED_TEMPORARILY'].includes(testo(p.businessStatus)),   // misura nostra, l'unica dello stato che si conserva
   };
 }
 
@@ -162,8 +164,9 @@ export function unisciRisultati(perSottocategoria) {
   return [...scelto.values()].sort((a, b) => (a.distanza_m ?? 0) - (b.distanza_m ?? 0) || a.nome.localeCompare(b.nome, 'it'));
 }
 
-const CAMPI_CONFRONTO = [['nome', 'nome'], ['indirizzo', 'indirizzo'], ['stato_attivita', 'stato dell\'attività'], ['telefono', 'telefono'], ['sito', 'sito']];
-export const aperto = (l) => l.presente !== false && !['CLOSED_PERMANENTLY', 'CLOSED_TEMPORARILY'].includes(l.stato_attivita);
+// v0.99.87: il confronto con la rilevazione precedente usa solo ciò che conserviamo. "Cambiato" = l'attività ha aperto o chiuso.
+const CAMPI_CONFRONTO = [['attivo', 'attività aperta']];
+export const aperto = (l) => l.presente !== false && l.attivo !== false && !['CLOSED_PERMANENTLY', 'CLOSED_TEMPORARILY'].includes(l.stato_attivita);
 
 /**
  * Confronto con la rilevazione precedente dello stesso punto.
@@ -184,7 +187,7 @@ export function confronta(precedenti, attuali, { raggio, sottocategorieAttuali, 
   for (const a of attuali) {
     const p = precPerId.get(a.place_id);
     if (!p) continue;
-    const diff = CAMPI_CONFRONTO.filter(([k]) => (p[k] ?? null) !== (a[k] ?? null)).map(([k, etichetta]) => ({ campo: k, etichetta, prima: p[k] ?? null, dopo: a[k] ?? null }));
+    const diff = CAMPI_CONFRONTO.filter(([k]) => p[k] != null && a[k] != null && p[k] !== a[k]).map(([k, etichetta]) => ({ campo: k, etichetta, prima: p[k] ?? null, dopo: a[k] ?? null }));
     if (diff.length) cambiati.set(a.place_id, diff);
   }
   return { nuovi, scomparsi, cambiati, riepilogo: { nuovi: nuovi.size, scomparsi: scomparsi.length, cambiati: cambiati.size, confrontabile: true } };
@@ -469,7 +472,7 @@ export async function geocodifica(indirizzo) {
 }
 
 const COLONNE_LUOGO = ['place_id', 'categoria', 'sottocategoria', 'nome', 'indirizzo', 'lat', 'lng', 'distanza_m', 'tipi', 'tipo_principale', 'rating', 'n_recensioni',
-  'orari', 'sito', 'telefono', 'stato_attivita', 'presente', 'novita', 'cambiamenti', 'prima_vista', 'ultima_vista', 'chiuso_at'];
+  'orari', 'sito', 'telefono', 'stato_attivita', 'attivo', 'presente', 'novita', 'cambiamenti', 'prima_vista', 'ultima_vista', 'chiuso_at'];
 
 export async function ultimaCompletata(chiave, { prima = null } = {}) {
   return one(`SELECT * FROM intorno_rilevazioni WHERE chiave=$1 AND stato IN ('COMPLETATA','PARZIALE') ${prima ? 'AND id < $2' : ''} ORDER BY eseguita_at DESC, id DESC LIMIT 1`, prima ? [chiave, prima] : [chiave]);
@@ -523,15 +526,19 @@ export async function rileva({ siteId = null, chiave, etichetta, indirizzo = nul
   });
   for (const s of conf.scomparsi) righe.push({ ...s, presente: false, novita: 'SCOMPARSO', cambiamenti: null, ultima_vista: s.ultima_vista, chiuso_at: oggi });
   const sin = sintesi(righe); const pun = punteggio(righe);
+  // v0.99.87: i dettagli di Google restano in memoria per la consultazione; nel database vanno solo identificativo e misure nostre
+  ricorda(righe);
+  const { posizioneNumeri } = await import('./rete.js');
+  const posizione = siteId ? await posizioneNumeri(siteId, righe, raggio).catch(() => null) : null;
   const riepilogo = { ...conf.riepilogo, precedente_id: precedente?.id || null, precedente_data: precedente?.data || null };
   await tx(async (c) => {
     for (const l of righe) {
       await c.query(`INSERT INTO intorno_luoghi (rilevazione_id, ${COLONNE_LUOGO.join(', ')}) VALUES ($1, ${COLONNE_LUOGO.map((_, i) => `$${i + 2}`).join(', ')})`,
-        [ril.id, ...COLONNE_LUOGO.map((k) => (['orari', 'cambiamenti'].includes(k) ? (l[k] ? JSON.stringify(l[k]) : null) : l[k] ?? null))]);
+        [ril.id, ...COLONNE_LUOGO.map((k) => { const x = spoglia(l); return ['orari', 'cambiamenti'].includes(k) ? null : x[k] ?? null; })]);
     }
-    await c.query(`UPDATE intorno_rilevazioni SET stato=$2, sottocategorie_ok=$3, n_chiamate=$4, errori=$5, sintesi=$6, punteggio=$7, confronto=$8 WHERE id=$1`,
+    await c.query(`UPDATE intorno_rilevazioni SET stato=$2, sottocategorie_ok=$3, n_chiamate=$4, errori=$5, sintesi=$6, punteggio=$7, confronto=$8, posizione=$9 WHERE id=$1`,
       [ril.id, Object.keys(esito.errori).length ? 'PARZIALE' : 'COMPLETATA', esito.sottocategorie_ok, esito.n_chiamate,
-        Object.keys(esito.errori).length ? JSON.stringify(esito.errori) : null, JSON.stringify(sin), JSON.stringify(pun), JSON.stringify(riepilogo)]);
+        Object.keys(esito.errori).length ? JSON.stringify(esito.errori) : null, JSON.stringify(sin), JSON.stringify(pun), JSON.stringify(riepilogo), posizione ? JSON.stringify(posizione) : null]);
   });
   return dettaglio(ril.id);
 }
@@ -540,8 +547,32 @@ export async function dettaglio(id) {
   const r = await one(`SELECT r.*, s.name AS site_name, s.code AS site_code, u.full_name AS creata_da_nome FROM intorno_rilevazioni r
     LEFT JOIN public.sites s ON s.id=r.site_id LEFT JOIN users u ON u.id=r.creata_da WHERE r.id=$1`, [id]);
   if (!r) return null;
-  const luoghi = await many(`SELECT * FROM intorno_luoghi WHERE rilevazione_id=$1 ORDER BY presente DESC, distanza_m NULLS LAST, nome`, [id]);
-  return { ...r, luoghi: luoghi.map((l) => ({ ...l, rating: l.rating == null ? null : Number(l.rating) })) };
+  const luoghi = idrata(await many(`SELECT * FROM intorno_luoghi WHERE rilevazione_id=$1 ORDER BY presente DESC, distanza_m NULLS LAST, place_id`, [id]));
+  return { ...r, luoghi: luoghi.map((l) => ({ ...l, rating: l.rating == null ? null : Number(l.rating) })), dettagli: copertura(luoghi) };
+}
+
+/**
+ * Legge da Google, dal vivo, i dettagli dei luoghi di una rilevazione (nome, indirizzo, voto, orari, contatti): ripete le ricerche delle
+ * sottocategorie lette allora, sullo stesso punto e raggio. Nulla si scrive nel database; le chiamate passano dal contatore giornaliero.
+ */
+export async function leggiDettagli(id) {
+  const r = await one('SELECT * FROM intorno_rilevazioni WHERE id=$1', [id]);
+  if (!r) return null;
+  const imp = await leggiImpostazioni();
+  const sotto = (r.sottocategorie_ok?.length ? r.sottocategorie_ok : r.categorie || []).filter((k) => SOTTO[k]);
+  if (!sotto.length) throw new HttpError(400, 'La rilevazione non ha categorie lette: ripetila');
+  const cont = contatoreDb(imp.tetto_giornaliero);
+  if ((await cont.residuo()) < chiamateMinime(sotto)) throw new TettoRaggiunto(imp.tetto_giornaliero, imp.tetto_giornaliero - (await cont.residuo()));
+  const src = sorgente({ variante: 0 });
+  const esito = await eseguiRicerca({ centro: { lat: Number(r.lat), lng: Number(r.lng) }, raggio: r.raggio_m, sottocategorie: sotto, chiave: src.chiave, fetchFn: src.fetchFn, contatore: cont });
+  ricorda(esito.luoghi);
+  return { ...(await dettaglio(id)), n_chiamate_dettagli: esito.n_chiamate };
+}
+
+/** Le coordinate dei luoghi si tengono al massimo 30 giorni dalla rilevazione (regola di Google): dopo si tolgono. */
+export async function scadenzaCoordinate() {
+  const x = await q(`UPDATE intorno_luoghi l SET lat = NULL, lng = NULL FROM intorno_rilevazioni r WHERE r.id = l.rilevazione_id AND r.eseguita_at < now() - interval '30 days' AND (l.lat IS NOT NULL OR l.lng IS NOT NULL)`);
+  return { righe: x?.rowCount ?? 0 };
 }
 
 export async function storico(chiave) {
