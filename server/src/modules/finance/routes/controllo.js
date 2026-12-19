@@ -80,7 +80,7 @@ r.put('/budget', requireManage, ah(async (req, res) => {
 const soloPersonale = (req, _res, next) => (modoPersonale(req) === 'TOTALE' ? next() : next(Object.assign(new Error('Riservato a CEO e CFO'), { status: 403 })));
 r.get('/personale-senza-sede', soloPersonale, ah(async (_req, res) => {
   const x = await leggi('contracts', `SELECT e.resource_id AS id, p.last_name, p.first_name, e.job_title, e.contract_type FROM employments e JOIN public.people p ON p.id = e.resource_id
-      WHERE p.status <> 'CANDIDATO' AND e.work_site_id IS NULL AND (e.end_date IS NULL OR e.end_date >= CURRENT_DATE) AND p.terminated_at IS NULL ORDER BY p.last_name, p.first_name`);
+      WHERE p.status <> 'CANDIDATO' AND e.work_site_id IS NULL AND p.site_id IS NULL AND (e.end_date IS NULL OR e.end_date >= CURRENT_DATE) AND p.terminated_at IS NULL ORDER BY p.last_name, p.first_name`);
   res.json({ disponibile: x.ok, nota: x.nota, righe: x.rows });
 }));
 r.put('/personale/:id/sede', soloPersonale, ah(async (req, res) => {

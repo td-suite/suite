@@ -15,10 +15,12 @@ import { requireManage, canManage, isSigner } from '../lib/access.js';
 import { puoVedereBanca } from '../../../lib/banca.js';
 import { CATEGORIE, riconciliazione, previsione, impegni } from '../lib/tesoreria.js';
 import { parseDate, toIso } from '../lib/schedule.js';
-import { contoEconomico } from '../lib/controlloData.js';
+import { contoEconomico, moduloLive } from '../lib/controlloData.js';
+import { moduleDb } from '../../../lib/modules.js';
 import * as CE from '../lib/contoEconomico.js';
 
 const r = Router();
+const MARCA = 'Tesoreria:';   // prefisso della nota con cui Finance qualifica un'entrata nel Recupero Crediti
 const DATA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const vedeBanca = (req, _res, next) => (puoVedereBanca(req.suiteUser) ? next() : next(Object.assign(new Error('Conti e movimenti bancari: riservati a CEO, CFO e Finance Support'), { status: 403 })));
 export const modoPersonale = (req) => (isSigner(req.user) || req.suiteUser?.level === 'OWNER' ? 'TOTALE' : 'NASCOSTO');
@@ -41,6 +43,15 @@ async function chiudi(req, id, d) {
   const s = CATEGORIE[d.categoria].segno;
   if (s && (s > 0) !== (Number(t.importo) > 0)) throw bad(`"${CATEGORIE[d.categoria].label}" vale per ${s > 0 ? 'le entrate' : 'le uscite'}: questo movimento è ${Number(t.importo) > 0 ? "un'entrata" : "un'uscita"}`);
   if (d.site_id && !(await one('SELECT 1 AS ok FROM public.sites WHERE id = $1', [d.site_id]))) throw bad('Sede inesistente');
+  // v0.99.91 · Finance e Recupero Crediti parlano: le entrate dei clienti si abbinano alle fatture solo nel Recupero Crediti; ogni altra
+  // entrata chiusa qui viene qualificata anche lì ("non è una fattura cliente"), così non resta tra i bonifici da abbinare.
+  if (Number(t.importo) > 0 && await moduloLive('crediti')) {
+    if (d.categoria === 'INCASSO_CLIENTI') throw bad('Gli incassi dei clienti si abbinano alle fatture nel Recupero Crediti (Riconciliazione): da lì il movimento risulta chiuso anche qui');
+    const cr = await moduleDb('crediti').one('SELECT stato FROM movimenti WHERE bank_transaction_id = $1', [id]);
+    if (cr?.stato === 'ABBINATO') throw bad('Questo movimento è già abbinato a fatture di un cliente nel Recupero Crediti: per cambiarlo annulla prima l\'abbinamento lì');
+    const { ignora } = await import('../../crediti/lib/riconcilia.js');
+    await ignora(id, `${MARCA} ${CATEGORIE[d.categoria].label}${d.nota ? `: ${d.nota}` : ''}`, req.suiteUser?.id || null);
+  }
   await q(`INSERT INTO bank_recon (bank_tx_id, categoria, rif_tipo, rif_id, site_id, nota, user_id, user_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
       ON CONFLICT (bank_tx_id) DO UPDATE SET categoria = EXCLUDED.categoria, rif_tipo = EXCLUDED.rif_tipo, rif_id = EXCLUDED.rif_id, site_id = EXCLUDED.site_id, nota = EXCLUDED.nota, user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, at = now()`,
     [id, d.categoria, d.rif_tipo || null, d.rif_id || null, d.site_id || null, d.nota || null, req.user.id, req.user.full_name || req.user.email]);
@@ -56,6 +67,8 @@ r.post('/tesoreria/movimenti/:id/riapri', vedeBanca, requireManage, ah(async (re
   const id = Number(req.params.id);
   const x = await q('DELETE FROM bank_recon WHERE bank_tx_id = $1', [id]);
   if (!x.rowCount) throw notFound('Questo movimento non ha una chiusura registrata a mano');
+  // l'entrata qualificata da qui nel Recupero Crediti torna tra i bonifici da abbinare
+  if (await moduloLive('crediti')) await moduleDb('crediti').q(`UPDATE movimenti SET stato = 'DA_ABBINARE', nota = 'Riaperto dalla tesoreria', user_id = NULL, updated_at = now() WHERE bank_transaction_id = $1 AND stato = 'IGNORATO' AND nota LIKE $2`, [id, `${MARCA}%`]).catch(() => {});
   await audit(req, 'BANK_RECON_UNDO', 'bank_transaction', id, {});
   res.json({ ok: true });
 }));
@@ -65,6 +78,7 @@ r.post('/tesoreria/conferma-proposte', vedeBanca, requireManage, ah(async (req, 
   const voluti = new Set(d.ids.map(String)); let n = 0;
   for (const m of ric.righe) {
     if (m.stato !== 'PROPOSTO' || !voluti.has(String(m.id))) continue;
+    if (m.proposta.in_crediti) continue;   // si conferma nel Recupero Crediti
     await chiudi(req, m.id, { categoria: m.proposta.categoria, rif_tipo: m.proposta.rif_tipo, rif_id: m.proposta.rif_id, site_id: m.proposta.site_id || null, nota: `Proposta confermata: ${m.proposta.per}`.slice(0, 500) });
     n += 1;
   }

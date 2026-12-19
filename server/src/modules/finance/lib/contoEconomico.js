@@ -518,3 +518,28 @@ export function budgetPeriodo(b, mesi, { ricavi = 0, costi = 0 } = {}) {
   return { ricavi: br, costi: bc, margine, scost_ricavi: br == null ? null : r2(ricavi - br), scost_costi: bc == null ? null : r2(costi - bc), scost_margine: margine == null ? null : r2((ricavi - costi) - margine),
     pct_ricavi: br ? Math.round(ricavi / br * 1000) / 10 : null, pct_costi: bc ? Math.round(costi / bc * 1000) / 10 : null };
 }
+
+/**
+ * v0.99.91 (CEO 19/12/2026): una sede conta per costi, ricavi e personale SOLO da quando è attiva. aperture: Map(site_id → { dal:
+ * 'AAAA-MM-GG' | null, mai: bool }) delle sole sedi non ancora attive per tutto o parte del periodo (dal = data di apertura; mai =
+ * sede non attiva senza data di apertura né di chiusura). Un movimento datato prima dell'apertura esce dal conto: non va né sulla sede
+ * né tra i costi centrali. { movimenti, esclusi: { n, importo, sedi:Set } }
+ */
+export function soloSediAttive(movimenti = [], aperture = new Map(), fineP = null) {
+  const esclusi = { n: 0, importo: 0, sedi: new Set() }; const out = [];
+  for (const m of movimenti) {
+    const a = m.site_id == null ? null : aperture.get(Number(m.site_id));
+    let fuori = false;
+    if (a) {
+      const d = String(m.data || '');
+      if (a.mai || !a.dal) fuori = true;
+      else if (/^\d{4}-\d{2}-\d{2}/.test(d)) fuori = d.slice(0, 10) < a.dal;
+      else if (/^\d{4}-\d{2}/.test(d)) fuori = d.slice(0, 7) < a.dal.slice(0, 7);
+      else fuori = Boolean(fineP && a.dal > fineP);
+    }
+    if (fuori) { esclusi.n += 1; esclusi.importo = r2(esclusi.importo + (Number(m.importo) || 0)); esclusi.sedi.add(Number(m.site_id)); } else out.push(m);
+  }
+  return { movimenti: out, esclusi };
+}
+/** Pura: la data più tarda fra due date ISO (una può mancare). */
+export const dopo = (a, b) => (!a ? b || null : !b ? a : a > b ? a : b);

@@ -6,7 +6,7 @@
 // La prima parte del file è fatta di regole pure (provate senza database).
 import { many, one } from '../db.js';
 import { moduleDb } from '../../../lib/modules.js';
-import { leggi, impostazioniControllo } from './controlloData.js';
+import { leggi, impostazioniControllo, apertureSedi } from './controlloData.js';
 import { abbinaUscite } from './quadratura.js';
 import { buildEvents, parseDate, toIso } from './schedule.js';
 import { loadScheduleData } from './scheduleData.js';
@@ -77,15 +77,20 @@ export function statoMovimento(m, { recon, scadenza, credito, istanza, fornitore
   const base = { id: m.id, data: m.data, importo: Number(m.importo), controparte: m.controparte, causale: m.causale, iban: m.iban };
   if (recon) return { ...base, stato: 'CHIUSO', come: 'MANUALE', categoria: recon.categoria, site_id: recon.site_id, rif_tipo: recon.rif_tipo, rif_id: recon.rif_id, nota: recon.nota, da: recon.user_name, il: recon.at };
   if (scadenza) return { ...base, stato: 'CHIUSO', come: 'AUTOMATICO', categoria: 'SCADENZA', rif_tipo: 'SCADENZA', rif_id: scadenza.event_key, site_id: scadenza.site_id, nota: 'scadenza verificata sul conto' };
+  // v0.99.91: il Recupero Crediti è l'unico posto in cui un'entrata si abbina alle fatture dei clienti; ciò che lì è stato qualificato
+  // "non è una fattura cliente" (POS, giroconto, rimborso...) qui è chiuso con la stessa spiegazione
+  if (credito && credito.stato === 'IGNORATO') return { ...base, stato: 'CHIUSO', come: 'AUTOMATICO', categoria: categoriaDaTesto({ importo: m.importo, causale: `${credito.nota || ''} ${m.causale || ''}`, controparte: m.controparte }) || 'ALTRO', rif_tipo: 'CREDITI', rif_id: String(m.id), nota: `qualificato nel Recupero Crediti: ${credito.nota || 'non è una fattura cliente'}` };
   if (credito && credito.stato === 'ABBINATO') return { ...base, stato: 'CHIUSO', come: 'AUTOMATICO', categoria: 'INCASSO_CLIENTI', rif_tipo: 'INCASSO_CLIENTE', rif_id: String(credito.organization_id || ''), nota: `incasso abbinato dal Recupero Crediti${credito.cliente ? `: ${credito.cliente}` : ''}` };
   if (istanza && istanza.p >= 95) return { ...base, stato: 'CHIUSO', come: 'AUTOMATICO', categoria: 'ISTANZA', rif_tipo: 'ISTANZA', rif_id: String(istanza.istanza), site_id: istanza.site_id ?? null, nota: `${istanza.protocol || `istanza n. ${istanza.istanza}`}: ${istanza.per}` };
   const proposte = [];
   if (istanza) proposte.push({ categoria: 'ISTANZA', rif_tipo: 'ISTANZA', rif_id: String(istanza.istanza), site_id: istanza.site_id ?? null, per: `${istanza.protocol || `istanza n. ${istanza.istanza}`}: ${istanza.per}` });
   if (fornitore) proposte.push({ categoria: 'FORNITORE', rif_tipo: 'FATTURA_FORNITORE', rif_id: String(fornitore.fattura), per: `fattura ${fornitore.numero} di ${fornitore.supplier}: ${fornitore.per}` });
   if (versamento) proposte.push({ categoria: 'INCASSO_CASSA', rif_tipo: 'VERSAMENTO_CASSA', rif_id: String(versamento.versamento), per: `distinta di versamento ${versamento.numero}: stesso importo` });
-  if (credito && credito.stato === 'PROPOSTO') proposte.push({ categoria: 'INCASSO_CLIENTI', rif_tipo: 'INCASSO_CLIENTE', rif_id: String(credito.organization_id || ''), per: `cliente riconosciuto dal Recupero Crediti${credito.cliente ? `: ${credito.cliente}` : ''}` });
+  // la proposta di un incasso da cliente non si conferma qui: si abbina alle fatture nel Recupero Crediti (in_crediti)
+  if (credito && credito.stato === 'PROPOSTO') proposte.unshift({ categoria: 'INCASSO_CLIENTI', rif_tipo: 'INCASSO_CLIENTE', rif_id: String(credito.organization_id || ''), in_crediti: true, per: `il Recupero Crediti propone le fatture${credito.cliente ? ` di ${credito.cliente}` : ''}: si conferma lì` });
   const t = categoriaDaTesto(m); if (t && !proposte.some((x) => x.categoria === t)) proposte.push({ categoria: t, rif_tipo: null, rif_id: null, per: 'dal testo della causale' });
-  return proposte.length ? { ...base, stato: 'PROPOSTO', proposta: proposte[0], altre: proposte.slice(1) } : { ...base, stato: 'APERTO' };
+  const inCrediti = Boolean(credito && Number(m.importo) > 0 && ['PROPOSTO', 'DA_ABBINARE'].includes(credito.stato));
+  return proposte.length ? { ...base, stato: 'PROPOSTO', proposta: proposte[0], altre: proposte.slice(1), in_crediti: inCrediti } : { ...base, stato: 'APERTO', in_crediti: inCrediti };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- lettura
@@ -103,7 +108,7 @@ export async function riconciliazione({ da, a }) {
   const ids = mov.map((m) => m.id);
   const recon = new Map((ids.length ? await many('SELECT * FROM bank_recon WHERE bank_tx_id = ANY($1::bigint[])', [ids]) : []).map((x) => [String(x.bank_tx_id), x]));
   const scad = new Map((ids.length ? await many('SELECT bank_tx_id, event_key, site_id FROM schedule_done WHERE bank_tx_id = ANY($1::bigint[])', [ids]) : []).map((x) => [String(x.bank_tx_id), x]));
-  const cre = await leggi('crediti', `SELECT m.bank_transaction_id, m.stato, m.organization_id, o.name AS cliente FROM movimenti m LEFT JOIN public.organizations o ON o.id = m.organization_id WHERE m.bank_transaction_id = ANY($1::bigint[])`, [ids.length ? ids : [0]]);
+  const cre = await leggi('crediti', `SELECT m.bank_transaction_id, m.stato, m.organization_id, m.nota, o.name AS cliente FROM movimenti m LEFT JOIN public.organizations o ON o.id = m.organization_id WHERE m.bank_transaction_id = ANY($1::bigint[])`, [ids.length ? ids : [0]]);
   const credito = new Map(cre.rows.map((x) => [String(x.bank_transaction_id), x]));
   const uscite = mov.filter((m) => Number(m.importo) < 0).map((m) => ({ ...m, importo: -Number(m.importo) }));
   const entrate = mov.filter((m) => Number(m.importo) > 0).map((m) => ({ ...m, importo: Number(m.importo) }));
@@ -121,7 +126,8 @@ export async function riconciliazione({ da, a }) {
   return { periodo: { da, a }, conti: cc.map((c) => ({ ...c, iban: mascheraIban(c.iban), saldo: c.saldo == null ? null : Number(c.saldo) })),
     totali: { tutti: tot(() => true), chiusi: tot((y) => y.stato === 'CHIUSO'), proposti: tot((y) => y.stato === 'PROPOSTO'), aperti: tot((y) => y.stato === 'APERTO') },
     per_categoria: perCategoria, righe: righe.map((x) => ({ ...x, iban: mascheraIban(x.iban) })), categorie: Object.entries(CATEGORIE).map(([k, v]) => ({ chiave: k, ...v })),
-    fonti: { crediti: cre.ok, ordini: fat.ok, cash: ver.ok } };
+    fonti: { crediti: cre.ok, ordini: fat.ok, cash: ver.ok },
+    crediti: { attivo: cre.ok, da_abbinare: righe.filter((x) => x.in_crediti).length } };
 }
 
 /** Impegni: tutto ciò che è da pagare, da ogni widget, con la data attesa. [{ tipo, data, importo, stima, descrizione, site_id, link }] */
@@ -149,13 +155,16 @@ export async function impegni({ oggi = todayRome(), fino = null } = {}) {
   }
   // stipendi: costo aziendale mensile dei dipendenti in forza (RAL × coefficiente / 12), al 27 di ogni mese; è una stima dell'uscita complessiva
   const imp = await impostazioniControllo();
-  const dip = await leggi('contracts', `SELECT e.resource_id, coalesce(e.start_date, p.hired_at)::text AS inizio, least(e.end_date, p.terminated_at)::text AS fine, e.ral, e.ral_steps, e.cost_coefficient
+  const dip = await leggi('contracts', `SELECT e.resource_id, coalesce(e.start_date, p.hired_at)::text AS inizio, least(e.end_date, p.terminated_at)::text AS fine, e.ral, e.ral_steps, e.cost_coefficient, coalesce(e.work_site_id, p.site_id) AS site_id
       FROM employments e JOIN public.people p ON p.id = e.resource_id WHERE p.status <> 'CANDIDATO'`);
+  // v0.99.91: chi lavora in una sede non ancora attiva entra negli stipendi dal giorno in cui la sede parte
+  const aperture = await apertureSedi(oggi);
+  const forza = dip.rows.map((e) => { const ap = e.site_id == null ? null : aperture.get(e.site_id); return ap ? (ap.mai || !ap.dal ? null : { ...e, inizio: CE.dopo(e.inizio, ap.dal) }) : e; }).filter(Boolean);
   fonti.stipendi = { disponibile: dip.ok, nota: dip.nota };
   if (dip.ok) {
     for (let t = parseDate(`${oggi.slice(0, 7)}-01`), n = 0; n < 5; n++, t = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() + 1, 1)) {
       const mk = toIso(t).slice(0, 7); const giorno = `${mk}-27`; if (giorno < oggi || giorno > a) continue;
-      const costi = dip.rows.map((e) => CE.costoDipendenteMese(e, mk, imp.coefficiente).importo).filter((x) => x > 0); const tot = costi.reduce((s, x) => s + x, 0);
+      const costi = forza.map((e) => CE.costoDipendenteMese(e, mk, imp.coefficiente).importo).filter((x) => x > 0); const tot = costi.reduce((s, x) => s + x, 0);
       if (tot) out.push({ tipo: 'STIPENDI', data: giorno, importo: r2(tot), stima: true, descrizione: `Stipendi e contributi di ${CE.MESI_LUNGHI[Number(mk.slice(5)) - 1]} (${costi.length} dipendenti in forza, costo aziendale)`, site_id: null, link: '/people' });
     }
   }

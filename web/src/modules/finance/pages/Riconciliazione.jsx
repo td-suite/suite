@@ -11,12 +11,13 @@ const giorniFa = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(
 const PERIODI = [[30, 'Ultimi 30 giorni'], [60, 'Ultimi 60 giorni'], [90, 'Ultimi 90 giorni'], [180, 'Ultimi 6 mesi']];
 const LINK = { ISTANZA: (id) => `${base}/istanze/${id}`, SCADENZA: () => `${base}/scadenziario` };
 
-function Chiudi({ m, categorie, onClose }) {
+function Chiudi({ m, categorie: tutte, crediti, onClose }) {
+  const categorie = crediti ? tutte.filter((c) => c.chiave !== 'INCASSO_CLIENTI') : tutte;
   const toast = useToast();
   const sedi = useApi('/controllo/sedi');
   const entra = m.importo > 0;
   const adatte = categorie.filter((c) => c.segno === 0 || (c.segno > 0) === entra);
-  const [f, setF] = useState({ categoria: m.proposta?.categoria || m.categoria || '', site_id: m.site_id || m.proposta?.site_id || '', nota: m.nota && m.come === 'MANUALE' ? m.nota : '' });
+  const [f, setF] = useState({ categoria: (m.proposta && !m.proposta.in_crediti ? m.proposta.categoria : (m.altre || [])[0]?.categoria) || m.categoria || '', site_id: m.site_id || m.proposta?.site_id || '', nota: m.nota && m.come === 'MANUALE' ? m.nota : '' });
   const [busy, setBusy] = useState(false);
   const salva = async () => {
     setBusy(true);
@@ -30,6 +31,7 @@ function Chiudi({ m, categorie, onClose }) {
     <Modal title={`${entra ? 'Entrata' : 'Uscita'} del ${itDate(m.data)} · ${eur(Math.abs(m.importo))}`} onClose={() => onClose(false)} footer={<><button className="btn ghost" onClick={() => onClose(false)}>Annulla</button><button className="btn" disabled={!f.categoria || busy} onClick={salva}>Chiudi il movimento</button></>}>
       <p className="small" style={{ marginTop: 0 }}><span className="strong">{m.controparte || 'Controparte non indicata'}</span><br /><span className="muted">{m.causale || 'Nessuna causale'}</span></p>
       {m.proposta && <div className="alert info small" style={{ marginBottom: 10 }}>Proposta della Suite: {m.proposta.per}</div>}
+      {crediti && entra && <div className="small muted" style={{ marginBottom: 10 }}>Se è il pagamento di un cliente non classificarlo qui: abbinalo alle fatture nel <a href="/crediti/riconciliazione">Recupero Crediti</a>. Classificandolo qui esce dai bonifici da abbinare.</div>}
       <div className="form-grid">
         <Field label="Che cos'è"><select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })} aria-label="Categoria"><option value="">Scegli</option>{adatte.map((c) => <option key={c.chiave} value={c.chiave}>{c.label}</option>)}</select></Field>
         <Field label="Sede (facoltativa)"><select value={f.site_id} onChange={(e) => setF({ ...f, site_id: e.target.value })} aria-label="Sede"><option value="">Nessuna sede</option>{(sedi.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
@@ -53,7 +55,7 @@ export default function Riconciliazione() {
     const t = testo.trim().toLowerCase();
     return x.righe.filter((m) => (stato === 'TUTTI' || (stato === 'DA_FARE' ? m.stato !== 'CHIUSO' : m.stato === stato)) && (!t || `${m.controparte || ''} ${m.causale || ''} ${m.nota || ''}`.toLowerCase().includes(t)));
   }, [x, stato, testo]);
-  const proposti = x ? x.righe.filter((m) => m.stato === 'PROPOSTO') : [];
+  const proposti = x ? x.righe.filter((m) => m.stato === 'PROPOSTO' && !m.proposta.in_crediti) : [];
   const confermaTutte = async () => {
     try { const r = await api.post('/tesoreria/conferma-proposte', { da, a, ids: proposti.map((m) => Number(m.id)) }); toast(`${r.confermati} proposte confermate`); d.reload(); } catch (e) { toast(e.message, 'err'); }
   };
@@ -83,7 +85,7 @@ export default function Riconciliazione() {
         </div>}>
           {righe.length ? (
             <table className="t" data-testid="ric-movimenti">
-              <thead><tr><th className="data">Data</th><th>Controparte e causale</th><th className="num" style={{ width: 120 }}>Importo</th><th style={{ width: '34%' }}>Spiegazione</th><th style={{ width: 150 }} /></tr></thead>
+              <thead><tr><th className="data">Data</th><th>Controparte e causale</th><th className="num" style={{ width: 120 }}>Importo</th><th style={{ width: '30%' }}>Spiegazione</th><th style={{ width: 250 }} /></tr></thead>
               <tbody>{righe.slice(0, 400).map((m) => (
                 <tr key={m.id}>
                   <td className="small mono data">{itDate(m.data)}</td>
@@ -92,11 +94,12 @@ export default function Riconciliazione() {
                   <td className="small">
                     {m.stato === 'CHIUSO' && <><Badge tone="green">{cat(m.categoria)}</Badge> {m.rif_tipo && LINK[m.rif_tipo] ? <Link to={LINK[m.rif_tipo](m.rif_id)}>{m.nota || 'apri'}</Link> : <span className="muted">{m.nota}</span>}{m.come === 'MANUALE' && m.da ? <div className="muted">chiuso da {m.da}</div> : null}</>}
                     {m.stato === 'PROPOSTO' && <><Badge tone="mauve">proposta</Badge> {cat(m.proposta.categoria)}<div className="muted">{m.proposta.per}</div></>}
-                    {m.stato === 'APERTO' && <Badge tone="red">senza spiegazione</Badge>}
+                    {m.stato === 'APERTO' && <><Badge tone="red">senza spiegazione</Badge>{m.in_crediti ? <div className="muted">tra i bonifici da abbinare nel Recupero Crediti</div> : null}</>}
                   </td>
                   <td><div className="azioni-riga" style={{ justifyContent: 'flex-end' }}>
-                    {x.puo_scrivere && m.stato === 'PROPOSTO' && <button className="btn sm" onClick={() => conferma(m)}>Conferma</button>}
-                    {x.puo_scrivere && m.stato !== 'CHIUSO' && <button className="btn sm ghost" onClick={() => setSel(m)}>{m.stato === 'PROPOSTO' ? 'Altro' : 'Classifica'}</button>}
+                    {m.in_crediti && <a className="btn sm" style={{ whiteSpace: 'nowrap' }} href="/crediti/riconciliazione" title="Gli incassi dei clienti si abbinano alle fatture nel Recupero Crediti">Abbina alle fatture</a>}
+                    {x.puo_scrivere && m.stato === 'PROPOSTO' && !m.proposta.in_crediti && <button className="btn sm" onClick={() => conferma(m)}>Conferma</button>}
+                    {x.puo_scrivere && m.stato !== 'CHIUSO' && <button className="btn sm ghost" onClick={() => setSel(m)}>{m.in_crediti ? 'Non è un cliente' : m.stato === 'PROPOSTO' ? 'Altro' : 'Classifica'}</button>}
                     {x.puo_scrivere && m.stato === 'CHIUSO' && m.come === 'MANUALE' && <button className="btn sm ghost" onClick={() => riapri(m)}>Riapri</button>}
                   </div></td>
                 </tr>
@@ -111,9 +114,10 @@ export default function Riconciliazione() {
               <tbody>{x.per_categoria.map((c) => <tr key={c.categoria}><td>{c.label}</td><td className="num">{c.n}</td><td className="num">{c.entrate ? eur(c.entrate) : ''}</td><td className="num">{c.uscite ? eur(c.uscite) : ''}</td></tr>)}</tbody></table>
           </Card></div>
         )}
+        {x.crediti.attivo && <div className="alert info small" style={{ marginTop: 12 }}><span>Questa pagina e la <a href="/crediti/riconciliazione">Riconciliazione del Recupero Crediti</a> lavorano sugli stessi movimenti. Un'entrata abbinata alle fatture di un cliente lì è chiusa anche qui; un'entrata che qui classifichi come POS, versamento, giroconto o altro esce lì dai bonifici da abbinare.{x.crediti.da_abbinare ? ` Entrate ancora da abbinare alle fatture: ${x.crediti.da_abbinare}.` : ''}</span></div>}
         {(!x.fonti.ordini || !x.fonti.cash || !x.fonti.crediti) && <div className="small muted" style={{ marginTop: 10 }}>Fonti non attive, quindi non usate per le proposte: {[!x.fonti.ordini && 'fatture dei fornitori (Ordini e Magazzino)', !x.fonti.cash && 'versamenti di cassa (Cash Management)', !x.fonti.crediti && 'incassi dei clienti (Recupero Crediti)'].filter(Boolean).join(', ')}.</div>}
       </>}
-      {sel && <Chiudi m={sel} categorie={x.categorie} onClose={(fatto) => { setSel(null); if (fatto) d.reload(); }} />}
+      {sel && <Chiudi m={sel} categorie={x.categorie} crediti={x.crediti.attivo} onClose={(fatto) => { setSel(null); if (fatto) d.reload(); }} />}
     </div>
   );
 }

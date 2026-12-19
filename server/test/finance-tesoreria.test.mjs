@@ -49,6 +49,13 @@ describe('tesoreria (puro)', () => {
     assert.equal(s1.importo, 5000); assert.match(s1.descrizione, /^2 dipendenti/); assert.ok(!t.some((x) => /Rossi|Bianchi|Verdi|RAL/.test(x.descrizione || '')));
     assert.deepEqual(CE.personalePerSede(mov, 'NASCOSTO').map((x) => x.riga), ['canone']);
   });
+  test('sede non ancora attiva: ciò che è datato prima dell\'apertura esce dal conto', () => {
+    const ap = new Map([[7, { dal: '2027-02-01', mai: false }], [8, { dal: null, mai: true }]]);
+    const r = CE.soloSediAttive([{ site_id: 7, data: '2027-01-15', importo: 100 }, { site_id: 7, data: '2027-01', importo: 50 }, { site_id: 7, data: '2027-02', importo: 30 }, { site_id: 7, data: '2027-02-01', importo: 20 },
+      { site_id: 8, data: '2027-06-01', importo: 9 }, { site_id: 1, data: '2026-01-01', importo: 5 }, { site_id: null, data: '', importo: 4 }, { site_id: 7, data: '', importo: 3 }], ap, '2027-01-31');
+    assert.deepEqual(r.movimenti.map((m) => m.importo), [30, 20, 5, 4]); assert.equal(r.esclusi.n, 4); assert.equal(r.esclusi.importo, 162);
+    assert.equal(CE.dopo('2026-04-01', '2027-02-01'), '2027-02-01'); assert.equal(CE.dopo(null, '2027-02-01'), '2027-02-01');
+  });
   test('budget del periodo: dodicesimi e scostamenti', () => {
     const b = CE.budgetPeriodo({ ricavi: 120000, costi: 60000 }, 3, { ricavi: 33000, costi: 12000 });
     assert.equal(b.ricavi, 30000); assert.equal(b.costi, 15000); assert.equal(b.margine, 15000); assert.equal(b.scost_ricavi, 3000); assert.equal(b.scost_margine, 6000); assert.equal(b.pct_ricavi, 110);
@@ -126,5 +133,51 @@ describe('Finance riorganizzato (integrazione)', { skip: H.SALTA }, () => {
     const o = must(await O.get('/api/finance/oggi'), 'oggi');
     assert.equal(o.conti.saldo, 50000); assert.ok(o.scadenze.n >= 2); assert.ok(o.conto && !o.conto.errore, o.conto?.errore);
     assert.ok(o.movimenti.aperti.n >= 1);
+  });
+
+  test('Finance e Recupero Crediti parlano: una sola verità sulle entrate', async () => {
+    const pos = await mov(g(-2), 640, 'NEXI', 'ACCREDITO POS'); const cli = await mov(g(-2), 5000, 'CLINICA BETA SRL', 'Saldo fatture'); const altro = await mov(g(-2), 90, 'Rossi', 'restituzione');
+    await db.query(`INSERT INTO crediti.movimenti (bank_transaction_id, stato) VALUES ($1, 'DA_ABBINARE'), ($2, 'DA_ABBINARE')`, [cli, altro]);
+    const leggi = async () => must(await O.get(`/api/finance/tesoreria/riconciliazione?da=${g(-5)}&a=${g(0)}`), 'ric');
+    let r = await leggi(); const per = (id) => r.righe.find((x) => Number(x.id) === id);
+    assert.equal(r.crediti.attivo, true); assert.equal(per(cli).in_crediti, true); assert.equal(r.crediti.da_abbinare, 2);
+    assert.equal((await O.post(`/api/finance/tesoreria/movimenti/${cli}/chiudi`, { categoria: 'INCASSO_CLIENTI' })).s, 400, 'gli incassi dei clienti si abbinano nel Recupero Crediti');
+    // classificata qui come POS: nel Recupero Crediti esce dai bonifici da abbinare
+    must(await O.post(`/api/finance/tesoreria/movimenti/${pos}/chiudi`, { categoria: 'INCASSO_POS' }), 'pos');
+    let c = (await db.query('SELECT stato, nota FROM crediti.movimenti WHERE bank_transaction_id = $1', [pos])).rows[0];
+    assert.equal(c.stato, 'IGNORATO'); assert.match(c.nota, /^Tesoreria: Accredito POS/);
+    must(await O.post(`/api/finance/tesoreria/movimenti/${pos}/riapri`, {}), 'riapri');
+    assert.equal((await db.query('SELECT stato FROM crediti.movimenti WHERE bank_transaction_id = $1', [pos])).rows[0].stato, 'DA_ABBINARE');
+    // qualificata nel Recupero Crediti: qui è chiusa con la stessa spiegazione
+    must(await O.post(`/api/crediti/movimenti/${altro}/ignora`, { nota: 'Restituzione di un anticipo' }), 'ignora in crediti');
+    r = await leggi(); assert.equal(per(altro).stato, 'CHIUSO'); assert.match(per(altro).nota, /Recupero Crediti: Restituzione/);
+    // abbinata a fatture lì: chiusa qui e non più modificabile da qui
+    await db.query(`UPDATE crediti.movimenti SET stato = 'ABBINATO' WHERE bank_transaction_id = $1`, [cli]);
+    r = await leggi(); assert.equal(per(cli).stato, 'CHIUSO'); assert.equal(per(cli).categoria, 'INCASSO_CLIENTI');
+    assert.equal((await O.post(`/api/finance/tesoreria/movimenti/${cli}/chiudi`, { categoria: 'ALTRO' })).s, 400);
+  });
+
+
+  test('sede che apre in futuro: il suo personale non è né sulla sede né tra i costi centrali, né tra gli stipendi', async () => {
+    const anno = Number(g(0).slice(0, 4));
+    const td = (await db.query('SELECT organization_id FROM public.sites WHERE id = $1', [D.site.pp1])).rows[0].organization_id;
+    const futura = must(await O.post('/api/sites', { code: 'FUT', name: 'Sede Futura', kind: 'PUNTO_PRELIEVI', organization_id: td }), 'sede').id;
+    await db.query(`UPDATE public.sites SET opened_at = $2 WHERE id = $1`, [futura, g(40)]);
+    const leggi = async () => { const d = must(await O.get(`/api/finance/controllo/conto-economico?anno=${anno}`), 'conto'); return { d, tot: d.colonne.reduce((s, c) => s + c.voci.personale.importo, 0) + d.centrali.voci.personale.importo }; };
+    const prima = (await leggi()).tot;
+    const stip = async () => must(await O.get('/api/finance/impegni'), 'imp').righe.filter((x) => x.tipo === 'STIPENDI' && x.data <= g(35)).reduce((s, x) => s + x.importo, 0);
+    const stipPrima = await stip();
+    const pid = must(await O.post('/api/people', { kind: 'DIPENDENTE', status: 'ATTIVO', last_name: 'Futuri', first_name: 'Ada', email: 'ada.futuri@example.org', site_id: futura }), 'persona').id;
+    await db.query(`INSERT INTO contracts.employments (resource_id, start_date, ral, work_site_id, contract_type) VALUES ($1, $2, 30000, NULL, 'TIND')`, [pid, `${anno}-01-01`]);
+    await db.query('UPDATE public.people SET site_id = $2 WHERE id = $1', [pid, futura]);
+    const dopo = await leggi();
+    assert.equal(dopo.tot, prima, 'la persona di una sede non ancora attiva non costa');
+    assert.ok(!dopo.d.colonne.some((c) => c.sede.id === futura));
+    assert.ok(dopo.d.avvisi.some((a) => /Sede Futura/.test(a)), JSON.stringify(dopo.d.avvisi));
+    assert.equal(await stip(), stipPrima, 'né entra negli stipendi prima dell\'apertura');
+    // la stessa persona, con la sede aperta, costa: la sede di lavoro viene dall'anagrafica quando il contratto non la indica
+    await db.query(`UPDATE public.sites SET opened_at = $2 WHERE id = $1`, [futura, `${anno}-01-01`]);
+    const aperta = await leggi();
+    assert.ok(aperta.tot > prima); assert.ok(aperta.d.colonne.find((c) => c.sede.id === futura).voci.personale.importo > 0, 'sulla sede, non tra i centrali');
   });
 });

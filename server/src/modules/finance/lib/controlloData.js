@@ -56,6 +56,18 @@ export async function sediDelConto(p, imp) {
   return { sedi: all.filter((s) => !centraliIds.has(s.id)), centrali: centraliTutte.map((s) => ({ id: s.id, code: s.code, name: s.name, kind: s.kind })), tutte: all, lab };
 }
 
+/**
+ * v0.99.91 · Sedi non ancora attive alla data indicata (o attive solo da una certa data in poi): Map(site_id → { dal, mai, name }).
+ * Regola del CEO (19/12/2026), valida per tutta la Suite: una sede conta per costi, ricavi e personale solo da quando è attiva.
+ * "Attiva da" è la data di apertura della sede (Amministrazione > Sedi); una sede non attiva, senza apertura e senza chiusura, non è
+ * ancora partita.
+ */
+export async function apertureSedi(daIso) {
+  const rows = await many(`SELECT id, name, opened_at::text AS dal, (NOT active AND closed_at IS NULL AND opened_at IS NULL) AS mai FROM public.sites
+      WHERE kind <> 'SERVICE' AND (opened_at > $1::date OR (NOT active AND closed_at IS NULL))`, [daIso]);
+  return new Map(rows.map((r) => [r.id, { dal: r.dal, mai: r.mai || (!r.dal), name: r.name }]));
+}
+
 // ---------------------------------------------------------------- pagamenti Finance (comuni a P&L e Service)
 // Istanze autorizzate o eseguite, nel periodo per data di esecuzione (o valuta, o richiesta). Escluse quelle create dallo Scadenziario
 // (canoni e bollette sono già nelle righe dedicate) e quelle segnate "fuori dal conto economico".
@@ -310,13 +322,20 @@ export async function movimentiConto(p, imp, sedi) {
   fonti.royalty = { disponibile: roy.ok, nota: roy.nota || `Royalty di sede confermate in Cash (${imp.iva_costi === 'COSTO' ? 'totale con IVA' : 'imponibile'})` };
   for (const r of roy.rows) mov.push({ riga: 'royalty', site_id: r.site_id, importo: CE.r2(imp.iva_costi === 'COSTO' ? r.total : r.taxable), modulo: 'Cash Management', data: r.period, descrizione: `Royalty ${r.period} (imponibile ${eurTxt(r.taxable)}, IVA ${eurTxt(r.vat)})`, link: '/cash' });
 
-  // COSTI · personale dipendente (Gestione del personale): RAL × coefficiente / 12 per la parte di mese coperta dal rapporto
+  // COSTI · personale dipendente (Gestione del personale): RAL × coefficiente / 12 per la parte di mese coperta dal rapporto.
+  // v0.99.91 (CEO 19/12/2026: "avevi già tutti i dati in gestione delle risorse umane"): la sede è quella di lavoro del contratto e,
+  // se il contratto non la indica, la sede della persona in anagrafica. Nessun dato da reinserire.
   const dip = await leggi('contracts', `SELECT e.resource_id AS person_id, p.last_name, p.first_name, p.status, coalesce(e.start_date, p.hired_at)::text AS inizio,
-        least(e.end_date, p.terminated_at)::text AS fine, e.ral, e.ral_steps, e.cost_coefficient, e.work_site_id, e.contract_type, e.job_title
+        least(e.end_date, p.terminated_at)::text AS fine, e.ral, e.ral_steps, e.cost_coefficient, coalesce(e.work_site_id, p.site_id) AS work_site_id, e.contract_type, e.job_title
       FROM employments e JOIN public.people p ON p.id = e.resource_id WHERE p.status <> 'CANDIDATO'`);
   fonti.personale = { disponibile: dip.ok, nota: dip.nota || `Dipendenti con contratto in Gestione del personale: RAL vigente × coefficiente oneri ${String(imp.coefficiente).replace('.', ',')} (impostazione; quello del contratto se HR l'ha indicato) / 12, per i giorni coperti; senza sede di lavoro o con sede centrale tra i costi centrali` };
-  for (const e of dip.rows) {
-    if (!e.inizio && e.status !== 'ATTIVO') continue;
+  const aperture = await apertureSedi(p.da);
+  for (const e0 of dip.rows) {
+    if (!e0.inizio && e0.status !== 'ATTIVO') continue;
+    // la persona di una sede non ancora attiva costa dal giorno in cui la sede parte
+    const ap = e0.work_site_id == null ? null : aperture.get(e0.work_site_id);
+    if (ap && (ap.mai || !ap.dal)) continue;
+    const e = ap ? { ...e0, inizio: CE.dopo(e0.inizio, ap.dal) } : e0;
     let tot = 0, cop = 0, ral = null, coef = null;
     for (const mk of p.mesi) { const c = CE.costoDipendenteMese(e, mk, imp.coefficiente); tot += c.importo; cop += c.copertura; if (c.ral != null) { ral = c.ral; coef = c.coefficiente; } }
     if (!cop) continue;
@@ -358,8 +377,11 @@ export async function movimentiConto(p, imp, sedi) {
     }
   }
   if (!rend.ok) note.push(`Rendiconti di Room non letti: ${rend.nota}`);
-  for (const x of lp.rows) {
-    if (!x.inizio && x.status !== 'ATTIVO') continue;
+  for (const x0 of lp.rows) {
+    if (!x0.inizio && x0.status !== 'ATTIVO') continue;
+    const apx = x0.site_id == null ? null : aperture.get(x0.site_id);
+    if (apx && (apx.mai || !apx.dal)) continue;
+    const x = apx ? { ...x0, inizio: CE.dopo(x0.inizio, apx.dal) } : x0;
     const coperti = conRendiconto.get(x.person_id);
     const cop = p.mesi.filter((mk) => !(coperti && coperti.has(mk))).reduce((s, mk) => s + CE.copertura(x.inizio, x.fine, mk), 0);
     if (!cop) continue;
@@ -384,7 +406,11 @@ export async function movimentiConto(p, imp, sedi) {
     const site = r.site_id || (r.org_id && lab ? lab.id : null);
     mov.push({ riga: 'pagamenti', site_id: site, importo: CE.r2(r.amount), modulo: 'Finance Management', data: r.data, descrizione: `${r.protocol || `Istanza n. ${r.id}`} · ${r.beneficiary_name} · ${r.purpose}${!r.site_id && r.org_id ? ' (cliente: al Laboratorio)' : ''}${!r.site_id && !r.org_id && r.cost_center ? ` (centro di costo "${r.cost_center}" non abbinato)` : ''}`, link: `/finance/istanze/${r.id}` });
   }
-  return { movimenti: mov, fonti, note, service };
+  // v0.99.91: ciò che è datato prima dell'apertura di una sede esce dal conto (né sulla sede né tra i costi centrali)
+  const att = CE.soloSediAttive(mov, aperture, p.a);
+  if (att.esclusi.n) note.push(`Sedi non ancora attive (${[...att.esclusi.sedi].map((id) => { const a = aperture.get(id); return `${a.name}${a.dal ? ` dal ${a.dal.split('-').reverse().join('/')}` : ''}`; }).join(', ')}): ${att.esclusi.n} righe per ${eurTxt(att.esclusi.importo)} datate prima dell'apertura non sono nel conto.`);
+  fonti.sedi_non_attive = { disponibile: true, sedi: [...aperture.entries()].map(([id, a]) => ({ id, name: a.name, dal: a.dal })), esclusi: { n: att.esclusi.n, importo: att.esclusi.importo } };
+  return { movimenti: att.movimenti, fonti, note, service };
 }
 
 /** Conto economico completo del periodo con il confronto dello stesso periodo dell'anno precedente. siteId: filtro sulla colonna. */
@@ -399,6 +425,8 @@ export async function contoEconomico(p, { siteId = null, personale = 'TOTALE' } 
     if (personale === 'NASCOSTO') fonti.personale = { disponibile: false, riservato: true, nota: 'Il costo del personale è riservato a CEO e CFO: in questo prospetto i costi e i margini sono prima del personale.' };
     else if (fonti.personale) fonti.personale = { ...fonti.personale, senza_sede: senzaSede, nota: `${fonti.personale.nota || ''} Totale per sede, senza dettaglio per persona.${senzaSede ? ` ${senzaSede} dipendenti non hanno una sede di lavoro: il loro costo è tra i costi centrali.` : ''}`.trim() };
     const conto = CE.componiConto({ sedi: sedi.sedi.map((s) => ({ id: s.id, code: s.code, name: s.name, kind: s.kind })), centrali: sedi.centrali, movimenti, fonti });
+    const nonAttive = fonti.sedi_non_attive;
+    if (nonAttive?.sedi.length) conto.avvisi.push(`Sedi non ancora attive, fuori dal conto fino all'apertura: ${nonAttive.sedi.map((x) => `${x.name}${x.dal ? ` (dal ${x.dal.split('-').reverse().join('/')})` : ' (data di apertura da indicare)'}`).join(', ')}.${nonAttive.esclusi.n ? ` Righe escluse perché datate prima dell'apertura: ${nonAttive.esclusi.n}, per ${eurTxt(nonAttive.esclusi.importo)}.` : ''} Il personale di queste sedi conta dal giorno dell'apertura.`);
     return { conto, fonti, sedi, service };
   };
   const cur = await calcola(p);
