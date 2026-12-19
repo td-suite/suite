@@ -533,6 +533,8 @@ async function buildRendiconto(profId, m) {
   const conFiscale = applicaFiscaleContratto(prof, await fiscaleContratto(prof.id));
   return { prof, pres, calc: calcolaRendiconto(conFiscale, pres, await sediMap()) };
 }
+/** v0.99.92 · Il calcolo del rendiconto di una persona per un mese, senza salvarlo: lo legge il conto economico di Finance. */
+export async function calcoloRendiconto(profId, m) { return (await buildRendiconto(profId, m)).calc; }
 /** Dopo una modifica dei dati fiscali sul contratto: ricalcola i rendiconti ancora aperti della persona. Ritorna quanti. */
 export async function ricalcolaRendicontiAperti(personId, userId = null) {
   const aperti = await many('SELECT id FROM rendiconti WHERE prof_id=$1 AND stato = ANY($2::text[])', [personId, REND_APERTI]);

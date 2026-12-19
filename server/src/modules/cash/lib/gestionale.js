@@ -59,6 +59,9 @@ export const PAG_ANALITICO = { 1: ['cash', 'Contante'], 2: ['pos', 'POS/Carte'],
 // stampa all'altra (P.No. e Var una o due volte, con o senza Coge), quindi la riga non si legge più con un numero fisso di colonne.
 // Si prende la serie di numeri che chiude la riga e la si legge da sinistra, nell'ordine dell'intestazione: Pag. è il primo,
 // Bol/Eff. il settimo, Tot.Doc. l'undicesimo. Controllo: imponibile + imposta = totale del documento.
+export const bolloValido = (b, tot) => Number.isFinite(b) && (b === 0 || (b > 0 && b <= 8 && Number.isInteger(b / 2) && b < Math.abs(tot)));
+/** I bolli di una giornata non superano mai una piccola parte dell'incasso (2 euro per documento sopra 77,47 euro). */
+export const bolliPlausibili = (bolli, totale) => bolli == null || (Number(bolli) >= 0 && Number(bolli) <= 0.05 * Math.abs(Number(totale) || 0) + 2);
 const NUM_ANALITICO = /^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/;
 const TESTA_ANALITICO = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d+)\s+(.*)$/;
 export function rigaAnalitico(l) {
@@ -73,7 +76,9 @@ export function rigaAnalitico(l) {
     const pag = serie[o], caus = serie[o + 1], tot = serie[o + 10];
     if (!Number.isInteger(pag) || !Number.isInteger(caus) || pag < 0 || pag > 99) continue;
     if (Math.abs(serie[o + 8] + serie[o + 9] - tot) > 0.005) continue;
-    return { numero: m[4], pag, tot, bollo: serie[o + 6] };
+    // v0.99.92: il bollo di un documento è 0 o un multiplo di 2 euro, sempre molto più piccolo del totale. Un valore diverso vuol dire
+    // che in questa stampa la colonna Bol/Eff. non è la settima: il bollo resta non letto (null), mai un numero sbagliato.
+    return { numero: m[4], pag, tot, bollo: bolloValido(serie[o + 6], tot) ? serie[o + 6] : null };
   }
   return null;
 }
@@ -89,11 +94,12 @@ function parseAnalitico(lines, text) {
     const { pag, tot, bollo } = m;
     out.docs.push({ n: m.numero, pag, tot, bollo });   // v0.99.82: solo numero, codice di pagamento e importi, mai il nome
     const [kind, label] = PAG_ANALITICO[pag] || ['other', `Pag. ${pag} (non previsto)`];
-    out[kind] = r2(out[kind] + tot); out.total = r2(out.total + tot); out.stamps = r2(out.stamps + bollo); out.documents++;
+    out[kind] = r2(out[kind] + tot); out.total = r2(out.total + tot); out.stamps = r2(out.stamps + (bollo || 0)); out.documents++;
     const k = per.get(pag) || { label: `${label} · Pag. ${pag}`, kind, amount: 0, n: 0 };
     k.amount = r2(k.amount + tot); k.n++; per.set(pag, k);
   }
   if (!out.documents) return null;
+  if (out.docs.some((d) => d.bollo == null) || !bolliPlausibili(out.stamps, out.total)) { out.stamps = null; out.bolli_non_letti = true; }
   out.modes = [...per.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   for (const k of ['cash', 'pos', 'transfer', 'total']) out.lines[k] = 'Riepilogo di analitico fatturazione, colonna Pag.';
   // riscontro con la riga dei totali del tabulato: numero dei documenti e totale
@@ -143,6 +149,7 @@ export function extractCashFigures(text) {
   // v0.99.66: bolli della giornata (riga "Totale bolli"), esclusi dalla base delle royalty di sede
   const bolli = lines.find((l) => /^totale\s+bolli/i.test(l));
   out.stamps = bolli ? lastAmount(bolli) : null;
+  if (!bolliPlausibili(out.stamps, out.total)) { out.stamps = null; out.bolli_non_letti = true; }
   const dal = String(text || '').match(/\bdal\s+(\d{2})[/.-](\d{2})[/.-](\d{4})/i) || String(text || '').match(/\b(\d{2})[/.-](\d{2})[/.-](\d{4})\b/);
   if (dal) out.date = `${dal[3]}-${dal[2]}-${dal[1]}`;
   const al = String(text || '').match(/\bal\s+(\d{2})[/.-](\d{2})[/.-](\d{4})/i);
@@ -165,7 +172,7 @@ export function nettoAnalitico(x, gia) {
   for (const d of x.docs) {
     if (gia.has(String(d.n))) continue;
     const [kind, label] = PAG_ANALITICO[d.pag] || ['other', `Pag. ${d.pag} (non previsto)`];
-    out[kind] = r2(out[kind] + d.tot); out.total = r2(out.total + d.tot); out.stamps = r2(out.stamps + d.bollo); out.documents++;
+    out[kind] = r2(out[kind] + d.tot); out.total = r2(out.total + d.tot); out.stamps = r2(out.stamps + (d.bollo || 0)); out.documents++;
     const k = per.get(d.pag) || { label: `${label} · Pag. ${d.pag}`, kind, amount: 0, n: 0 };
     k.amount = r2(k.amount + d.tot); k.n++; per.set(d.pag, k);
   }
@@ -174,8 +181,9 @@ export function nettoAnalitico(x, gia) {
   for (const d of diversi) out.warnings.push(`Il documento ${d.n} è nella chiusura precedente con un importo diverso (${Number(gia.get(String(d.n)).tot).toFixed(2).replace('.', ',')} contro ${d.tot.toFixed(2).replace('.', ',')} euro)`);
   if (x.other && !out.other) out.warnings = out.warnings.filter((w) => !/codice di pagamento non previsto/.test(w));
   const chi = new Map(); for (const d of tolti) { const g = gia.get(String(d.n)); const k = g.report_id; const c = chi.get(k) || { report_id: k, operatore: g.operatore || null, documenti: 0, totale: 0 }; c.documenti++; c.totale = r2(c.totale + d.tot); chi.set(k, c); }
+  if (x.stamps == null || out.docs?.some?.((d) => d.bollo == null)) out.stamps = null;
   out.giornata = { documenti: x.documents, totale: x.total, bolli: x.stamps };
-  out.tolti = { documenti: tolti.length, totale: r2(tolti.reduce((t, d) => t + d.tot, 0)), bolli: r2(tolti.reduce((t, d) => t + d.bollo, 0)), numeri: tolti.map((d) => String(d.n)), da: [...chi.values()] };
+  out.tolti = { documenti: tolti.length, totale: r2(tolti.reduce((t, d) => t + d.tot, 0)), bolli: r2(tolti.reduce((t, d) => t + (d.bollo || 0), 0)), numeri: tolti.map((d) => String(d.n)), da: [...chi.values()] };
   out.confidence = out.warnings.length ? 0.5 : 1;
   return out;
 }

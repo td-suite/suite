@@ -50,9 +50,12 @@ export async function sediDelConto(p, imp) {
   const all = await many(`SELECT id, code, name, short_name, kind, active, closed_at::text AS closed_at, opened_at::text AS opened_at, tenure, rent_amount, rent_period, rent_vat, rent_vat_rate, lease_start::text AS lease_start, sort_order
       FROM public.sites WHERE kind <> 'SERVICE' AND (active OR closed_at >= $1::date) AND (opened_at IS NULL OR opened_at <= $2::date)
      ORDER BY sort_order NULLS LAST, name`, [p.da, p.a]);
-  const centraliIds = imp.sedi_centrali.length ? new Set(imp.sedi_centrali) : new Set(all.filter((s) => s.kind === 'HEADQUARTER').map((s) => s.id));
-  const centraliTutte = imp.sedi_centrali.length ? await many('SELECT id, code, name, kind FROM public.sites WHERE id = ANY($1::int[]) ORDER BY name', [imp.sedi_centrali]) : all.filter((s) => centraliIds.has(s.id));
   const lab = await getLaboratorio().catch(() => null);
+  // v0.99.92: il Laboratorio produce i ricavi del Service, quindi è sempre una sede del conto e mai una sede centrale, anche se le
+  // Impostazioni lo elencano tra le centrali (in produzione il 19/12/2026 i suoi 195.993 euro di ricavi restavano "non attribuiti")
+  const scelte = imp.sedi_centrali.filter((id) => !lab || Number(id) !== Number(lab.id));
+  const centraliIds = scelte.length ? new Set(scelte) : new Set(all.filter((s) => s.kind === 'HEADQUARTER').map((s) => s.id));
+  const centraliTutte = scelte.length ? await many('SELECT id, code, name, kind FROM public.sites WHERE id = ANY($1::int[]) ORDER BY name', [scelte]) : all.filter((s) => centraliIds.has(s.id));
   return { sedi: all.filter((s) => !centraliIds.has(s.id)), centrali: centraliTutte.map((s) => ({ id: s.id, code: s.code, name: s.name, kind: s.kind })), tutte: all, lab };
 }
 
@@ -362,11 +365,26 @@ export async function movimentiConto(p, imp, sedi) {
   const lp = await leggi('contracts', `SELECT l.resource_id AS person_id, p.last_name, p.first_name, p.status, p.site_id, l.discipline, l.fees, l.est_monthly_cost, l.auto_renew,
         coalesce(l.start_date, p.hired_at)::text AS inizio, (CASE WHEN l.auto_renew THEN p.terminated_at ELSE least(l.end_date, p.terminated_at) END)::text AS fine
       FROM lp_contracts l JOIN public.people p ON p.id = l.resource_id WHERE p.status <> 'CANDIDATO'`);
-  fonti.lp = { disponibile: lp.ok, nota: lp.nota || 'Rendiconti di Room approvati o inviati (compenso più cassa previdenziale, sulle sedi in cui è maturato): sono il costo effettivo del mese. Nei mesi senza rendiconto approvato: incarichi di Gestione del personale sulla sede della persona, compensi fissi mensili del tariffario; compensi orari, a prestazione o variabili "da indicare"' };
+  fonti.lp = { disponibile: lp.ok, nota: lp.nota || 'Dove il rendiconto non è ancora approvato vale la stima di Room dalle presenze confermate (rendiconto in bozza o da approvare, o lo stesso calcolo senza rendiconto), segnata come stima. Rendiconti di Room approvati o inviati (compenso più cassa previdenziale, sulle sedi in cui è maturato): sono il costo effettivo del mese. Nei mesi senza rendiconto approvato: incarichi di Gestione del personale sulla sede della persona, compensi fissi mensili del tariffario; compensi orari, a prestazione o variabili "da indicare"' };
   // v0.99.74 (CEO 13/12/2026): il rendiconto di Room APPROVATO o INVIATO è il costo effettivo del mese e sostituisce, per quella persona
   // e quel mese, la stima dal tariffario (compresa la riga "da indicare"). Va sulle sedi in cui il compenso è maturato.
   const rend = await leggi('room', `SELECT r.id, r.prof_id, r.mese, r.stato, r.ore, r.importo, r.dettaglio, p.last_name, p.first_name, p.site_id
       FROM rendiconti r JOIN public.people p ON p.id = r.prof_id WHERE r.stato IN ('APPROVATO','INVIATO') AND r.mese = ANY($1::text[])`, [p.mesi]);
+  // v0.99.92 (CEO 19/12/2026: "i professionisti impegnati nelle sedi li conosci molto bene sia da risorse umane che da room"): dove il
+  // rendiconto non è ancora approvato, il costo del mese è quello che Room calcola dalle presenze confermate con il tariffario
+  // (rendiconto in bozza o da approvare; senza rendiconto, lo stesso calcolo fatto al momento). È una stima, segnata come tale.
+  const aperti = await leggi('room', `SELECT r.id, r.prof_id, r.mese, r.stato, r.ore, r.importo, r.dettaglio, p.last_name, p.first_name, p.site_id
+      FROM rendiconti r JOIN public.people p ON p.id = r.prof_id WHERE r.stato IN ('BOZZA','DA_APPROVARE','RESPINTO') AND r.mese = ANY($1::text[])`, [p.mesi]);
+  const conPresenze = await leggi('room', `SELECT pr.prof_id, to_char(pr.data, 'YYYY-MM') AS mese, p.last_name, p.first_name, p.site_id FROM presenze pr JOIN public.people p ON p.id = pr.prof_id
+      WHERE pr.stato = 'CONFERMATA' AND to_char(pr.data, 'YYYY-MM') = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM rendiconti r WHERE r.prof_id = pr.prof_id AND r.mese = to_char(pr.data, 'YYYY-MM')) GROUP BY 1, 2, 3, 4, 5`, [p.mesi]);
+  const stime = aperti.rows.map((r) => ({ ...r, come: `rendiconto ${r.stato === 'DA_APPROVARE' ? 'da approvare' : r.stato === 'RESPINTO' ? 'respinto, da correggere' : 'in bozza'}` }));
+  if (conPresenze.rows.length) {
+    const { calcoloRendiconto } = await import('../../room/routes/personale.js');
+    for (const x of conPresenze.rows) {
+      try { const calc = await calcoloRendiconto(x.prof_id, x.mese); stime.push({ ...x, id: null, stato: 'PRESENZE', ore: calc.ore, importo: calc.oneri?.imponibile ?? calc.importo, dettaglio: calc, come: 'presenze confermate, rendiconto non ancora generato' }); }
+      catch (e) { note.push(`Room: presenze di ${x.mese} non valorizzate (${e.message})`); }
+    }
+  }
   const conRendiconto = new Map();   // person_id → Set dei mesi coperti da un rendiconto approvato
   for (const r of rend.rows) {
     (conRendiconto.get(r.prof_id) || conRendiconto.set(r.prof_id, new Set()).get(r.prof_id)).add(r.mese);
@@ -375,6 +393,13 @@ export async function movimentiConto(p, imp, sedi) {
       mov.push({ riga: 'lp', site_id: q.site_id ?? r.site_id, importo: q.importo, modulo: 'Room Planning · Rendiconti', data: r.mese, rendiconto_id: r.id,
         descrizione: `${r.last_name} ${r.first_name} · rendiconto ${r.mese.slice(5)}/${r.mese.slice(0, 4)} ${r.stato === 'INVIATO' ? 'approvato e inviato' : 'approvato'}${q.ore != null ? ` · ${String(q.ore).replace('.', ',')} ore` : ''}: compenso ${eurTxt(c.compenso)}${c.cassa ? ` + cassa ${eurTxt(c.cassa)}` : ''}${imp.iva_costi === 'COSTO' && c.iva ? ` + IVA ${eurTxt(c.iva)}` : ''}${c.quote.length > 1 ? ' (quota della sede)' : ''}`, link: '/room/personale/rendiconti' });
     }
+  }
+  for (const r of stime) {
+    const c = CE.costoRendiconto(r.dettaglio, r.importo, imp.iva_costi);
+    if (!(c.costo > 0)) continue;   // tariffa mancante o nessuna ora: resta la riga "da indicare" del tariffario
+    (conRendiconto.get(r.prof_id) || conRendiconto.set(r.prof_id, new Set()).get(r.prof_id)).add(r.mese);
+    for (const q of c.quote) mov.push({ riga: 'lp', site_id: q.site_id ?? r.site_id, importo: q.importo, modulo: 'Room Planning · Presenze', data: r.mese, stima: true,
+      descrizione: `${r.last_name} ${r.first_name} · ${r.mese.slice(5)}/${r.mese.slice(0, 4)} · ${r.come}${q.ore != null ? ` · ${String(q.ore).replace('.', ',')} ore` : ''}`, link: '/room' });
   }
   if (!rend.ok) note.push(`Rendiconti di Room non letti: ${rend.nota}`);
   for (const x0 of lp.rows) {

@@ -73,9 +73,10 @@ describe('conto economico con Cash e rendiconti di Room (integrazione)', { skip:
     assert.match(d.fonti.ricavi_cash.nota, /Sedi nel periodo: 1/);
     assert.ok(d.righe.some((r) => r.key === 'ricavi_cash' && r.gruppo === 'RICAVI'));
   });
-  test('ottobre: il rendiconto in bozza non è un costo', async () => {
+  test('ottobre: il rendiconto in bozza è il costo stimato del mese, segnato come stima (v0.99.92)', async () => {
     const d = must(await O.get(`/api/finance/controllo/conto-economico?anno=2026&mese=10&site_id=${sede}`), 'conto');
-    assert.equal(d.colonne[0].voci.lp.importo, 0); assert.equal(d.colonne[0].voci.ricavi_cash.importo, 0);
+    assert.equal(d.colonne[0].voci.lp.importo, 250); assert.equal(d.colonne[0].voci.lp.righe[0].stima, true); assert.match(d.colonne[0].voci.lp.righe[0].descrizione, /in bozza/);
+    assert.equal(d.colonne[0].voci.ricavi_cash.importo, 0);
   });
   test('la sede senza rendiconti di cassa non ha ricavi da Cash; export XLSX e PDF riescono', async () => {
     const d = must(await O.get(`/api/finance/controllo/conto-economico?anno=2026&mese=11&site_id=${altra}`), 'conto');

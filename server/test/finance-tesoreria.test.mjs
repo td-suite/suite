@@ -56,6 +56,12 @@ describe('tesoreria (puro)', () => {
     assert.deepEqual(r.movimenti.map((m) => m.importo), [30, 20, 5, 4]); assert.equal(r.esclusi.n, 4); assert.equal(r.esclusi.importo, 162);
     assert.equal(CE.dopo('2026-04-01', '2027-02-01'), '2027-02-01'); assert.equal(CE.dopo(null, '2027-02-01'), '2027-02-01');
   });
+  test('bolli della cassa: un valore impossibile resta non letto, mai un numero sbagliato', async () => {
+    const G = await import('../src/modules/cash/lib/gestionale.js');
+    assert.ok(G.bolloValido(0, 190)); assert.ok(G.bolloValido(2, 190)); assert.ok(!G.bolloValido(190, 190), 'il bollo non è mai il totale'); assert.ok(!G.bolloValido(22, 100));
+    assert.ok(G.bolliPlausibili(26, 1000)); assert.ok(G.bolliPlausibili(null, 500)); assert.ok(!G.bolliPlausibili(190, 190));
+    assert.equal(G.extractCashFigures('Totale incassato 190,00\nTotale bolli 190,00').stamps, null);
+  });
   test('budget del periodo: dodicesimi e scostamenti', () => {
     const b = CE.budgetPeriodo({ ricavi: 120000, costi: 60000 }, 3, { ricavi: 33000, costi: 12000 });
     assert.equal(b.ricavi, 30000); assert.equal(b.costi, 15000); assert.equal(b.margine, 15000); assert.equal(b.scost_ricavi, 3000); assert.equal(b.scost_margine, 6000); assert.equal(b.pct_ricavi, 110);
