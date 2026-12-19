@@ -307,7 +307,7 @@ function Referenti({ a, onChange }) {
         {a.contatti.length ? <table className="t"><tbody>{a.contatti.map((c) => <tr key={c.id}>
           <td><div className="strong">{c.nome}{c.principale ? <Badge tone="teal">principale</Badge> : null}</div><div className="small muted">{[c.ruolo, c.person_id ? 'in Persone' : null, c.fonte === 'DB_OPPORTUNITA' ? 'dal DB Opportunità' : c.fonte === 'EMAIL' ? 'da email' : c.fonte === 'RUBRICA_OUTLOOK' ? 'da Outlook' : c.fonte === 'RUBRICA_GMAIL' ? 'da Gmail' : null].filter(Boolean).join(' · ')}</div></td>
           <td className="small">{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : '–'}<div>{c.telefono || ''}</div></td>
-          <td style={{ width: 1, whiteSpace: 'nowrap' }}>{a.puo_modificare && <><button className="btn sm ghost" onClick={() => setM({ ...c })}><Icon name="edit" /></button> <button className="iconbtn" onClick={async () => { await api.del(`/hub/contatti/${c.id}`); onChange(); }}><Icon name="trash" /></button></>}</td>
+          <td style={{ width: 1, whiteSpace: 'nowrap' }}>{a.puo_modificare && <div className="azioni-riga"><button className="btn sm ghost" title="Modifica" aria-label="Modifica" onClick={() => setM({ ...c })}><Icon name="edit" /></button><button className="iconbtn" title="Elimina" aria-label="Elimina" onClick={async () => { await api.del(`/hub/contatti/${c.id}`); onChange(); }}><Icon name="trash" /></button></div>}</td>
         </tr>)}</tbody></table> : <Empty>Nessun referente: aggiungilo per registrare con chi parli e per abbinare le email in arrivo.</Empty>}
       </Card>
       <Card title="Persone della Legal entity (anagrafica Suite)" flush>

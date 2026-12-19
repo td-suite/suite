@@ -7,6 +7,12 @@ import http from 'node:http';
 
 const SALTA = !process.env.DATABASE_URL_TEST;
 
+test('email automatiche: newsletter, ricevute e notifiche non sono posta da assegnare; gli indirizzi di persone sì', async () => {
+  const { mittenteAutomatico } = await import('../src/modules/business/lib/caselle.js');
+  for (const e of ['no-reply@email.shopify.com', 'receipts@stripe.com', 'hello@render.com', 'newsletter@fornitore.it', 'noreply@clinica.it', 'notifications@github.com', 'promo@mail.azienda.com']) assert.equal(mittenteAutomatico(e), true, e);
+  for (const e of ['mario.rossi@clinicaprova.it', 'info@laboratoriox.it', 'amministrazione@rsa.it', 'direzione@kosgroup.com', 'team@studiomedico.it', '', null]) assert.equal(mittenteAutomatico(e), false, String(e));
+});
+
 describe('Business Hub 0.99.85: regole pure', () => {
   test('offerte in attesa: fasi 4 e 5 ferme da almeno 7 giorni, le più vecchie prima; mai i clienti attivi', async () => {
     const C = await import('../src/modules/business/routes/crm.js');

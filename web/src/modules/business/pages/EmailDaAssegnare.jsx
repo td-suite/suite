@@ -15,6 +15,9 @@ export default function EmailDaAssegnare({ linea: fissa = null }) {
   const q0 = useApi('/hub/email/da-assegnare');
   const q = { ...q0, data: q0.data ? q0.data.filter((e) => e.linea === linea) : q0.data };
   const inv = useApi(`/hub/invii?linea=${linea}`);
+  const aut0 = useApi('/hub/email/automatiche');
+  const aut = (aut0.data || []).filter((e) => e.linea === linea);
+  const ripristina = async (e) => { try { await api.post(`/hub/email/${e.id}/ripristina`, {}); q0.reload(); aut0.reload(); } catch (x) { toast(x.message, 'err'); } };
   const acc0 = useApi('/hub/accounts');
   const acc = { ...acc0, data: acc0.data ? { ...acc0.data, righe: (acc0.data.righe || []).filter((a) => a.linea === linea) } : acc0.data };
   const [m, setM] = useState(null);
@@ -42,6 +45,11 @@ export default function EmailDaAssegnare({ linea: fissa = null }) {
             <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => setM({ e, modo: 'esistente', account_id: '', cerca: '', nome: e.from_name || '', city: '', referente: true })}>Assegna</button> <button className="btn sm ghost" onClick={async () => { await api.post(`/hub/email/${e.id}/ignora`); q.reload(); }}>Ignora</button></td>
           </tr>)}</tbody></table> : <Empty>Nessuna email da assegnare</Empty>}
       </Card>
+      {aut.length > 0 && <details className="card mt" data-testid="email-automatiche"><summary style={{ padding: '12px 18px', cursor: 'pointer', fontWeight: 650 }}>Messaggi automatici messi da parte ({aut.length}) <span className="small muted" style={{ fontWeight: 400 }}>newsletter, ricevute e notifiche: non contano tra le email da assegnare</span></summary>
+        <div className="table-wrap" style={{ maxHeight: 320 }}><table className="t"><thead><tr><th>Ricevuta</th><th>Mittente</th><th>Oggetto</th><th /></tr></thead><tbody>
+          {aut.map((e) => <tr key={e.id}><td className="small">{itDateTime(e.received_at)}</td><td><div className="strong">{e.from_name || ''}</div><div className="small">{e.from_email}</div></td><td>{e.subject || '(senza oggetto)'}</td>
+            <td style={{ width: 1, whiteSpace: 'nowrap' }}><button className="btn sm ghost" onClick={() => ripristina(e)}>Riporta tra quelle da assegnare</button></td></tr>)}
+        </tbody></table></div></details>}
       <Card title="Registro invii (email partite dal Business Hub)" className="mt" flush>
         {(inv.data || []).length ? <div className="table-wrap" style={{ maxHeight: 420 }}><table className="t"><thead><tr><th>Data</th><th>Account</th><th>Mittente</th><th>Destinatari</th><th>Oggetto</th><th>Esito</th></tr></thead><tbody>
           {inv.data.map((x) => <tr key={x.id} className="click" onClick={() => { window.location.href = `/business/account/${x.account_id}`; }}><td className="small">{itDateTime(x.at)}</td><td className="strong">{x.org_name}</td><td className="small">{x.email_from}</td><td className="small">{x.email_to}{x.email_cc ? <div className="muted">cc {x.email_cc}</div> : null}</td><td className="small">{x.sottotipo && SOTTOTIPO[x.sottotipo] ? <><Badge tone="silk">{SOTTOTIPO[x.sottotipo]}</Badge> </> : null}{x.oggetto}{x.n_allegati ? ` · ${x.n_allegati} allegati` : ''}</td><td><Badge tone={EMAIL_STATO[x.email_stato]?.tone}>{EMAIL_STATO[x.email_stato]?.label || x.email_stato}</Badge>{x.email_errore ? <div className="small red">{x.email_errore}</div> : null}</td></tr>)}

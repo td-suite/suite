@@ -78,6 +78,18 @@ async function registraArrivo(m, accountId, userId = null) {
   return act.id;
 }
 
+// v0.99.89 (CEO, 19/12/2026: "26 mail da assegnare: non vero!") · newsletter, ricevute e notifiche di piattaforme non sono posta commerciale:
+// un mittente automatico senza account riconosciuto non entra tra le email da assegnare, resta tra i messaggi automatici (ripristinabile).
+const LOCALI_AUTOMATICI = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer(-daemon)?|postmaster|bounces?|newsletter|news|notifications?|notify|alerts?|receipts?|billing|invoices?|updates?|marketing|promo|digest|automated)([+\-_.].*)?$/;
+const DOMINI_AUTOMATICI = /(^|\.)(e?mail|em|e|news|newsletter|mailer|notifications?|notify|mktg|marketing|bounce|send|sendgrid|amazonses|mailchimp|mcsv|mailgun|sparkpostmail|hubspotemail)\.[^@]+$|(^|\.)(stripe\.com|render\.com|shopify\.com|sendgrid\.net|amazonses\.com|mailchimp\.com|mailgun\.org|linkedin\.com|facebookmail\.com|accounts\.google\.com|github\.com|canva\.com|paypal\.(com|it))$/;
+export const COME_AUTOMATICO = 'mittente automatico (newsletter, ricevute, notifiche)';
+/** Pura: true se l'indirizzo è di un mittente automatico (no-reply, newsletter, piattaforme di invio, ricevute). */
+export function mittenteAutomatico(email) {
+  const [locale, dominio] = String(email || '').trim().toLowerCase().split('@');
+  if (!locale || !dominio) return false;
+  return LOCALI_AUTOMATICI.test(locale) || DOMINI_AUTOMATICI.test(dominio);
+}
+
 /** Ingest di un messaggio (lettura Graph o simulazione di collaudo). files: [{ filename, mime, buffer }] */
 export async function ingestEmail({ linea, casella: address, graphId, messageId = null, receivedAt = null, fromEmail, fromName = null, subject = '', preview = '', files = [], simulato = false }) {
   if (await one('SELECT 1 FROM email_in WHERE graph_id=$1', [graphId])) return { duplicato: true };
@@ -87,9 +99,11 @@ export async function ingestEmail({ linea, casella: address, graphId, messageId 
   const rif = rifDaOggetto(subject);
   const perRif = rif ? await one(`SELECT id FROM accounts WHERE b2b_token LIKE $1 || '%'`, [rif]) : null;
   const m = perRif ? { account_id: perRif.id, come: 'riferimento della proposta nell\'oggetto' } : abbinaEmail(from, await vociAbbinamento(), linea);
+  const automatico = !m.account_id && mittenteAutomatico(from);
+  if (automatico) m.come = COME_AUTOMATICO;
   const row = await one(`INSERT INTO email_in (linea, casella, graph_id, message_id, received_at, from_email, from_name, subject, preview, n_allegati, stato, come, account_id, simulato)
-    VALUES ($1,$2,$3,$4,coalesce($5, now()),$6,$7,$8,$9,$10,'DA_ASSEGNARE',$11,NULL,$12) RETURNING *`,
-  [linea, address, graphId, messageId, receivedAt, from || null, fromName ? String(fromName).slice(0, 200) : null, String(subject || '').slice(0, 500), String(preview || '').slice(0, 2000), (files || []).length, m.come, simulato]);
+    VALUES ($1,$2,$3,$4,coalesce($5, now()),$6,$7,$8,$9,$10,$13,$11,NULL,$12) RETURNING *`,
+  [linea, address, graphId, messageId, receivedAt, from || null, fromName ? String(fromName).slice(0, 200) : null, String(subject || '').slice(0, 500), String(preview || '').slice(0, 2000), (files || []).length, m.come, simulato, automatico ? 'IGNORATO' : 'DA_ASSEGNARE']);
   for (const f of files || []) {
     if (!f?.buffer?.length || f.buffer.length > MAX_ALLEGATO) continue;
     const st = await storeBuffer('hub-email', f.filename || 'allegato', f.mime || 'application/octet-stream', f.buffer);

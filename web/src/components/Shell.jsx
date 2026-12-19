@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { avviaIntestazioniFerme } from '../lib/intestazioniFerme.js';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, isAdmin, isExternal, canManageComm } from '../auth.jsx';
 import { api } from '../api.js';
@@ -109,6 +110,7 @@ function Notifications() {
   const navigate = useNavigate();
   const load = useCallback(() => api.get('/notifications', { silent: true }).then(setData).catch(() => {}), []);
   useEffect(() => { load(); const iv = setInterval(load, 90000); return () => clearInterval(iv); }, [load]);
+  useEffect(() => avviaIntestazioniFerme(), []);
   const readAll = async () => { try { await api.post('/notifications/read', { all: true }); load(); } catch (e) { toast(e, 'err'); } };
   const openOne = async (n) => {
     setOpen(false);

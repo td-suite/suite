@@ -1364,3 +1364,12 @@ html body th.th-ferma { position: relative; z-index: 6; background-color: var(--
 :root:root .backdrop > .modal .mb .row > label.f.inline, :root:root .backdrop > .modal .mb .row > label.check { flex: none; }
 :root:root .backdrop > .modal .mb .row:has(> label.f) { align-items: flex-start; gap: 14px 18px; flex-wrap: wrap; }
 :root:root .backdrop > .modal table input[type=time], :root:root .backdrop > .modal .row > input[type=time] { width: 124px; }
+
+/* v0.99.89 · intestazioni delle tabelle sempre visibili (lib/intestazioniFerme.js le tiene sotto la barra mentre il corpo scorre):
+   la regola sticky del solo CSS si spegne, altrimenti nei riquadri con altezza propria i due meccanismi si sommano. */
+table.t > thead th { position: relative !important; top: auto !important; z-index: 3; background: var(--card-2, #f6fafb); }
+table.t > thead.ferma th { box-shadow: 0 2px 0 var(--line), 0 6px 10px -6px rgba(1, 33, 44, .28); }
+/* azioni di riga affiancate e alla stessa altezza; etichetta staccata dal nome che la precede */
+.azioni-riga { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; vertical-align: middle; }
+.azioni-riga .btn, .azioni-riga .iconbtn { margin: 0 !important; }
+.strong > .badge, .strong > .pill, h1 > .badge, h2 > .badge, h3 > .badge { margin-left: 8px; vertical-align: middle; }

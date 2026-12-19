@@ -16,7 +16,7 @@ import {
   LINEE, LINEE_KEYS, FASI, faseLabel, faseEffettiva, puoAndareInFase, puoImpostareAttivo, ultimoAvanzamento, giorniDa, inStallo, spostaFase, indirizzi, emailValida,
 } from '../lib/hub.js';
 import { ncDiOrg, ordiniDiOrg, ticketDiOrg, circolariDiOrg, portaleDiOrg, contatoriFeed } from '../lib/feed.js';
-import { assegnaEmail, inviaAlCliente, casella, ccFissi } from '../lib/caselle.js';
+import { assegnaEmail, inviaAlCliente, casella, ccFissi, COME_AUTOMATICO } from '../lib/caselle.js';
 import { avanzaFase } from '../lib/flusso.js';
 
 const r = Router();
@@ -676,6 +676,15 @@ r.post('/email/:id/assegna', ah(async (req, res) => {
   }
   await audit(req, 'HUB_EMAIL_ASSEGNATA', 'account', a.id, { email_in: m.id });
   res.json({ ok: true, account_id: a.id, activity_id: actId });
+}));
+// v0.99.89 · messaggi automatici messi da parte (newsletter, ricevute, notifiche) e ripristino tra quelli da assegnare
+r.get('/email/automatiche', ah(async (_req, res) => {
+  res.json(await many(`SELECT e.id, e.linea, e.casella, e.received_at, e.from_email, e.from_name, e.subject FROM email_in e WHERE e.stato='IGNORATO' AND e.come = $1 ORDER BY e.received_at DESC LIMIT 200`, [COME_AUTOMATICO]));
+}));
+r.post('/email/:id/ripristina', ah(async (req, res) => {
+  if (!['ADMIN', 'SERVICE', 'RETAIL', 'MDL'].includes(req.user.role)) throw forbidden();
+  await q(`UPDATE email_in SET stato='DA_ASSEGNARE', come='riportata tra le email da assegnare' WHERE id=$1 AND stato='IGNORATO'`, [Number(req.params.id)]);
+  res.json({ ok: true });
 }));
 r.post('/email/:id/ignora', ah(async (req, res) => {
   if (!['ADMIN', 'SERVICE', 'RETAIL', 'MDL'].includes(req.user.role)) throw forbidden();
