@@ -330,4 +330,19 @@ describe('v0.68.5 con database e dati sintetici', { skip: SALTA }, () => {
     assert.equal((await uno(`SELECT count(*)::int AS n FROM business.accounts WHERE organization_id = $1`, [org.id])).n, 1, 'scheda nel Business Hub');
     assert.ok(!(await M.A.allineaAbbinamenti({ scrivi: true })).creati.length, 'al giro dopo non crea di nuovo');
   });
+
+  test('v0.99.95 · Dal gestionale: elenco dei clienti che lavorano e non sono attivi, con l\'account per entrarci; escluso a mano fuori', async () => {
+    const C = await import('../src/modules/business/routes/crm.js');
+    await importa('clients', [cli('PROVA', { legalName: 'Cliente di prova' })]);
+    await importa('requests', [RIC({ id: 'RQ-777', clientId: 'SER0777', date: '2026-11-05', status: 40, items: [riga('i1', 'GLU', 5)] }), RIC({ id: 'RQ-PRV', clientId: 'PROVA', date: '2026-11-05', status: 40, items: [riga('i2', 'GLU', 5)] })]);
+    await db.query(`UPDATE synclab.requests SET date = CURRENT_DATE - 3 WHERE id IN ('RQ-777','RQ-PRV')`);
+    let el = await C.senzaAccount();
+    const f = el.find((x) => x.client_code === 'SER0777'); assert.ok(f && f.account_id && !f.cliente_attivo, 'ha già l\'account, da attivare');
+    assert.ok(el.some((x) => x.client_code === 'PROVA' && !x.account_id));
+    await db.query(`INSERT INTO synclab.client_map (instance_id, client_id, fonte, perimetro_b2b) SELECT instance_id, id, 'MANUALE', FALSE FROM synclab.clients WHERE id = 'PROVA' ON CONFLICT (instance_id, client_id) DO UPDATE SET fonte='MANUALE', perimetro_b2b=FALSE`);
+    await db.query(`UPDATE business.accounts SET cliente_attivo = TRUE WHERE id = $1`, [f.account_id]);
+    el = await C.senzaAccount();
+    assert.ok(!el.some((x) => ['PROVA', 'SER0777'].includes(x.client_code)), 'escluso e attivato non sono più in elenco');
+    assert.equal((await M.A.allineaAbbinamenti({ scrivi: true })).creati.length, 0, 'un codice escluso a mano non viene creato');
+  });
 });

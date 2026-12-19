@@ -13,6 +13,7 @@ import { ah, bad, audit, todayRome } from '../lib/util.js';
 import { getSettings } from '../lib/rules.js';
 import { LINEE_KEYS, FASI, faseLabel, ultimoAvanzamento, giorniDa, inStallo } from '../lib/hub.js';
 import { loadAccount } from './hub.js';
+import { puoImpostareAttivo } from '../lib/hub.js';
 
 const r = Router();
 const n2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
@@ -112,19 +113,54 @@ r.get('/analisi', ah(async (req, res) => {
 
 // ------------------------------------------------------------------------------------------- Gestionale: clienti senza account
 /** Clienti attivi del gestionale con accettazioni negli ultimi 90 giorni e nessun account Service o Medicina del Lavoro. */
+/**
+ * v0.99.95 (CEO 19/12/2026: "non posso cliccarci o entrarci! Dove devo attivarli?"): i clienti che lavorano nel gestionale (accettazioni
+ * negli ultimi 12 mesi) e non sono ancora clienti attivi nel Business Hub: senza Legal entity, senza account, oppure con l'account non
+ * ancora attivato. Esclusi quelli tolti a mano dal perimetro (Escludi). Ogni riga porta l'account, se c'è, per poterci entrare.
+ */
 export async function senzaAccount() {
   return many(`SELECT v.client_id, v.client_code, v.legal_name, v.vat_number, v.stato_abbinamento, v.organization_id, o.name AS org_name, c.city, c.province, c.email,
-      x.accettazioni, x.ultima, x.mdl
+      x.accettazioni, x.ultima, x.prima, x.mdl, a.id AS account_id, a.linea AS account_linea, coalesce(a.cliente_attivo, FALSE) AS cliente_attivo
     FROM synclab.clients_td v
     JOIN synclab.clients c ON c.instance_id=v.instance_id AND c.id=v.client_id
-    JOIN LATERAL (SELECT count(*)::int AS accettazioni, max(r.date) AS ultima, count(*) FILTER (WHERE r.occupational_medicine)::int AS mdl FROM synclab.requests r
-                   WHERE r.instance_id=v.instance_id AND r.client_id=v.client_id AND r.disponibilita='ATTIVO' AND r.deleted_at IS NULL AND r.date >= CURRENT_DATE - 90) x ON x.accettazioni > 0
+    JOIN LATERAL (SELECT count(*)::int AS accettazioni, max(r.date) AS ultima, min(r.date) AS prima, count(*) FILTER (WHERE r.occupational_medicine)::int AS mdl FROM synclab.requests r
+                   WHERE r.instance_id=v.instance_id AND r.client_id=v.client_id AND r.disponibilita='ATTIVO' AND r.deleted_at IS NULL AND r.date >= CURRENT_DATE - 365) x ON x.accettazioni > 0
     LEFT JOIN public.organizations o ON o.id=v.organization_id
-   WHERE v.disponibilita='ATTIVO' AND coalesce(v.active, TRUE) AND (o.id IS NULL OR o.kind='CLIENTE')
-     AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.organization_id=v.organization_id AND a.linea IN ('SRV','MDL'))
+    LEFT JOIN LATERAL (SELECT a.id, a.linea, a.cliente_attivo FROM accounts a WHERE a.organization_id=v.organization_id AND a.linea IN ('SRV','MDL') ORDER BY a.cliente_attivo DESC, a.id LIMIT 1) a ON TRUE
+   WHERE v.disponibilita='ATTIVO' AND coalesce(v.active, TRUE) AND (o.id IS NULL OR o.kind='CLIENTE') AND v.perimetro_forzato IS DISTINCT FROM FALSE
+     AND NOT coalesce(a.cliente_attivo, FALSE)
    ORDER BY x.accettazioni DESC, v.legal_name LIMIT 300`).catch(() => []);
 }
-r.get('/gestionale/senza-account', ah(async (_req, res) => res.json({ righe: await senzaAccount() })));
+r.get('/gestionale/senza-account', ah(async (req, res) => res.json({ righe: await senzaAccount(), puo_attivare: puoImpostareAttivo(req.user?.role, req.suiteUser?.level) })));
+// Apre l'account di un cliente del gestionale: Legal entity e sede service dai dati del gestionale (se mancano), abbinamento, scheda.
+r.post('/gestionale/:clientId/apri', ah(async (req, res) => {
+  const c = await one(`SELECT c.instance_id, c.id AS client_id, c.client_code, c.legal_name, c.vat_number, c.fiscal_code, c.address, c.city, c.province, c.postal_code, c.phone1, c.email, c.invoice_email, c.active,
+      m.organization_id, m.site_id FROM synclab.clients c LEFT JOIN synclab.client_map m ON m.instance_id=c.instance_id AND m.client_id=c.id WHERE c.id=$1 AND c.disponibilita='ATTIVO' ORDER BY c.instance_id LIMIT 1`, [req.params.clientId]);
+  if (!c) throw bad('Cliente del gestionale non trovato');
+  if (!String(c.legal_name || '').trim() || !String(c.client_code || '').trim()) throw bad('Il cliente del gestionale non ha ragione sociale o codice');
+  let orgId = c.organization_id;
+  if (!orgId) {
+    const A = await import('../../../lib/synclab/abbinamenti.js');
+    const cr = await A.creaDaClient(c, { req, userId: req.suiteUser?.id || null });
+    orgId = cr.org.id;
+    await A.abbinaManuale({ clientId: c.client_id, organizationId: orgId, siteId: cr.site?.id || null, userId: req.suiteUser?.id || null, req, origine: 'Business Hub > Dal gestionale' });
+  }
+  const { creaScheda } = await import('../lib/schedeAnagrafica.js');
+  const sc = await creaScheda(orgId, { linea: /^MDL/i.test(c.client_code) ? 'MDL' : 'SRV', fonte: 'gestionale', userId: req.user.id });
+  await audit(req, 'HUB_DAL_GESTIONALE', 'account', sc.account_id, { client_code: c.client_code, creato: sc.creato });
+  res.json({ account_id: sc.account_id, creato: sc.creato, organization_id: orgId });
+}));
+// Toglie dall'elenco un codice del gestionale che non è un cliente (es. PROVA): fuori dal perimetro, non viene più proposto né creato.
+r.post('/gestionale/:clientId/escludi', ah(async (req, res) => {
+  if (!puoImpostareAttivo(req.user?.role, req.suiteUser?.level)) throw Object.assign(new Error('Riservato al CEO o a un Admin del modulo'), { status: 403 });
+  const c = await one(`SELECT instance_id, id, client_code FROM synclab.clients WHERE id=$1 ORDER BY instance_id LIMIT 1`, [req.params.clientId]);
+  if (!c) throw bad('Cliente del gestionale non trovato');
+  const { q: run } = await import('../../../db.js');
+  await run(`INSERT INTO synclab.client_map (instance_id, client_id, organization_id, site_id, fonte, perimetro_b2b, note, updated_by) VALUES ($1,$2,NULL,NULL,'MANUALE',FALSE,$3,$4)
+     ON CONFLICT (instance_id, client_id) DO UPDATE SET fonte='MANUALE', perimetro_b2b=FALSE, note=EXCLUDED.note, updated_by=EXCLUDED.updated_by, updated_at=now()`, [c.instance_id, c.id, 'Escluso dal Business Hub: non è un cliente', req.suiteUser?.id || null]);
+  await audit(req, 'HUB_GESTIONALE_ESCLUSO', 'synclab_client', null, { client_code: c.client_code });
+  res.json({ ok: true });
+}));
 
 // ------------------------------------------------------------------------------------------- Gestionale: scheda del cliente
 const CAMPI_ANAGRAFICA = [['vat_number', 'Partita IVA', 'vat_number'], ['address', 'Indirizzo', 'address'], ['postal_code', 'CAP', 'zip'], ['city', 'Comune', 'city'], ['province', 'Provincia', 'province'], ['phone1', 'Telefono', 'phone'], ['email', 'Email', 'email']];

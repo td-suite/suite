@@ -403,5 +403,5 @@ export function registerSynclabJobs(registerJob) {
     const A = await import('./abbinamenti.js');
     const r = await A.allineaAbbinamenti({ origine: 'job synclab:abbinamenti' });
     return { abbinati: r.abbinati.length, creati: r.creati.length, errori_creazione: r.errori_creazione.length, codici_scritti: r.codici_scritti.length, ambigui: r.ambigui.length, sede_da_scegliere: r.sede_da_scegliere.length };
-  }, { runAtStart: false });
+  }, { runAtStart: true });   // v0.99.95: anche all'avvio, così i clienti del gestionale sono subito account del Business Hub
 }

@@ -90,12 +90,12 @@ export default function Clienti() {
   const Viste = (
     <div className="viste" data-testid="viste-account">
       {VISTE.map(([k, l]) => <button type="button" key={k} className={vista === k ? 'on' : ''} onClick={() => setF({ vista: k === 'tutti' ? '' : k })}>{l}<small>{nVista(k)}</small></button>)}
-      {f.linea !== 'PP' && <button type="button" className={vista === 'gestionale' ? 'on' : ''} onClick={() => setF({ vista: 'gestionale' })} title="Clienti con accettazioni nel gestionale negli ultimi 90 giorni e nessun account">Dal gestionale, senza account</button>}
+      {f.linea !== 'PP' && <button type="button" className={vista === 'gestionale' ? 'on' : ''} onClick={() => setF({ vista: 'gestionale' })} title="Clienti con accettazioni nel gestionale negli ultimi 12 mesi, non ancora clienti attivi">Dal gestionale, da attivare</button>}
     </div>
   );
   const Testa = (
     <div className="page-head">
-      <div><h1>Account{f.linea ? ` · ${LINEE[f.linea].label}` : ''}</h1><div className="sub">{vista === 'gestionale' ? 'Clienti del gestionale ancora senza account.' : `${righe.length} di ${dellaLinea.length} account · fatturato FY atteso ${eurK(totFy)}`}</div></div>
+      <div><h1>Account{f.linea ? ` · ${LINEE[f.linea].label}` : ''}</h1><div className="sub">{vista === 'gestionale' ? 'Clienti che lavorano nel gestionale e non sono ancora clienti attivi.' : `${righe.length} di ${dellaLinea.length} account · fatturato FY atteso ${eurK(totFy)}`}</div></div>
       <div className="row" style={{ gap: 6 }}>{vista !== 'gestionale' && <StampaDB righe={righe} f={f} />}<button className="btn" onClick={() => setNuovo(true)}>+ Nuovo prospect</button></div>
     </div>
   );
@@ -135,29 +135,55 @@ export default function Clienti() {
   );
 }
 
-// Clienti che lavorano nel gestionale di laboratorio e non hanno un account: si vede chi sono e quanto lavorano, e si apre l'account
-// (se la Legal entity c'è già basta sceglierla; altrimenti nasce insieme al prospect).
+// v0.99.95 · Clienti che lavorano nel gestionale di laboratorio e non sono ancora clienti attivi nel Business Hub. Il nome apre
+// l'account (se manca lo crea dai dati del gestionale); "Attiva" lo segna cliente attivo dalla prima accettazione (CEO o Admin).
 function DalGestionale() {
   const q = useApi('/hub/gestionale/senza-account');
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(null); const [err, setErr] = useState(null); const [esito, setEsito] = useState(null);
   if (q.error) return <ErrorBox error={q.error} />;
   if (!q.data) return <Loading />;
-  const righe = q.data.righe;
+  const righe = q.data.righe; const puo = q.data.puo_attivare;
+  const giorno = (d) => String(d).slice(0, 10);
+  const apri = async (x) => (x.account_id ? x.account_id : (await api.post(`/hub/gestionale/${encodeURIComponent(x.client_id)}/apri`, {})).account_id);
+  const entra = async (x) => { setBusy(x.client_id); setErr(null); try { nav(`${BASE}/account/${await apri(x)}`); } catch (e) { setErr(e.message); setBusy(null); } };
+  const attivaUno = async (x) => { const id = await apri(x); await api.put(`/hub/accounts/${id}/attivo`, { attivo: true, dal: giorno(x.prima), nota: 'Cliente già operativo nel gestionale di laboratorio' }); };
+  const attiva = async (x) => { setBusy(x.client_id); setErr(null); try { await attivaUno(x); setEsito(`${x.legal_name}: cliente attivo`); await q.reload(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
+  const attivaTutti = async () => {
+    setBusy('tutti'); setErr(null); let n = 0; const ko = [];
+    for (const x of righe) { try { await attivaUno(x); n += 1; } catch (e) { ko.push(`${x.client_code}: ${e.message}`); } }
+    setEsito(`${n} clienti attivati${ko.length ? `, ${ko.length} non riusciti` : ''}`); if (ko.length) setErr(ko.slice(0, 5).join(' · '));
+    await q.reload(); setBusy(null);
+  };
+  const escludi = async (x) => { setBusy(x.client_id); setErr(null); try { await api.post(`/hub/gestionale/${encodeURIComponent(x.client_id)}/escludi`, {}); setEsito(`${x.client_code} tolto dall'elenco`); await q.reload(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
   return (
     <Card flush>
-      {!righe.length ? <Empty>Tutti i clienti che lavorano nel gestionale hanno un account nel Business Hub</Empty> : <div className="table-wrap"><table className="t">
-        <thead><tr><th>Cliente nel gestionale</th><th>Codice</th><th>Comune</th><th className="num">Accettazioni (90 giorni)</th><th>Ultima</th><th>Legal entity nella Suite</th><th>Abbinamento</th></tr></thead>
-        <tbody>{righe.map((x) => (
-          <tr key={x.client_id}>
-            <td><div className="strong">{x.legal_name}</div><div className="small muted">{[x.vat_number && `P. IVA ${x.vat_number}`, x.email].filter(Boolean).join(' · ')}</div></td>
-            <td className="mono">{x.client_code}</td>
-            <td className="small">{x.city || '–'}{x.province ? ` (${x.province})` : ''}</td>
-            <td className="num strong">{x.accettazioni}{x.mdl > 0 && <div className="small muted">{x.mdl} di medicina del lavoro</div>}</td>
-            <td className="small">{itDate(String(x.ultima).slice(0, 10))}</td>
-            <td className="small">{x.org_name || <span className="muted">non in anagrafica</span>}</td>
-            <td className="small">{x.stato_abbinamento === 'CONFERMATO' ? <Badge tone="green">confermato</Badge> : x.stato_abbinamento === 'PROPOSTO' ? <Badge tone="amber">proposto</Badge> : <Badge tone="grey">da abbinare</Badge>}</td>
-          </tr>))}</tbody>
-      </table></div>}
-      <div className="small muted" style={{ padding: '8px 12px' }}>Per aprire l'account usa "Nuovo prospect": se la Legal entity è già in anagrafica sceglila, altrimenti creala lì. L'abbinamento al cliente del gestionale si conferma dalla scheda dell'account.</div>
+      {err && <div className="alert err small" style={{ margin: 12 }}>{err}</div>}
+      {esito && <div className="alert info small" style={{ margin: 12 }}>{esito}</div>}
+      {!righe.length ? <Empty>Tutti i clienti che lavorano nel gestionale sono clienti attivi nel Business Hub</Empty> : <>
+        <div className="row" style={{ justifyContent: 'space-between', padding: '10px 12px', gap: 10 }}>
+          <span className="small muted">{righe.length} clienti lavorano nel gestionale e non sono ancora clienti attivi qui. Clicca il nome per entrare nell'account.</span>
+          {puo && <button className="btn sm" disabled={busy != null} onClick={attivaTutti}>{busy === 'tutti' ? 'Attivazione in corso…' : `Attiva tutti i ${righe.length}`}</button>}
+        </div>
+        <table className="t" data-testid="dal-gestionale">
+          <thead><tr><th>Cliente nel gestionale</th><th>Codice</th><th>Comune</th><th className="num">Accettazioni (12 mesi)</th><th>Prima e ultima</th><th>Nel Business Hub</th><th style={{ width: 230 }} /></tr></thead>
+          <tbody>{righe.map((x) => (
+            <tr key={x.client_id}>
+              <td><button className="linklike strong" disabled={busy != null} onClick={() => entra(x)} title={x.account_id ? "Apri l'account" : "Crea l'account dai dati del gestionale e aprilo"}>{x.legal_name}</button><div className="small muted">{[x.vat_number && `P. IVA ${x.vat_number}`, x.email].filter(Boolean).join(' · ')}</div></td>
+              <td className="mono">{x.client_code}</td>
+              <td className="small">{x.city || '–'}{x.province ? ` (${x.province})` : ''}</td>
+              <td className="num strong">{x.accettazioni}{x.mdl > 0 && <div className="small muted">{x.mdl} di medicina del lavoro</div>}</td>
+              <td className="small">{itDate(giorno(x.prima))}<div className="muted">{itDate(giorno(x.ultima))}</div></td>
+              <td className="small">{x.account_id ? <Badge tone="amber">account da attivare</Badge> : x.organization_id ? <Badge tone="grey">in anagrafica, senza account</Badge> : <Badge tone="grey">non ancora in anagrafica</Badge>}</td>
+              <td><div className="azioni-riga" style={{ justifyContent: 'flex-end' }}>
+                {puo && <button className="btn sm" disabled={busy != null} onClick={() => attiva(x)}>{busy === x.client_id ? '…' : 'Attiva'}</button>}
+                <button className="btn sm ghost" disabled={busy != null} onClick={() => entra(x)}>Apri</button>
+                {puo && !x.account_id && <button className="btn sm ghost" disabled={busy != null} onClick={() => escludi(x)} title="Non è un cliente: toglilo dall'elenco">Escludi</button>}
+              </div></td>
+            </tr>))}</tbody>
+        </table>
+      </>}
+      <div className="small muted" style={{ padding: '8px 12px' }}>I clienti nuovi del gestionale diventano da soli account del Business Hub (li trovi anche in "Tutti" e tra i Prospect). "Attiva" li segna clienti attivi dalla data della prima accettazione: da quel momento entrano nel margine Service. Le fatture arrivano al Recupero Crediti appena il cliente è in anagrafica, anche prima dell'attivazione.</div>
     </Card>
   );
 }

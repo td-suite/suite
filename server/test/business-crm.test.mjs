@@ -98,15 +98,22 @@ describe('Business Hub 0.99.85: Oggi, gestionale del cliente, lead intorno a una
     assert.deepEqual(d.azioni.filter((a) => a.id === id.acc).map((a) => [a.scaduta, a.prossima_azione]), [[true, 'Richiamare per la risposta']]);
     const off = d.offerte.find((a) => a.id === id.acc); assert.ok(off && off.giorni >= 19 && off.giorni <= 21, JSON.stringify(off));
     assert.ok(d.conta.azioni_scadute >= 1 && d.conta.offerte >= 1);
-    assert.equal(d.gestionale.senza_account, 1);
+    assert.equal(d.gestionale.senza_account, 2, 'v0.99.95: chi lavora nel gestionale e non è cliente attivo, con o senza account');
     assert.equal(must(await O.get('/api/business/hub/oggi?linea=MDL'), 'mdl').azioni.length, 0);
     assert.equal(must(await O.get('/api/business/hub/oggi?mie=1'), 'mie').azioni.filter((a) => a.id === id.acc).length, 0, 'l\'account non ha owner');
     const b = must(await O.get('/api/business/badges'), 'badges'); assert.ok(b.oggi >= 1);
   });
 
-  test('clienti del gestionale senza account: solo chi lavora e non ha un account Service o Medicina del Lavoro', async () => {
+  test('clienti del gestionale da attivare (v0.99.95): chi lavora e non è cliente attivo, con l\'account se c\'è; aprire crea Legal entity, sede e scheda', async () => {
     const r = must(await O.get('/api/business/hub/gestionale/senza-account'), 'senza').righe;
-    assert.deepEqual(r.map((x) => [x.client_code, x.legal_name, x.accettazioni]), [['0202', 'LABORATORIO SENZA ACCOUNT SRL', 2]]);
+    assert.deepEqual(r.map((x) => [x.client_code, x.legal_name, x.accettazioni, Boolean(x.account_id)]), [['0101', 'CLIENTE TEST UNO SRL', 4, true], ['0202', 'LABORATORIO SENZA ACCOUNT SRL', 2, false]]);
+    const senza = r.find((x) => x.client_code === '0202');
+    const ap = must(await O.post(`/api/business/hub/gestionale/${senza.client_id}/apri`, {}), 'apri');
+    assert.ok(ap.account_id && ap.organization_id);
+    const r2 = must(await O.get('/api/business/hub/gestionale/senza-account'), 'senza 2');
+    assert.equal(r2.righe.find((x) => x.client_code === '0202').account_id, ap.account_id); assert.equal(r2.puo_attivare, true);
+    must(await O.put(`/api/business/hub/accounts/${ap.account_id}/attivo`, { attivo: true, dal: '2026-11-01' }), 'attiva');
+    assert.ok(!must(await O.get('/api/business/hub/gestionale/senza-account'), 'senza 3').righe.some((x) => x.client_code === '0202'), 'attivato: esce dall\'elenco');
   });
 
   test('gestionale del cliente: anagrafica e differenze, andamento, tempi di refertazione, esami, documenti, avvisi; file XLSX', async () => {

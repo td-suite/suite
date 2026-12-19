@@ -92,7 +92,7 @@ export default function Oggi() {
           </Card>}
           {linea !== 'PP' && (d.gestionale.in_ritardo.length > 0 || d.gestionale.senza_account > 0 || d.gestionale.nota) && <Card title="Dal gestionale di laboratorio" flush className="mb">
             {d.gestionale.in_ritardo.slice(0, 8).map((x) => <Riga key={x.id} tutte={tutte} linea={x.linea} chi={x.org_name} cosa={`Maturato ${eurK(x.maturato)} contro ${eurK(x.pro_quota)} attesi a oggi`} quando={x.scostamento_pct != null ? `${Math.round(x.scostamento_pct)}%` : ''} tono={x.semaforo === 'ROSSO' ? 'red strong' : 'muted'} onClick={() => apri(x.id, 'gestionale')} />)}
-            {d.gestionale.senza_account > 0 && <Riga chi={`${d.gestionale.senza_account} clienti del gestionale senza account`} cosa="Hanno accettazioni negli ultimi 90 giorni ma non sono nel Business Hub" quando="apri" tono="muted" onClick={() => nav(`${BASE}/account?${qLinea}&vista=gestionale`)} />}
+            {d.gestionale.senza_account > 0 && <Riga chi={`${d.gestionale.senza_account} clienti del gestionale da attivare`} cosa="Lavorano nel gestionale e non sono ancora clienti attivi nel Business Hub" quando="apri" tono="muted" onClick={() => nav(`${BASE}/account?${qLinea}&vista=gestionale`)} />}
             {d.gestionale.nota && !d.gestionale.in_ritardo.length && <div className="small muted" style={{ padding: '10px 14px' }}>{d.gestionale.nota}</div>}
           </Card>}
           {d.pp && (d.pp.da_completare.length > 0 || d.pp.da_avviare.length > 0) && <Card title="Aperture da completare" flush className="mb">
