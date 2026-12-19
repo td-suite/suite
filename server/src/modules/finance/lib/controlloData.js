@@ -323,6 +323,14 @@ export async function movimentiConto(p, imp, sedi) {
     mov.push({ riga: 'personale', site_id: e.work_site_id, importo: CE.r2(tot), modulo: 'Gestione del personale', data: e.inizio || '', descrizione: `${e.last_name} ${e.first_name}${e.job_title ? ` · ${e.job_title}` : ''} · RAL ${eurTxt(ral)} × ${String(coef).replace('.', ',')} / 12 × ${String(CE.r2(cop)).replace('.', ',')} mesi`, link: `/people/${e.person_id}` });
   }
 
+  // COSTI · fatture dei fornitori (Ordini e Magazzino, v0.99.90): totale della fattura (IVA indetraibile compresa) nel mese della data
+  // della fattura. La fattura non porta una sede: va al Laboratorio, che è il magazzino che riceve gli acquisti; senza Laboratorio tra i
+  // costi centrali. Le fatture annullate non contano.
+  const fatt = await leggi('orders', `SELECT i.id, i.number, i.invoice_date::text AS data, i.total, i.status, s.name AS supplier FROM supplier_invoices i JOIN suppliers s ON s.id = i.supplier_id
+      WHERE i.status <> 'ANNULLATA' AND i.invoice_date BETWEEN $1::date AND $2::date ORDER BY i.invoice_date, i.id`, [p.da, p.a]);
+  fonti.fornitori = { disponibile: fatt.ok, nota: fatt.nota || `Fatture dei fornitori registrate in Ordini e Magazzino, per data della fattura, con l'IVA (indetraibile). ${sedi.lab ? `Vanno sul ${sedi.lab.name}, che riceve gli acquisti.` : 'Senza un Laboratorio in anagrafica vanno tra i costi centrali.'} Un'istanza di pagamento che salda una di queste fatture va segnata "fuori dal conto economico", altrimenti il costo è contato due volte.` };
+  for (const f of fatt.rows) mov.push({ riga: 'fornitori', site_id: sedi.lab ? sedi.lab.id : null, importo: CE.r2(f.total), modulo: 'Ordini e Magazzino', data: f.data, descrizione: `${f.supplier} · fattura ${f.number}${f.status === 'PAGATA' ? ' · pagata' : ''}`, link: '/orders' });
+
   // COSTI · rimborsi spese liquidati (v0.72.0, Rimborso Spese): le note LIQUIDATE o ARCHIVIATE entrano nella riga del personale della sede
   // di lavoro della persona (people.site_id, allineata da Gestione del personale) per il mese della nota (competenza), con il totale
   // rimborsabile (spese anticipate, chilometri, pedaggi, parcheggi). Le spese pagate con carta aziendale o fuel card non sono qui.
@@ -380,11 +388,16 @@ export async function movimentiConto(p, imp, sedi) {
 }
 
 /** Conto economico completo del periodo con il confronto dello stesso periodo dell'anno precedente. siteId: filtro sulla colonna. */
-export async function contoEconomico(p, { siteId = null } = {}) {
+export async function contoEconomico(p, { siteId = null, personale = 'TOTALE' } = {}) {
   const imp = await impostazioniControllo();
   const calcola = async (per) => {
     const sedi = await sediDelConto(per, imp);
-    const { movimenti, fonti, service } = await movimentiConto(per, imp, sedi);
+    const { movimenti: tutti, fonti, service } = await movimentiConto(per, imp, sedi);
+    // v0.99.90: personale come totale di sede (CEO e CFO) o fuori dal conto (altri profili); mai il dettaglio per persona
+    const movimenti = CE.personalePerSede(tutti, personale);
+    const senzaSede = tutti.filter((m) => m.riga === 'personale' && m.site_id == null && m.modulo === 'Gestione del personale').length;
+    if (personale === 'NASCOSTO') fonti.personale = { disponibile: false, riservato: true, nota: 'Il costo del personale è riservato a CEO e CFO: in questo prospetto i costi e i margini sono prima del personale.' };
+    else if (fonti.personale) fonti.personale = { ...fonti.personale, senza_sede: senzaSede, nota: `${fonti.personale.nota || ''} Totale per sede, senza dettaglio per persona.${senzaSede ? ` ${senzaSede} dipendenti non hanno una sede di lavoro: il loro costo è tra i costi centrali.` : ''}`.trim() };
     const conto = CE.componiConto({ sedi: sedi.sedi.map((s) => ({ id: s.id, code: s.code, name: s.name, kind: s.kind })), centrali: sedi.centrali, movimenti, fonti });
     return { conto, fonti, sedi, service };
   };

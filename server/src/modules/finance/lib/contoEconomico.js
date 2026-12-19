@@ -360,6 +360,8 @@ export const RIGHE = [
   { key: 'personale', gruppo: 'COSTI', label: 'Personale dipendente', modulo: 'contracts' },
   { key: 'lp', gruppo: 'COSTI', label: 'Liberi professionisti', modulo: 'contracts' },
   { key: 'manutenzioni', gruppo: 'COSTI', label: 'Manutenzioni (Facility)', modulo: 'facility' },
+  // v0.99.90 (CEO 19/12/2026): fatture dei fornitori registrate in Ordini e Magazzino, per data della fattura (competenza)
+  { key: 'fornitori', gruppo: 'COSTI', label: 'Acquisti da fornitori (fatture di Ordini e Magazzino)', modulo: 'orders' },
   { key: 'pagamenti', gruppo: 'COSTI', label: 'Pagamenti Finance', modulo: 'finance' },
 ];
 export const RIGHE_RICAVI = RIGHE.filter((r) => r.gruppo === 'RICAVI').map((r) => r.key);
@@ -490,3 +492,29 @@ export function componiConto({ sedi = [], centrali = [], movimenti = [], fonti =
 
 /** Variazione % (null se il termine di confronto è zero o mancante) */
 export const variazione = (cur, prev) => (cur == null || prev == null || !Number(prev) ? null : Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10);
+
+/**
+ * v0.99.90 · Pura: il costo del personale nel conto economico è un totale per sede, senza il dettaglio per persona (decisione del CEO,
+ * 19/12/2026). modo 'TOTALE': le righe di una sede (o dei costi centrali) diventano una riga sola per fonte, con il numero di persone;
+ * modo 'NASCOSTO' (profili diversi da CEO e CFO): le righe del personale escono dal conto, che resta "prima del personale".
+ */
+export function personalePerSede(movimenti = [], modo = 'TOTALE') {
+  const altri = movimenti.filter((m) => m.riga !== 'personale');
+  if (modo === 'NASCOSTO') return altri;
+  const gruppi = new Map();
+  for (const m of movimenti.filter((x) => x.riga === 'personale')) {
+    const k = `${m.site_id ?? 'c'}|${m.modulo}`;
+    const g = gruppi.get(k) || { riga: 'personale', site_id: m.site_id ?? null, importo: 0, modulo: m.modulo, data: '', n: 0, link: null };
+    g.importo = r2(g.importo + (Number(m.importo) || 0)); g.n += 1; gruppi.set(k, g);
+  }
+  return [...altri, ...[...gruppi.values()].map((g) => ({ ...g, descrizione: g.modulo === 'Rimborso Spese' ? `${g.n} ${g.n === 1 ? 'nota spese liquidata' : 'note spese liquidate'}` : `${g.n} ${g.n === 1 ? 'dipendente' : 'dipendenti'}: costo aziendale del periodo (totale di sede)` }))];
+}
+/** Pura: budget del periodo dalla riga annuale (un dodicesimo per mese del periodo) e scostamento dal consuntivo. */
+export function budgetPeriodo(b, mesi, { ricavi = 0, costi = 0 } = {}) {
+  if (!b) return null;
+  const q = (v) => (v == null ? null : r2(Number(v) * mesi / 12));
+  const br = q(b.ricavi), bc = q(b.costi);
+  const margine = br != null && bc != null ? r2(br - bc) : null;
+  return { ricavi: br, costi: bc, margine, scost_ricavi: br == null ? null : r2(ricavi - br), scost_costi: bc == null ? null : r2(costi - bc), scost_margine: margine == null ? null : r2((ricavi - costi) - margine),
+    pct_ricavi: br ? Math.round(ricavi / br * 1000) / 10 : null, pct_costi: bc ? Math.round(costi / bc * 1000) / 10 : null };
+}

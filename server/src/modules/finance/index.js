@@ -18,6 +18,7 @@ import signRoutes from './routes/sign.js';
 import statsRoutes from './routes/stats.js';
 import scheduleRoutes from './routes/schedule.js';
 import controlloRoutes from './routes/controllo.js';
+import tesoreriaRoutes from './routes/tesoreria.js';
 import { scheduleBadge, runScheduleAlerts, pruneScheduleNotified } from './lib/scheduleData.js';
 
 const KEY = 'finance';
@@ -67,7 +68,8 @@ export default function mount(app) {
       const mine = ['CEO','CFO'].includes(role) ? (await one(`SELECT count(*)::int AS n FROM payment_requests r WHERE r.status='IN_FIRMA' AND (r.tier <> 'SINGOLA' OR r.single_signer=$1) AND NOT EXISTS (SELECT 1 FROM signatures s WHERE s.request_id=r.id AND s.valid AND s.role=$1)`, [role])).n : 0;
       // scadenziario strutture: scadute + in scadenza entro 7 giorni (non fatte, non automatiche)
       const scadenziario = await scheduleBadge().catch(() => 0);
-      res.json({ in_firma: r.in_firma, da_eseguire: r.da_eseguire, da_firmare: mine, scadenziario });
+      // v0.99.90: la voce "Autorizzazioni di spesa" conta ciò che tocca a chi guarda (da firmare per CEO e CFO, da eseguire per Finance Support)
+      res.json({ in_firma: r.in_firma, da_eseguire: r.da_eseguire, da_firmare: mine, scadenziario, autorizzazioni: mine + (role === 'SUPPORT' || req.user.is_admin ? r.da_eseguire : 0) });
     } catch (e) { next(e); }
   });
   r.get('/state', async (req, res, next) => {
@@ -85,6 +87,7 @@ export default function mount(app) {
   r.use('/sign', signRoutes);
   r.use('/stats', statsRoutes);
   r.use('/scadenziario', scheduleRoutes);   // scadenziario strutture: affitti, utenze, scatti, istanze dalle scadenze, previsione
+  r.use(tesoreriaRoutes);                   // v0.99.90: Oggi, Conti e tesoreria (riconciliazione, previsione), impegni
   r.use('/controllo', controlloRoutes);     // controllo di gestione: conto economico di sede, margine per cliente Service
   r.use((_req, _res, next) => next(new HttpError(404, 'Endpoint inesistente')));
   // Errori propri dell'app (duplicati, dimensione allegati) con i messaggi dell'app

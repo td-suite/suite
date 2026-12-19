@@ -16,6 +16,8 @@ import { requireManage, requireAdmin } from '../lib/access.js';
 import * as CE from '../lib/contoEconomico.js';
 import { contoEconomico, caricaService, impostazioniControllo, leggi, sommaMesi } from '../lib/controlloData.js';
 import { quadratura } from '../lib/quadratura.js';
+import { modoPersonale } from './tesoreria.js';
+import { moduleDb } from '../../../lib/modules.js';
 import { puoVedereBanca } from '../../../lib/banca.js';
 import { contoXlsx, contoPdf, margineXlsx, marginePdf, CALCOLO_PL, CALCOLO_SRV } from '../lib/controlloExport.js';
 
@@ -34,23 +36,74 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 // Conti e movimenti bancari: CEO, CFO, Finance Support (stessa regola di /api/banca). Prospetto di sola lettura.
 r.get('/quadratura', ah(async (req, res) => {
   if (!puoVedereBanca(req.suiteUser)) throw Object.assign(new Error('Conti e movimenti bancari: riservati a CEO, CFO e Finance Support'), { status: 403 });
-  res.json(await quadratura(periodoDa(req), { contoEconomico: (p) => contoEconomico(p) }));
+  res.json(await quadratura(periodoDa(req), { contoEconomico: (p) => contoEconomico(p, { personale: modoPersonale(req) }) }));
 }));
 
 r.get('/conto-economico', ah(async (req, res) => {
   const p = periodoDa(req);
-  const d = await contoEconomico(p, { siteId: req.query.site_id ? Number(req.query.site_id) : null });
-  res.json({ ...d, come_calcolato: CALCOLO_PL(d.impostazioni, d.laboratorio) });
+  const d = await contoEconomico(p, { siteId: req.query.site_id ? Number(req.query.site_id) : null, personale: modoPersonale(req) });
+  // v0.99.90: budget di sede accanto al consuntivo (un dodicesimo dell'anno per ogni mese del periodo)
+  const bud = new Map((await many('SELECT site_id, ricavi, costi FROM site_budget WHERE year = $1', [p.anno])).map((b) => [b.site_id, b]));
+  const mesi = p.mesi.length;
+  for (const c of d.colonne) { c.margine_diretto = CE.r2(c.ricavi - c.costi_diretti); c.budget = CE.budgetPeriodo(bud.get(c.sede.id), mesi, { ricavi: c.ricavi, costi: c.costi_diretti }); }
+  // il budget del totale è quello delle sedi in tabella, così la riga del totale è la somma delle righe
+  const inTabella = new Set(d.colonne.map((c) => c.sede.id));
+  const somma = (k) => { const v = [...bud.entries()].filter(([id]) => inTabella.has(id)).map(([, b]) => b[k]).filter((x) => x != null); return v.length ? v.reduce((a, x) => a + Number(x), 0) : null; };
+  d.totale.margine_diretto = CE.r2(d.totale.ricavi - d.totale.costi_diretti);
+  d.totale.budget = d.colonne.some((c) => c.budget) ? CE.budgetPeriodo({ ricavi: somma('ricavi'), costi: somma('costi') }, mesi, { ricavi: d.totale.ricavi, costi: d.totale.costi_diretti }) : null;
+  res.json({ ...d, personale: modoPersonale(req), come_calcolato: CALCOLO_PL(d.impostazioni, d.laboratorio) });
+}));
+
+// ---------------------------------------------------------------- budget di sede (v0.99.90)
+r.get('/budget', ah(async (req, res) => {
+  const anno = Number(req.query.anno) || new Date().getFullYear();
+  const sedi = await many(`SELECT s.id, s.name, s.kind, s.active, b.ricavi, b.costi, b.nota, b.updated_by_name, b.updated_at FROM public.sites s LEFT JOIN site_budget b ON b.site_id = s.id AND b.year = $1
+      WHERE s.active OR b.site_id IS NOT NULL ORDER BY s.name`, [anno]);
+  res.json({ anno, sedi: sedi.map((s) => ({ ...s, ricavi: s.ricavi == null ? null : Number(s.ricavi), costi: s.costi == null ? null : Number(s.costi) })) });
+}));
+r.put('/budget', requireManage, ah(async (req, res) => {
+  const imp = z.number().min(0).max(1e9).nullable();
+  const d = parse(z.object({ anno: z.number().int().min(2024).max(2100), righe: z.array(z.object({ site_id: z.number().int().positive(), ricavi: imp, costi: imp, nota: z.string().trim().max(300).nullable().optional() })).max(300) }), req.body);
+  for (const x of d.righe) {
+    if (x.ricavi == null && x.costi == null) { await q('DELETE FROM site_budget WHERE year = $1 AND site_id = $2', [d.anno, x.site_id]); continue; }
+    await q(`INSERT INTO site_budget (year, site_id, ricavi, costi, nota, updated_by_name) VALUES ($1,$2,$3,$4,$5,$6)
+        ON CONFLICT (year, site_id) DO UPDATE SET ricavi = EXCLUDED.ricavi, costi = EXCLUDED.costi, nota = EXCLUDED.nota, updated_by_name = EXCLUDED.updated_by_name, updated_at = now()`,
+      [d.anno, x.site_id, x.ricavi, x.costi, x.nota || null, req.user.full_name || req.user.email]);
+  }
+  await audit(req, 'PL_BUDGET', 'site_budget', null, { anno: d.anno, sedi: d.righe.length });
+  res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------- dipendenti senza sede di lavoro (v0.99.90)
+// Chi non ha una sede di lavoro nel contratto finisce tra i costi centrali. Qui si assegna la sede: nomi e mansioni, mai importi.
+// Riservato a chi vede il costo del personale (CEO, CFO).
+const soloPersonale = (req, _res, next) => (modoPersonale(req) === 'TOTALE' ? next() : next(Object.assign(new Error('Riservato a CEO e CFO'), { status: 403 })));
+r.get('/personale-senza-sede', soloPersonale, ah(async (_req, res) => {
+  const x = await leggi('contracts', `SELECT e.resource_id AS id, p.last_name, p.first_name, e.job_title, e.contract_type FROM employments e JOIN public.people p ON p.id = e.resource_id
+      WHERE p.status <> 'CANDIDATO' AND e.work_site_id IS NULL AND (e.end_date IS NULL OR e.end_date >= CURRENT_DATE) AND p.terminated_at IS NULL ORDER BY p.last_name, p.first_name`);
+  res.json({ disponibile: x.ok, nota: x.nota, righe: x.rows });
+}));
+r.put('/personale/:id/sede', soloPersonale, ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const d = parse(z.object({ site_id: z.number().int().positive() }), req.body);
+  if (!(await one('SELECT 1 AS ok FROM public.sites WHERE id = $1', [d.site_id]))) throw bad('Sede inesistente');
+  const db = moduleDb('contracts');
+  const x = await db.q('UPDATE employments SET work_site_id = $2 WHERE resource_id = $1 RETURNING resource_id', [id, d.site_id]);
+  if (!x.rowCount) throw notFound('Contratto di lavoro non trovato');
+  const { syncDerived } = await import('../../contracts/lib/people.js');
+  await db.tx((c) => syncDerived(c, id));
+  await suiteAudit(req, 'finance.personale_sede', 'person', id, { work_site_id: d.site_id });
+  res.json({ ok: true });
 }));
 r.get('/conto-economico/export.xlsx', ah(async (req, res) => {
   const p = periodoDa(req);
-  const d = await contoEconomico(p, { siteId: req.query.site_id ? Number(req.query.site_id) : null });
+  const d = await contoEconomico(p, { siteId: req.query.site_id ? Number(req.query.site_id) : null, personale: modoPersonale(req) });
   await audit(req, 'PL_EXPORT', 'conto_economico', null, { periodo: p.etichetta, formato: 'XLSX' });
   invia(res, await contoXlsx(d), nomeFile('Conto_economico_sedi', p, 'xlsx'), XLSX);
 }));
 r.get('/conto-economico/export.pdf', ah(async (req, res) => {
   const p = periodoDa(req);
-  const d = await contoEconomico(p, { siteId: req.query.site_id ? Number(req.query.site_id) : null });
+  const d = await contoEconomico(p, { siteId: req.query.site_id ? Number(req.query.site_id) : null, personale: modoPersonale(req) });
   await audit(req, 'PL_EXPORT', 'conto_economico', null, { periodo: p.etichetta, formato: 'PDF' });
   invia(res, await contoPdf(d), nomeFile('Conto_economico_sedi', p, 'pdf'), 'application/pdf');
 }));

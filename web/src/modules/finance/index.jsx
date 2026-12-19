@@ -19,34 +19,46 @@ import ContoEconomico from './pages/ContoEconomico.jsx';
 import MargineService from './pages/MargineService.jsx';
 import Banca from './pages/Banca.jsx';
 import Quadratura from './pages/Quadratura.jsx';
+import Oggi from './pages/Oggi.jsx';
+import Riconciliazione from './pages/Riconciliazione.jsx';
+import Previsione from './pages/Previsione.jsx';
+import Impegni from './pages/Impegni.jsx';
+import Budget from './pages/Budget.jsx';
+import Schede from './components/Schede.jsx';
 import './finance.css';
 
 export default function Module({ moduleUser }) {
   const user = moduleUser;
   const manager = canManage(user);
   const admin = isAdmin(user);
+  const banca = admin || ['CEO', 'CFO', 'SUPPORT'].includes(user?.role);
   return (
     <FinanceAuthProvider user={user}>
       <ToastProvider>
         <Routes>
-          <Route path="" element={<Dashboard />} />
+          <Route path="" element={<Oggi />} />
           <Route path="istanze/nuova" element={manager ? <RequestForm /> : <Forbidden />} />
           <Route path="istanze/:id/modifica" element={manager ? <RequestForm /> : <Forbidden />} />
-          <Route path="istanze" element={<Requests />} />
-          <Route path="da-firmare" element={<Requests preset={{ mine: '1' }} />} />
-          <Route path="in-firma" element={<Requests preset={{ status: 'IN_FIRMA' }} />} />
-          <Route path="da-eseguire" element={<Requests preset={{ status: 'FIRMATA' }} />} />
-          <Route path="archivio" element={<Requests archive />} />
+          <Route path="istanze" element={<Schede g="spesa"><Requests /></Schede>} />
+          <Route path="da-firmare" element={<Schede g="spesa"><Requests preset={{ mine: '1' }} /></Schede>} />
+          <Route path="in-firma" element={<Schede g="spesa"><Requests preset={{ status: 'IN_FIRMA' }} /></Schede>} />
+          <Route path="da-eseguire" element={<Schede g="spesa"><Requests preset={{ status: 'FIRMATA' }} /></Schede>} />
+          <Route path="archivio" element={<Schede g="spesa"><Requests archive /></Schede>} />
+          <Route path="andamento" element={<Schede g="spesa"><Dashboard /></Schede>} />
           <Route path="istanze/:id" element={<RequestDetail />} />
           <Route path="firma/:token" element={<Sign />} />
-          <Route path="beneficiari" element={<Beneficiaries />} />
-          <Route path="scadenziario" element={<Schedule />} />
-          <Route path="conto-economico" element={<ContoEconomico />} />
-          <Route path="margine-service" element={<MargineService />} />
-          <Route path="banca" element={<Banca />} />
-          <Route path="quadratura" element={<Quadratura />} />
-          <Route path="impostazioni" element={(admin || user?.role === 'SUPPORT') ? <Settings /> : <Forbidden />} />
-          <Route path="audit" element={admin ? <Audit /> : <Forbidden />} />
+          <Route path="tesoreria" element={banca ? <Schede g="tesoreria"><Riconciliazione /></Schede> : <Forbidden />} />
+          <Route path="tesoreria/previsione" element={banca ? <Schede g="tesoreria"><Previsione /></Schede> : <Forbidden />} />
+          <Route path="quadratura" element={<Schede g="tesoreria"><Quadratura /></Schede>} />
+          <Route path="banca" element={<Schede g="tesoreria"><Banca /></Schede>} />
+          <Route path="conto-economico" element={<Schede g="conto"><ContoEconomico /></Schede>} />
+          <Route path="conto-economico/budget" element={<Schede g="conto"><Budget /></Schede>} />
+          <Route path="margine-service" element={<Schede g="conto"><MargineService /></Schede>} />
+          <Route path="impegni" element={<Schede g="impegni"><Impegni /></Schede>} />
+          <Route path="scadenziario" element={<Schede g="impegni"><Schedule /></Schede>} />
+          <Route path="beneficiari" element={<Schede g="admin"><Beneficiaries /></Schede>} />
+          <Route path="impostazioni" element={(admin || user?.role === 'SUPPORT') ? <Schede g="admin"><Settings /></Schede> : <Forbidden />} />
+          <Route path="audit" element={admin ? <Schede g="admin"><Audit /></Schede> : <Forbidden />} />
           <Route path="*" element={<Navigate to={base} replace />} />
         </Routes>
       </ToastProvider>

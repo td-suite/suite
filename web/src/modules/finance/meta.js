@@ -1,4 +1,6 @@
-// Modulo Finance (Finance Management): voci di menu disegnate dalla Suite (la sidebar dell'app non si porta).
+// Modulo Finance (Finance Management): voci di menu disegnate dalla Suite.
+// v0.99.90 (CEO, 19/12/2026: "Rivedi interamente il widget Finance Management... organizzate, semplificate e rese utili"): sei voci,
+// una per compito; le pagine dello stesso compito sono schede in testa alla pagina (components/Schede.jsx).
 // profiles: profili del grant che vedono la voce (OWNER e ADMIN della Suite le vedono tutte).
 export default {
   key: 'finance',
@@ -6,26 +8,11 @@ export default {
   kicker: 'Finance',
   area: 'FINANCE',
   nav: [
-    { to: '', icon: 'home', label: 'Cruscotto', end: true },
-    { group: 'Autorizzazioni al pagamento' },
-    { to: 'istanze/nuova', icon: 'plus', label: 'Nuova istanza', profiles: ['SUPPORT'] },
-    { to: 'da-firmare', icon: 'edit', label: 'Da firmare', profiles: ['CEO', 'CFO'], badge: 'da_firmare' },
-    { to: 'in-firma', icon: 'mail', label: 'In firma', badge: 'in_firma' },
-    { to: 'da-eseguire', icon: 'cash', label: 'Da eseguire', profiles: ['SUPPORT'], badge: 'da_eseguire' },
-    { to: 'istanze', icon: 'list', label: 'Tutte le istanze', end: true },
-    { to: 'archivio', icon: 'folder', label: 'Archivio' },
-    { group: 'Affitti e utenze' },
-    { to: 'scadenziario', icon: 'calendar', label: 'Scadenziario strutture', badge: 'scadenziario' },
-    { group: 'Controllo di gestione', profiles: ['CEO', 'CFO', 'SUPPORT', 'VIEWER'] },
-    { to: 'conto-economico', icon: 'stats', label: 'Conto economico di sede', profiles: ['CEO', 'CFO', 'SUPPORT', 'VIEWER'] },
-    { to: 'margine-service', icon: 'service', label: 'Margine clienti Service', profiles: ['CEO', 'CFO', 'SUPPORT', 'VIEWER'] },
-    { group: 'Banca', profiles: ['CEO', 'CFO', 'SUPPORT'] },
-    { to: 'banca', icon: 'building', label: 'Conti e movimenti', profiles: ['CEO', 'CFO', 'SUPPORT'] },
-    { to: 'quadratura', icon: 'check', label: 'Quadratura con la banca', profiles: ['CEO', 'CFO', 'SUPPORT'] },
-    { group: 'Anagrafiche' },
-    { to: 'beneficiari', icon: 'users', label: 'Beneficiari e IBAN' },
-    { group: 'Amministrazione', profiles: ['SUPPORT'] },
-    { to: 'impostazioni', icon: 'gear', label: 'Impostazioni', profiles: ['SUPPORT'] },
-    { to: 'audit', icon: 'shield', label: 'Registro attività', profiles: [] },
+    { to: '', icon: 'home', label: 'Oggi', end: true },
+    { to: 'istanze', icon: 'edit', label: 'Autorizzazioni di spesa', badge: 'autorizzazioni', match: ['da-firmare', 'in-firma', 'da-eseguire', 'archivio', 'andamento'] },
+    { to: 'tesoreria', icon: 'building', label: 'Conti e tesoreria', profiles: ['CEO', 'CFO', 'SUPPORT'], match: ['banca', 'quadratura'] },
+    { to: 'conto-economico', icon: 'stats', label: 'Conto economico di sede', match: ['margine-service'] },
+    { to: 'impegni', icon: 'calendar', label: 'Scadenze e impegni', badge: 'scadenziario', match: ['scadenziario'] },
+    { to: 'beneficiari', icon: 'users', label: 'Anagrafiche e amministrazione', match: ['impostazioni', 'audit'] },
   ],
 };
