@@ -347,7 +347,7 @@ export const RIGHE = [
   { key: 'ricavi_retail', gruppo: 'RICAVI', label: 'Ricavi Retail (produzione)', modulo: 'retail' },
   { key: 'ricavi_service', gruppo: 'RICAVI', label: 'Ricavi Service (produzione dei clienti)', modulo: 'business' },
   // v0.99.74 (CEO 13/12/2026): la sede senza un flusso di ricavi diretto nel mese (né Retail né Service) prende i ricavi dagli incassi
-  // di Cash, al netto dei bolli quando sono noti
+  // di Cash, bolli compresi
   { key: 'ricavi_cash', gruppo: 'RICAVI', label: 'Ricavi dagli incassi di Cash (sedi senza produzione registrata)', modulo: 'cash' },
   // v0.68.1 (CEO 09/11/2026 sera): le stime commerciali del Service (fonte STIMA) non entrano nei ricavi: riga separata, non sommata
   { key: 'stime_service', gruppo: 'STIME', label: 'Stime commerciali (non sommate)', modulo: 'business' },

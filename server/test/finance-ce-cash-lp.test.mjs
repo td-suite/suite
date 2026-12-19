@@ -61,12 +61,12 @@ describe('conto economico con Cash e rendiconti di Room (integrazione)', { skip:
   });
   after(async () => { await db?.end(); await S?.stop(); });
 
-  test('novembre: ricavi dagli incassi al netto dei bolli noti, costo LP dal rendiconto inviato', async () => {
+  test('novembre: ricavi dagli incassi, bolli compresi, costo LP dal rendiconto inviato', async () => {
     const d = must(await O.get(`/api/finance/controllo/conto-economico?anno=2026&mese=11&site_id=${sede}`), 'conto');
     const c = d.colonne[0];
-    assert.equal(c.voci.ricavi_cash.importo, 1474, '1.500 di incassi meno 26 di bolli');
+    assert.equal(c.voci.ricavi_cash.importo, 1500, 'v0.99.93: i bolli sono ricavo, si tolgono solo dalle royalty');
     assert.equal(c.voci.incassi_cash.importo, 1500, 'la riga di controllo resta');
-    assert.equal(c.ricavi, 1474);
+    assert.equal(c.ricavi, 1500);
     assert.equal(c.voci.lp.importo, 1976);
     assert.match(c.voci.lp.righe[0].descrizione, /Provalp Mario · rendiconto 11\/2026 approvato e inviato · 76 ore: compenso .*1\.900,00.* \+ cassa .*76,00/);
     assert.equal(c.voci.lp.da_indicare, 0, 'nessuna riga "da indicare" nel mese coperto dal rendiconto');

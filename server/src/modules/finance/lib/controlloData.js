@@ -262,19 +262,20 @@ export async function movimentiConto(p, imp, sedi) {
   for (const r of cash.rows) mov.push({ riga: 'incassi_cash', site_id: r.site_id, importo: CE.r2(r.tot), modulo: 'Cash Management', data: r.d, descrizione: `${r.n} rendiconti`, link: '/cash' });
 
   // RICAVI · dagli incassi di Cash (v0.99.74, CEO 13/12/2026): la sede che nel mese non ha un flusso di ricavi diretto (nessuna vendita
-  // di Retail; per il Laboratorio nessuna produzione Service) prende come ricavo gli incassi dei rendiconti chiusi, al netto dei bolli
-  // quando sono noti (i 2 euro per accettazione non sono ricavo). La riga di controllo "Incassi Cash" resta com'è.
+  // di Retail; per il Laboratorio nessuna produzione Service) prende come ricavo gli incassi dei rendiconti chiusi, bolli compresi
+  // (v0.99.93: i bolli si tolgono solo dalla base delle royalty). La riga di controllo "Incassi Cash" resta com'è.
   const diretti = new Set(ret.rows.map((r) => `${r.site_id}|${r.mk}`));
   const labConService = lab && mov.some((m) => m.riga === 'ricavi_service' && Number(m.site_id) === Number(lab.id));
   let sediDaCash = 0; const visteDaCash = new Set();
   for (const r of cash.rows) {
     if (diretti.has(`${r.site_id}|${r.mk}`) || (labConService && Number(r.site_id) === Number(lab.id))) continue;
-    const bolli = CE.r2(r.bolli || 0);
     if (!visteDaCash.has(r.site_id)) { visteDaCash.add(r.site_id); sediDaCash++; }
-    mov.push({ riga: 'ricavi_cash', site_id: r.site_id, importo: CE.r2(Number(r.tot) - bolli), modulo: 'Cash Management', data: r.d, da_cash: true,
-      descrizione: `${r.n} ${r.n === 1 ? 'rendiconto' : 'rendiconti'}: incassi ${eurTxt(r.tot)}${bolli ? `, meno bolli ${eurTxt(bolli)}` : ''}${Number(r.senza_bolli) ? ` (bolli non noti su ${r.senza_bolli})` : ''}`, link: '/cash' });
+    // v0.99.93 (CEO 19/12/2026): i bolli (i 2 euro aggiunti alla fattura) sono ricavo e restano nel conto economico; si tolgono
+    // SOLO dalla base delle royalty di sede (Cash Management). Qui il ricavo è l'incasso intero.
+    mov.push({ riga: 'ricavi_cash', site_id: r.site_id, importo: CE.r2(Number(r.tot)), modulo: 'Cash Management', data: r.d, da_cash: true,
+      descrizione: `${r.n} ${r.n === 1 ? 'rendiconto' : 'rendiconti'}: incassi ${eurTxt(r.tot)}, bolli compresi`, link: '/cash' });
   }
-  fonti.ricavi_cash = { disponibile: cash.ok, nota: cash.nota || `Sedi senza un flusso di ricavi diretto nel mese (nessuna vendita di Retail, nessuna produzione Service): ricavi dagli incassi dei rendiconti di cassa chiusi (contanti da versare + POS + bonifici), al netto dei bolli quando sono indicati nel rendiconto. Sono incassi, non produzione: comprendono ciò che il paziente ha pagato nel mese${sediDaCash ? `. Sedi nel periodo: ${sediDaCash}` : ''}` };
+  fonti.ricavi_cash = { disponibile: cash.ok, nota: cash.nota || `Sedi senza un flusso di ricavi diretto nel mese (nessuna vendita di Retail, nessuna produzione Service): ricavi dagli incassi dei rendiconti di cassa chiusi (contanti da versare + POS + bonifici), bolli compresi (i bolli si tolgono solo dalla base delle royalty di sede). Sono incassi, non produzione: comprendono ciò che il paziente ha pagato nel mese${sediDaCash ? `. Sedi nel periodo: ${sediDaCash}` : ''}` };
 
   // COSTI · canone di locazione: contratto dello Scadenziario (scatti) se c'è, altrimenti il canone dell'anagrafica Sedi
   const leases = await many(`SELECT l.id, l.site_id, l.unit, l.landlord_name, coalesce(l.landlord_name, o.name) AS landlord, l.kind, l.start_date::text AS start_date, l.first_term_years, l.renewal_years,
@@ -507,7 +508,7 @@ export function daDoveViene({ p, conto, fonti, comp, imp, lab, prevVuoto, oggi =
   const fontiSrv = comp.service_fonti.length ? comp.service_fonti.map((f) => (f === 'SYNCLAB' ? `Synclab: produzione accettata ${per} (accettazioni negli stati della produzione, importi di riga; sconto di testata secondo l'impostazione)` : NOMI_FONTE_SRV[f] || f)).join('; ') : 'nessuna produzione effettiva';
   const ricavi = [
     `Retail${comp.retail_gipo ? ' (GIPO)' : ''}: vendite nette ${per}${comp.retail_ultima ? `, ultimo dato del ${ggmm(comp.retail_ultima)}` : ''}${nd('ricavi_retail')}`,
-    ...(conto.totale.voci.ricavi_cash ? [`Incassi di Cash: ${eurTxt(conto.totale.voci.ricavi_cash)} ${per}, per le sedi senza vendite di Retail né produzione Service nel mese (rendiconti chiusi, al netto dei bolli noti)${nd('ricavi_cash')}`] : []),
+    ...(conto.totale.voci.ricavi_cash ? [`Incassi di Cash: ${eurTxt(conto.totale.voci.ricavi_cash)} ${per}, per le sedi senza vendite di Retail né produzione Service nel mese (rendiconti chiusi, bolli compresi)${nd('ricavi_cash')}`] : []),
     `Service: produzione effettiva di ${comp.service_clienti} ${comp.service_clienti === 1 ? 'cliente' : 'clienti'} attribuita a ${lab?.name || 'Laboratorio'} (${fontiSrv})${nd('ricavi_service')}`,
     comp.stime.importo ? `Stime commerciali escluse: ${eurTxt(comp.stime.importo)}, pro quota ${per} di ${comp.stime.clienti} ${comp.stime.clienti === 1 ? 'cliente attivo' : 'clienti attivi'} senza produzione effettiva (Business Hub, non sommate)` : 'Nessuna stima commerciale nel periodo (solo clienti attivi, in pro quota)',
     comp.proiezione?.clienti ? `Proiezione FY ${comp.proiezione.anno}: ${eurTxt(comp.proiezione.importo)}, fatturato atteso pieno di ${comp.proiezione.clienti} ${comp.proiezione.clienti === 1 ? 'cliente attivo' : 'clienti attivi'} (non sommata)` : 'Nessuna proiezione FY: nessun cliente attivo con fatturato FY atteso',
