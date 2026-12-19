@@ -329,6 +329,7 @@ describe('v0.68.5 con database e dati sintetici', { skip: SALTA }, () => {
     assert.equal(v.organization_id, org.id); assert.equal(v.site_id, cr.site_id);
     assert.equal((await uno(`SELECT count(*)::int AS n FROM business.accounts WHERE organization_id = $1`, [org.id])).n, 1, 'scheda nel Business Hub');
     assert.ok(!(await M.A.allineaAbbinamenti({ scrivi: true })).creati.length, 'al giro dopo non crea di nuovo');
+    assert.ok(out.crediti && !out.crediti.errore, `fatture al Recupero Crediti subito dopo l'abbinamento: ${JSON.stringify(out.crediti)}`);
   });
 
   test('v0.99.95 · Dal gestionale: elenco dei clienti che lavorano e non sono attivi, con l\'account per entrarci; escluso a mano fuori', async () => {

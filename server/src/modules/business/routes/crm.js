@@ -148,6 +148,7 @@ r.post('/gestionale/:clientId/apri', ah(async (req, res) => {
   const { creaScheda } = await import('../lib/schedeAnagrafica.js');
   const sc = await creaScheda(orgId, { linea: /^MDL/i.test(c.client_code) ? 'MDL' : 'SRV', fonte: 'gestionale', userId: req.user.id });
   await audit(req, 'HUB_DAL_GESTIONALE', 'account', sc.account_id, { client_code: c.client_code, creato: sc.creato });
+  if (c.organization_id) (await import('../../../lib/synclab/abbinamenti.js')).fattureAlRecuperoCrediti().catch(() => {});
   res.json({ account_id: sc.account_id, creato: sc.creato, organization_id: orgId });
 }));
 // Toglie dall'elenco un codice del gestionale che non è un cliente (es. PROVA): fuori dal perimetro, non viene più proposto né creato.

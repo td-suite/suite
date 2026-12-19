@@ -44,7 +44,9 @@ export default function mount(app) {
   // Giro del motore ogni ora dalle 7 alle 20 (ora di Roma): fatture, incassi, promesse; la scala parte solo nei giorni e nelle ore di invio
   registerJob(`${KEY}:giro`, 60, async () => {
     if ((await getModuleState(KEY)).mode !== 'LIVE') return { saltato: 'modulo non attivo' };
-    const h = oraRoma(); if (h < 7 || h > 20) return { saltato: 'fuori orario' };
+    // v0.99.96: fuori orario non parte la scala dei solleciti, ma le fatture del gestionale e i bonifici si leggono lo stesso
+    const h = oraRoma();
+    if (h < 7 || h > 20) { const { fattureAlRecuperoCrediti } = await import('../../lib/synclab/abbinamenti.js'); return { saltato: 'fuori orario: solo fatture e bonifici', ...(await fattureAlRecuperoCrediti()) }; }
     return giro();
   });
   // Casella amministrazione@: risposte dei clienti ogni 15 minuti

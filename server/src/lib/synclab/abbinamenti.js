@@ -134,6 +134,25 @@ async function contesto() {
  * Allineamento degli abbinamenti (job synclab:abbinamenti e "Riallinea abbinamenti"). scrivi = false: solo l'anteprima.
  * Ritorna il rapporto { at, esaminati, abbinati, sedi_completate, codici_scritti, ambigui, sede_da_scegliere, conflitti, senza_candidati, gia_abbinati }.
  */
+/**
+ * v0.99.96 (CEO 19/12/2026: "un posto solo da cui attingere"): appena un client del gestionale è abbinato a una Legal entity, il
+ * Recupero Crediti legge subito le sue fatture da Synclab (e riesamina i bonifici), senza aspettare il giro orario. Le anagrafiche dei
+ * clienti del Recupero Crediti sono le Legal entity dell'anagrafica unica; le fatture sono quelle del gestionale. Mai eccezioni.
+ */
+export async function fattureAlRecuperoCrediti() {
+  try {
+    const { getModuleState } = await import('../modules.js');
+    if ((await getModuleState('crediti')).mode !== 'LIVE') return { saltato: 'Recupero Crediti non attivo' };
+    const { impostazioni } = await import('../../modules/crediti/lib/impostazioni.js');
+    const { sincronizzaSynclab } = await import('../../modules/crediti/lib/fatture.js');
+    const { esaminaMovimenti } = await import('../../modules/crediti/lib/riconcilia.js');
+    const imp = await impostazioni();
+    const out = await sincronizzaSynclab(imp);
+    try { out.banca = await esaminaMovimenti(imp); } catch (e) { out.banca = { errore: e.message }; }
+    return out;
+  } catch (e) { console.warn(`[synclab] fatture al Recupero Crediti: ${e.message}`); return { errore: e.message }; }
+}
+
 /** Legal entity CLIENTE e sede SERVICE di un client del gestionale (dati dell'anagrafica del gestionale; stessa partita IVA o stesso nome già in anagrafica = quella). */
 export async function creaDaClient(c, { req = null, userId = null } = {}) {
   const { createOrganization } = await import('../organizations.js');
@@ -221,6 +240,7 @@ export async function allineaAbbinamenti({ scrivi = true, userId = null, req = n
     if (!site && d.motivo_sede && sediDi(d.org, ctx).length > 1) out.sede_da_scegliere.push({ client_id: c.client_id, client_code: c.client_code, legal_name: c.legal_name, organization_id: d.org.id, organization_name: d.org.name, motivo: d.motivo_sede, candidati: d.candidati_sede });
     if (site) await scriviCodice(c, site);
   }
+  if (scrivi && (out.creati.length || out.abbinati.length)) out.crediti = await fattureAlRecuperoCrediti();
   if (scrivi) {
     const sintesi = { ...out, abbinati: out.abbinati.length, sedi_completate: out.sedi_completate.length, codici_scritti: out.codici_scritti, ambigui: out.ambigui.slice(0, 200), sede_da_scegliere: out.sede_da_scegliere.slice(0, 200), conflitti: out.conflitti.slice(0, 200) };
     await q(`INSERT INTO public.app_settings (key, value) VALUES ('synclab.abbinamenti', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, [JSON.stringify(sintesi)]);
@@ -285,5 +305,6 @@ export async function abbinaManuale({ clientId, organizationId, siteId = null, u
       codice = { scritto: true, codice: c.client_code };
     } else codice = { scritto: false, motivo: `il codice ${c.client_code} è già della sede ${dup.code}` };
   } else if (site?.studiolab_code && !ug(site.studiolab_code, c.client_code)) codice = { scritto: false, motivo: `la sede ha già il codice ${site.studiolab_code}: non sovrascritto` };
-  return { client_id: c.client_id, client_code: c.client_code, organization_id: organizationId, site_id: site?.id || null, codice };
+  const crediti = await fattureAlRecuperoCrediti();
+  return { client_id: c.client_id, client_code: c.client_code, organization_id: organizationId, site_id: site?.id || null, codice, crediti };
 }
