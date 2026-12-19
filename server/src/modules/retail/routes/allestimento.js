@@ -87,6 +87,17 @@ export function margineEsami(produzione, perCodice) {
     sotto_costo: prodotti.filter((x) => x.margine != null && x.margine < 0).length, distinta_senza_produzione: righe.filter((x) => !x.quantita && x.materiali).length,
     senza_distinta: prodotti.length - coperti.length, valore_senza_distinta: r2(valore - valoreCoperto) } };
 }
+/** Pura: gli articoli della distinta senza prezzo d'acquisto, con gli esami prodotti e la produzione che lasciano senza costo. Sono il lavoro da fare in Ordini. */
+export function articoliSenzaPrezzo(righe) {
+  const m = new Map();
+  for (const r of righe) for (const d of r.dettaglio || []) {
+    if (d.costo != null) continue;
+    const x = m.get(d.articolo) || { articolo: d.articolo, nome: d.nome, esami: 0, esami_prodotti: 0, valore: 0, quantita: 0 };
+    x.esami += 1; if (r.quantita > 0) { x.esami_prodotti += 1; x.valore = r2(x.valore + r.valore); x.quantita += r.quantita * (Number(d.quantita) || 1); }
+    m.set(d.articolo, x);
+  }
+  return [...m.values()].sort((a, b) => b.valore - a.valore || b.esami - a.esami);
+}
 async function esamiLaboratorio(perCodice) {
   const oggi = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
   const da = new Date(Date.parse(`${oggi}T12:00:00Z`) - 364 * 86400000).toISOString().slice(0, 10);
@@ -94,7 +105,12 @@ async function esamiLaboratorio(perCodice) {
   try { const p = await produzionePerEsame({ da, a: oggi, privatiInB2c: await privatiInB2c() }); produzione = p.righe.filter((x) => x.codice !== '?'); stati = p.stati; }
   catch (e) { nota = `Produzione del laboratorio non disponibile (${e.message})`; }
   const m = margineEsami(produzione, perCodice);
-  return { righe: m.righe, sintesi: { ...m.sintesi, periodo: { da, a: oggi }, stati, nota } };
+  // v0.99.88: il nome dell'esame viene dal catalogo del gestionale (le righe delle accettazioni spesso non lo riportano)
+  const nomi = new Map((await many(`SELECT DISTINCT ON (upper(trim(exam_code))) upper(trim(exam_code)) AS codice, description FROM synclab.exams WHERE coalesce(trim(exam_code), '') <> '' AND description IS NOT NULL
+      ORDER BY upper(trim(exam_code)), (disponibilita = 'ATTIVO') DESC, updated_at DESC`).catch(() => [])).map((x) => [x.codice, x.description]));
+  const nomiOrdini = new Map((await many(`SELECT upper(exam_code) AS codice, max(exam_name) AS nome FROM orders.exam_mappings WHERE exam_name IS NOT NULL GROUP BY 1`).catch(() => [])).map((x) => [x.codice, x.nome]));
+  for (const r of m.righe) r.descrizione = r.descrizione || nomi.get(r.codice) || nomiOrdini.get(r.codice) || null;
+  return { righe: m.righe, sintesi: { ...m.sintesi, periodo: { da, a: oggi }, stati, nota, articoli_senza_prezzo: articoliSenzaPrezzo(m.righe) } };
 }
 
 export async function costiPerTest() {
@@ -105,8 +121,12 @@ export async function costiPerTest() {
     FROM products pr LEFT JOIN product_lines pl ON pl.id=pr.line_id WHERE pr.active ORDER BY pr.code`);
   const perCodice = new Map();
   if (ordini.ok) {
-    const righe = await many(`SELECT upper(m.exam_code) AS codice, m.qty_per_exam::float AS qty_per_exam, a.code AS articolo, a.name AS articolo_nome, a.unit_price::float AS unit_price, a.pack_size, a.unit_pieces
-        FROM orders.exam_mappings m JOIN orders.articles a ON a.id=m.article_id WHERE m.active`);
+    const righe = await many(`SELECT upper(m.exam_code) AS codice, m.qty_per_exam::float AS qty_per_exam, a.code AS articolo, a.name AS articolo_nome, coalesce(a.unit_price, sp.price)::float AS unit_price, a.pack_size, a.unit_pieces,
+               CASE WHEN a.unit_price IS NOT NULL THEN 'ARTICOLO' WHEN sp.price IS NOT NULL THEN 'LISTINO_FORNITORE' END AS prezzo_da
+        FROM orders.exam_mappings m JOIN orders.articles a ON a.id=m.article_id
+        -- v0.99.88: dove l'articolo non ha un prezzo suo vale il listino del fornitore (preferito, poi il più basso)
+        LEFT JOIN LATERAL (SELECT x.price FROM orders.supplier_prices x WHERE x.article_id = a.id AND x.price > 0 ORDER BY x.preferred DESC, x.price ASC LIMIT 1) sp ON to_regclass('orders.supplier_prices') IS NOT NULL
+       WHERE m.active`);
     for (const x of righe) perCodice.set(x.codice, [...(perCodice.get(x.codice) || []), x]);
   }
   const righe = prodotti.map((p) => {

@@ -126,6 +126,17 @@ describe('Retail 0.99.87 con il database', { skip: SALTA }, () => {
     assert.deepEqual([e.GLU.quantita, e.GLU.valore, e.GLU.prezzo_medio, e.GLU.costo, e.GLU.margine_totale], [2, 5, 2.5, 0.12, 4.76]);
     assert.deepEqual([e.EMO.quantita, e.EMO.valore, e.EMO.costo], [2, 8, null]);
     assert.equal(e.TSH, undefined, 'le righe cancellate non sono produzione');
+    // v0.99.88: nome dal catalogo quando la riga non lo ha; articoli senza prezzo elencati; prezzo dal listino del fornitore
+    const senza = (await uno(`INSERT INTO orders.articles (code, silva_code, category_code, name, unit, pack_size, pack_label, source, unit_pieces) VALUES ('CONT','CONT','PROVA','Contenitore urine','pz',1,'Confezione','SILVA',100) RETURNING id`)).id;
+    await db.query(`INSERT INTO orders.exam_mappings (exam_code, exam_name, article_id, qty_per_exam) VALUES ('EMO','Emocromo',$1,1)`, [senza]);
+    let c2 = must(await O.get('/api/retail/costi'), 'costi 2');
+    assert.deepEqual(c2.laboratorio.articoli_senza_prezzo.map((x) => [x.articolo, x.esami_prodotti, x.valore, x.quantita]), [['CONT', 1, 8, 2]]);
+    const forn = (await uno(`INSERT INTO orders.suppliers (code, name) VALUES ('FORN-PROVA','Fornitore di prova') RETURNING id`)).id;
+    await db.query('INSERT INTO orders.supplier_prices (supplier_id, article_id, price) VALUES ($1,$2,50)', [forn, senza]);
+    c2 = must(await O.get('/api/retail/costi'), 'costi 3');
+    assert.equal(c2.esami.find((x) => x.codice === 'EMO').costo, 0.5, 'prezzo dal listino del fornitore');
+    assert.equal(c2.laboratorio.articoli_senza_prezzo.length, 0);
+    await db.query('DELETE FROM orders.exam_mappings WHERE article_id=$1', [senza]);
     assert.deepEqual([c.laboratorio.esami_prodotti, c.laboratorio.con_distinta, c.laboratorio.valore, c.laboratorio.copertura_pct, c.laboratorio.costo_materiali], [2, 1, 13, 38.5, 0.24]);
   });
 

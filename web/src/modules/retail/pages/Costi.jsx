@@ -45,6 +45,10 @@ export default function Costi() {
       <div className="tabs" style={{ marginBottom: 12 }} data-testid="costi-aree"><button className={area === 'esami' ? 'on' : ''} onClick={() => setArea('esami')}>Esami del laboratorio ({num(L.esami_prodotti)})</button><button className={area === 'catalogo' ? 'on' : ''} onClick={() => setArea('catalogo')}>Prestazioni del catalogo ({num(s.prestazioni)})</button></div>
       {area === 'esami' && <>
         {L.nota && <div className="alert warn" style={{ marginBottom: 14 }}>{L.nota}</div>}
+        {L.articoli_senza_prezzo?.length > 0 && <Card title={`Prezzi d'acquisto mancanti: ${num(L.articoli_senza_prezzo.length)} articoli`} flush className="mb" actions={<span className="small muted">senza questi prezzi il costo degli esami non si calcola: si inseriscono in Ordini e Magazzino</span>}>
+          <div className="table-wrap" style={{ maxHeight: 260 }}><table className="t" data-testid="articoli-senza-prezzo"><thead><tr><th>Articolo</th><th className="num">Esami in distinta</th><th className="num">Esami prodotti</th><th className="num">Pezzi usati in 12 mesi</th><th className="num">Produzione senza costo</th></tr></thead>
+            <tbody>{L.articoli_senza_prezzo.map((a) => <tr key={a.articolo}><td><span className="mono">{a.articolo}</span> {a.nome}</td><td className="num">{num(a.esami)}</td><td className="num">{num(a.esami_prodotti)}</td><td className="num">{num(Math.round(a.quantita))}</td><td className="num strong">{eur(a.valore)}</td></tr>)}</tbody></table></div>
+        </Card>}
         <div className="grid g4" style={{ marginBottom: 16 }}>
           <Kpi accent label="Produzione con distinta base" value={L.copertura_pct == null ? '–' : pct(L.copertura_pct, 1)} foot={`${num(L.con_distinta)} esami su ${num(L.esami_prodotti)} prodotti · ${eur(L.valore_coperto)} su ${eur(L.valore)}`} />
           <Kpi label="Costo dei materiali" value={eur(L.costo_materiali)} foot="pezzi per esame × costo del pezzo × quantità prodotta" />
