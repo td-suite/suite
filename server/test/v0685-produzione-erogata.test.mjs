@@ -310,4 +310,24 @@ describe('v0.68.5 con database e dati sintetici', { skip: SALTA }, () => {
     assert.deepEqual(lun.getRow(2).values.slice(1, 6), ['Gruppo Prova Kappa', 'K1', 'LK', 'base', 'GLU']);
     assert.deepEqual(ag.non_associati.map((l) => l.code), ['ORF']);
   });
+
+  test('v0.99.94 · cliente nuovo del gestionale con codice SER: Legal entity, sede service e abbinamento creati da soli', async () => {
+    assert.ok(M.A.clienteCreabile({ client_code: 'SER0777', legal_name: 'Farmacia Nuova', active: true }));
+    assert.ok(!M.A.clienteCreabile({ client_code: 'PROVA', legal_name: 'Prova', active: true })); assert.ok(!M.A.clienteCreabile({ client_code: 'SER0777', legal_name: 'X', active: false }));
+    await importa('clients', [cli('SER0777', { legalName: 'Farmacia Nuovissima S.a.s.', vatNumber: '01234560987', address: 'Via Roma 1', city: 'Sondrio', province: 'SO', postalCode: '23100', email: 'farmacia@example.org' })]);
+    const prova = await M.A.allineaAbbinamenti({ scrivi: false });
+    assert.ok(prova.creati.some((x) => x.client_code === 'SER0777' && x.anteprima));
+    assert.equal((await uno(`SELECT count(*)::int AS n FROM public.organizations WHERE code = 'SER0777'`)).n, 0, 'l\'anteprima non scrive');
+    const out = await M.A.allineaAbbinamenti({ scrivi: true, origine: 'test' });
+    assert.deepEqual(out.errori_creazione, []);
+    const cr = out.creati.find((x) => x.client_code === 'SER0777'); assert.ok(cr && cr.nuova && cr.site_id);
+    const org = await uno(`SELECT id, kind, name, vat_number, city FROM public.organizations WHERE code = 'SER0777'`);
+    assert.deepEqual([org.kind, org.name, org.vat_number, org.city], ['CLIENTE', 'Farmacia Nuovissima S.a.s.', '01234560987', 'Sondrio']);
+    const sede = await uno(`SELECT kind, studiolab_code, organization_id FROM public.sites WHERE id = $1`, [cr.site_id]);
+    assert.deepEqual([sede.kind, sede.studiolab_code, sede.organization_id], ['SERVICE', 'SER0777', org.id]);
+    const v = await uno(`SELECT stato_abbinamento, organization_id, site_id FROM synclab.clients_td WHERE client_id = 'SER0777'`);
+    assert.equal(v.organization_id, org.id); assert.equal(v.site_id, cr.site_id);
+    assert.equal((await uno(`SELECT count(*)::int AS n FROM business.accounts WHERE organization_id = $1`, [org.id])).n, 1, 'scheda nel Business Hub');
+    assert.ok(!(await M.A.allineaAbbinamenti({ scrivi: true })).creati.length, 'al giro dopo non crea di nuovo');
+  });
 });

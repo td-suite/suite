@@ -120,7 +120,7 @@ export function decidiClient(client, ctx) {
 
 async function contesto() {
   const [clients, orgs, sites, map, td] = await Promise.all([
-    many(`SELECT c.instance_id, c.id AS client_id, c.client_code, c.legal_name, c.vat_number, c.fiscal_code, c.address, c.city, c.province, c.active, c.site_description, c.site_address, c.site_city
+    many(`SELECT c.instance_id, c.id AS client_id, c.client_code, c.legal_name, c.vat_number, c.fiscal_code, c.address, c.city, c.province, c.postal_code, c.phone1, c.email, c.invoice_email, c.active, c.site_description, c.site_address, c.site_city
             FROM synclab.clients c WHERE c.disponibilita = 'ATTIVO' ORDER BY c.client_code NULLS LAST, c.id`),
     many(`SELECT id, kind, code, name, vat_number, tax_code, city, active FROM public.organizations`),
     many(`SELECT id, code, name, short_name, kind, organization_id, address, city, province, studiolab_code, active FROM public.sites`),
@@ -134,9 +134,12 @@ async function contesto() {
  * Allineamento degli abbinamenti (job synclab:abbinamenti e "Riallinea abbinamenti"). scrivi = false: solo l'anteprima.
  * Ritorna il rapporto { at, esaminati, abbinati, sedi_completate, codici_scritti, ambigui, sede_da_scegliere, conflitti, senza_candidati, gia_abbinati }.
  */
+/** Pura: un client del gestionale senza Legal entity si crea da solo se è attivo, ha una ragione sociale e un codice cliente SER o MDL. */
+export const clienteCreabile = (c) => Boolean(c && c.active !== false && /^(SER|MDL)\d{3,}$/i.test(String(c.client_code || '').trim()) && String(c.legal_name || '').trim().length >= 2);
+
 export async function allineaAbbinamenti({ scrivi = true, userId = null, req = null, origine = 'job synclab:abbinamenti' } = {}) {
   const ctx = await contesto();
-  const out = { at: new Date().toISOString(), origine, esaminati: ctx.clients.length, abbinati: [], sedi_completate: [], codici_scritti: [], ambigui: [], sede_da_scegliere: [], conflitti: [], senza_candidati: 0, gia_abbinati: 0, saltati_manuali: 0 };
+  const out = { at: new Date().toISOString(), origine, esaminati: ctx.clients.length, abbinati: [], sedi_completate: [], codici_scritti: [], ambigui: [], sede_da_scegliere: [], conflitti: [], senza_candidati: 0, gia_abbinati: 0, saltati_manuali: 0, creati: [], errori_creazione: [] };
   const sedeUsata = new Map();   // site_id → client_id già abbinato in questo giro (o prima)
   for (const m of ctx.map.values()) if (m.site_id) sedeUsata.set(Number(m.site_id), m.client_id);
   const { saveSite } = await import('../sites.js');
@@ -178,7 +181,30 @@ export async function allineaAbbinamenti({ scrivi = true, userId = null, req = n
       continue;
     }
     const d = decidiClient(c, ctx);
-    if (d.esito === 'NESSUNO') { out.senza_candidati++; continue; }
+    if (d.esito === 'NESSUNO') {
+      // v0.99.94 (CEO 19/12/2026: "Business Hub e quindi Recupero Crediti devono recepire continuamente gli aggiornamenti da StudioLab"):
+      // il cliente nuovo del gestionale, con codice SER o MDL, entra da solo nella Suite: Legal entity cliente, sede service con il codice
+      // StudioLAB, abbinamento. La scheda del Business Hub la crea l'anagrafica; le fatture le legge il Recupero Crediti al giro seguente.
+      if (!clienteCreabile(c)) { out.senza_candidati++; continue; }
+      if (!scrivi) { out.creati.push({ client_id: c.client_id, client_code: c.client_code, legal_name: c.legal_name, anteprima: true }); continue; }
+      try {
+        const { createOrganization } = await import('../organizations.js');
+        const { creaSedeService } = await import('../clienti.js');
+        const pulito = (v) => { const t = String(v ?? '').trim(); return t || undefined; };
+        const cr = await createOrganization({ kind: 'CLIENTE', code: c.client_code.trim().toUpperCase(), name: c.legal_name.trim(), vat_number: normFiscale(c.vat_number) && /^\d{11}$/.test(normFiscale(c.vat_number)) ? normFiscale(c.vat_number) : undefined,
+          tax_code: pulito(c.fiscal_code), address: pulito(c.address), zip: pulito(c.postal_code), city: pulito(c.city), province: pulito(c.province)?.slice(0, 2).toUpperCase(), phone: pulito(c.phone1), email: pulito(c.invoice_email) || pulito(c.email) },
+          { origine: 'nuovo cliente dal gestionale (Synclab)', req, actorId: userId });
+        const org = cr.org;
+        const sede = await creaSedeService({ orgId: org.id, linea: /^MDL/i.test(c.client_code) ? 'MDL' : 'SRV', origine: 'nuovo cliente dal gestionale (Synclab)', req, actorId: userId });
+        const site = sede.site || null;
+        if (site) { if (!ctx.sites.some((x) => Number(x.id) === Number(site.id))) ctx.sites.push(site); siteById.set(Number(site.id), site); }
+        ctx.orgs.push({ id: org.id, kind: org.kind, code: org.code, name: org.name, vat_number: org.vat_number, tax_code: org.tax_code, city: org.city, active: true });
+        await salvaMap(c, org.id, site && !sedeUsata.has(Number(site.id)) ? site.id : null, 'AUTO', cr.created ? 'Legal entity creata dal gestionale (cliente nuovo di StudioLAB)' : `Abbinamento automatico: Legal entity già in anagrafica (${cr.come})`);
+        if (site && !sedeUsata.has(Number(site.id))) { sedeUsata.set(Number(site.id), c.client_id); await scriviCodice(c, site); }
+        out.creati.push({ client_id: c.client_id, client_code: c.client_code, legal_name: c.legal_name, organization_id: org.id, nuova: cr.created, site_id: site?.id || null });
+      } catch (e) { out.errori_creazione.push({ client_code: c.client_code, legal_name: c.legal_name, errore: e.message }); }
+      continue;
+    }
     if (d.esito === 'AMBIGUO') { out.ambigui.push({ client_id: c.client_id, client_code: c.client_code, legal_name: c.legal_name, regola: d.regola, motivo: d.motivo, candidati: d.candidati }); continue; }
     let site = d.site;
     if (site && sedeUsata.has(Number(site.id)) && sedeUsata.get(Number(site.id)) !== c.client_id) {

@@ -397,11 +397,11 @@ export function registerSynclabJobs(registerJob) {
   registerJob('synclab:notturno', 15, () => cicloNotturno(), { runAtStart: false });
   registerJob('synclab:intraday', 5, () => cicloIntraday(), { runAtStart: false });
   // abbinamenti client ↔ Legal entity e sede: dopo ogni ciclo riuscito dei clients (eseguiCiclo) e comunque ogni 6 ore
-  registerJob('synclab:abbinamenti', 360, async () => {
+  registerJob('synclab:abbinamenti', 60, async () => {
     const d = await one(`SELECT count(*)::int AS n FROM synclab.clients WHERE disponibilita = 'ATTIVO'`).catch(() => null);
     if (!d?.n) return { saltato: 'nessun client Synclab importato' };
     const A = await import('./abbinamenti.js');
     const r = await A.allineaAbbinamenti({ origine: 'job synclab:abbinamenti' });
-    return { abbinati: r.abbinati.length, codici_scritti: r.codici_scritti.length, ambigui: r.ambigui.length, sede_da_scegliere: r.sede_da_scegliere.length };
+    return { abbinati: r.abbinati.length, creati: r.creati.length, errori_creazione: r.errori_creazione.length, codici_scritti: r.codici_scritti.length, ambigui: r.ambigui.length, sede_da_scegliere: r.sede_da_scegliere.length };
   }, { runAtStart: false });
 }
